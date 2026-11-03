@@ -7,6 +7,9 @@ import {
   CheckSquare,
   UserPlus,
   Trash2,
+  Server,
+  ExternalLink,
+  Globe,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +43,16 @@ export function ProjectDetailsModal({
   onRefreshProject,
 }: ProjectDetailsModalProps) {
   const [selectedMemberToAdd, setSelectedMemberToAdd] = React.useState("");
+  const [projectSites, setProjectSites] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    if (isOpen && project?.id) {
+      fetch(`/api/sites?projectId=${project.id}`)
+        .then((res) => res.json())
+        .then((data) => setProjectSites(data.data || []))
+        .catch(() => setProjectSites([]));
+    }
+  }, [isOpen, project?.id]);
 
   if (!project) return null;
 
@@ -209,6 +222,42 @@ export function ProjectDetailsModal({
                 )}
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* Linked Sites & Infrastructure */}
+        <div className="space-y-2">
+          <div className="flex items-center space-x-2">
+            <Server className="h-4 w-4 text-[#c2410c]" />
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-700">
+              Linked Sites & Infrastructure ({projectSites.length})
+            </h4>
+          </div>
+
+          <div className="space-y-1.5">
+            {projectSites.length > 0 ? (
+              projectSites.map((site) => (
+                <div key={site.id} className="flex items-center justify-between rounded-xl border border-[#ede8df] p-3 bg-white text-xs">
+                  <div>
+                    <span className="font-bold text-stone-900">{site.name}</span>
+                    <a
+                      href={site.primaryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-2 text-[#c2410c] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>{site.primaryUrl}</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  </div>
+                  <Badge variant={site.healthStatus === "HEALTHY" ? "success" : "warning"}>
+                    {site.healthStatus}
+                  </Badge>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-stone-400 italic">No sites linked to this project yet.</p>
+            )}
           </div>
         </div>
 

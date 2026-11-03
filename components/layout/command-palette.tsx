@@ -20,6 +20,8 @@ import {
   Loader2,
   Clock,
   Sparkles,
+  Globe,
+  KeyRound,
 } from "lucide-react";
 import { UserRole, AuthUser } from "@/types";
 import { cn } from "@/lib/utils";
@@ -146,6 +148,23 @@ export function CommandPalette({
         description: "Phases, milestones & assigned members",
         href: "/projects",
         icon: FolderKanban,
+      },
+      {
+        id: "nav-sites",
+        name: "Sites & Access Manager",
+        category: "Navigation",
+        description: "Internal products, client sites, components & domains",
+        href: "/sites",
+        icon: Globe,
+      },
+      {
+        id: "nav-credentials",
+        name: "Credentials Registry",
+        category: "Navigation",
+        description: "Secure account metadata & external vault pointers",
+        href: "/credentials",
+        icon: KeyRound,
+        roles: ["CO_FOUNDER", "EMPLOYEE"],
       },
       {
         id: "nav-tasks",

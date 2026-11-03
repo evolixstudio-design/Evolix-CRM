@@ -97,7 +97,7 @@ export default function QuotationsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (typeof window !== "undefined" && quotations.length > 0) {
+    if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const previewId = params.get("previewId");
       if (previewId) {
@@ -105,6 +105,16 @@ export default function QuotationsPage() {
         if (found) {
           setSelectedQuotation(found);
           setIsPreviewDocOpen(true);
+        } else {
+          fetch(`/api/quotations/${previewId}`)
+            .then((r) => r.json())
+            .then((data) => {
+              if (data.success && data.data) {
+                setSelectedQuotation(data.data);
+                setIsPreviewDocOpen(true);
+              }
+            })
+            .catch(() => {});
         }
       }
     }

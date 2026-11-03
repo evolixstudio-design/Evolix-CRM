@@ -378,6 +378,20 @@ enum ActivityAction {
   RESTORE_EXECUTED
   IMPORT_EXECUTED
   IMPORT_ROLLED_BACK
+  CREDENTIAL_CREATED
+  CREDENTIAL_UPDATED
+  CREDENTIAL_VIEWED
+  CREDENTIAL_ARCHIVED
+  CREDENTIAL_ACCESS_GRANTED
+  CREDENTIAL_ACCESS_REVOKED
+  SITE_CREATED
+  SITE_UPDATED
+  SITE_ARCHIVED
+  SITE_HEALTH_CHECKED
+  COMPONENT_CREATED
+  COMPONENT_UPDATED
+  DOMAIN_CREATED
+  DOMAIN_UPDATED
 }
 
 enum EntityType {
@@ -403,6 +417,10 @@ enum EntityType {
   BACKUP
   RESTORE
   IMPORT_BATCH
+  CREDENTIAL
+  SITE
+  SITE_COMPONENT
+  DOMAIN
 }
 
 model User {
@@ -451,6 +469,14 @@ model User {
   preparedCommunications CommunicationLog[] @relation("CommunicationPreparer")
   assignedNfcTags       NfcTag[]         @relation("NfcTagAssignedUser")
   nfcScanLogs           NfcScanLog[]     @relation("NfcScanUser")
+
+  createdCredentials    CredentialRegistry[]      @relation("CreatedCredentials")
+  credentialAccessGrants CredentialAccessMember[] @relation("GrantedCredentials")
+  grantedCredentialAccesses CredentialAccessMember[] @relation("GrantedBy")
+  createdSites          Site[]                    @relation("CreatedSites")
+  siteMemberships       SiteMember[]              @relation("SiteUserMembers")
+  responsibleComponents SiteComponent[]           @relation("ComponentResponsibleOwner")
+  createdDomains        DomainRecord[]            @relation("CreatedDomains")
 
   @@index([role])
   @@index([isActive])
@@ -602,6 +628,8 @@ model Client {
   supportTickets        SupportTicket[]
   communications        CommunicationLog[]
   contactLinks          ClientBusinessContact[]
+  sites                 Site[]
+  credentialLinks       CredentialClient[]
 
   @@index([status])
   @@index([assignedToId])
@@ -672,6 +700,8 @@ model Project {
   changeRequests        ChangeRequest[]
   supportTickets        SupportTicket[]
   communications        CommunicationLog[]
+  sites                 Site[]
+  credentialLinks       CredentialProject[]
 
   @@index([clientId])
   @@index([status])
@@ -1381,3 +1411,378 @@ model RecurringBillingPeriod {
   @@map("recurring_billing_periods")
 }
 
+
+
+// ============================================================================
+// SPRINT 4: CREDENTIALS MANAGER & SITES ACCESS INFRASTRUCTURE REGISTRY
+// ============================================================================
+
+enum CredentialCategory {
+  HOSTING_CLOUD
+  DOMAIN_DNS
+  DATABASE
+  PAYMENT_GATEWAY
+  COMMUNICATION_API
+  CLIENT_PORTAL
+  INTERNAL_TOOL
+  OTHER
+}
+
+enum VaultProvider {
+  BITWARDEN
+  ONEPASSWORD
+  GOOGLE_PASSWORDS
+  KEEPASS
+  EXTERNAL_VAULT
+  MANUAL_REFERENCE
+}
+
+enum MfaStatus {
+  ENABLED_APP
+  ENABLED_SMS
+  ENABLED_HARDWARE_KEY
+  DISABLED
+  UNKNOWN
+}
+
+enum CredentialVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  EXPIRED
+  FAILED
+}
+
+enum SiteType {
+  INTERNAL_PRODUCT
+  CLIENT_PROJECT
+  CLIENT_PORTAL
+  ECOMMERCE
+  WEB_APP
+  MOBILE_BACKEND
+  OTHER
+}
+
+enum SiteVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  FAILED
+}
+
+enum SiteHealthStatus {
+  UNKNOWN
+  HEALTHY
+  DEGRADED
+  DOWN
+  MAINTENANCE
+}
+
+enum EnvironmentType {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+  PREVIEW
+}
+
+enum ComponentType {
+  FRONTEND_HOSTING
+  BACKEND_HOSTING
+  DATABASE
+  STORAGE_BUCKET
+  REPOSITORY
+  DNS_SERVICE
+  EMAIL_SERVICE
+  AUTH_PROVIDER
+  BACKGROUND_WORKER
+  EXTERNAL_API
+  OTHER
+}
+
+enum RenewalResponsibility {
+  EVOLIX_AGENCY
+  CLIENT
+  SHARED
+  THIRD_PARTY
+}
+
+enum SslStatus {
+  ACTIVE_MANAGED
+  EXPIRING_SOON
+  EXPIRED
+  SELF_SIGNED
+  UNCONFIGURED
+  UNVERIFIED
+}
+
+model CredentialRegistry {
+  id                    String                         @id @default(uuid()) @db.Uuid
+  accountTitle          String
+  providerName          String
+  category              CredentialCategory
+  loginUrl              String?
+  loginUsernameOrEmail  String
+  vaultProvider         VaultProvider                  @default(BITWARDEN)
+  vaultItemReference    String?
+  vaultItemUrl          String?
+  mfaStatus             MfaStatus                      @default(UNKNOWN)
+  accountOwner          String?
+  isSharedAgencyAccount Boolean                        @default(false)
+  verificationStatus    CredentialVerificationStatus   @default(UNVERIFIED)
+  lastVerifiedAt        DateTime?
+  lastRotatedAt         DateTime?
+  rotationScheduleDays  Int?
+  notes                 String?
+  isArchived            Boolean                        @default(false)
+
+  createdById           String                         @db.Uuid
+  createdBy             User                           @relation("CreatedCredentials", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+
+  clientLinks           CredentialClient[]
+  projectLinks          CredentialProject[]
+  siteLinks             CredentialSite[]
+  componentLinks        CredentialComponent[]
+  authorizedUsers       CredentialAccessMember[]       @relation("CredentialGrants")
+  linkedComponents      SiteComponent[]                @relation("ComponentLinkedCredential")
+  linkedDomains         DomainRecord[]                 @relation("DomainLinkedCredential")
+
+  @@index([category])
+  @@index([providerName])
+  @@index([isSharedAgencyAccount])
+  @@index([verificationStatus])
+  @@index([isArchived])
+  @@map("credential_registries")
+}
+
+model CredentialClient {
+  id           String             @id @default(uuid()) @db.Uuid
+  credentialId String             @db.Uuid
+  clientId     String             @db.Uuid
+  notes        String?
+  createdAt    DateTime           @default(now())
+
+  credential   CredentialRegistry @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  client       Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, clientId])
+  @@index([clientId])
+  @@map("credential_clients")
+}
+
+model CredentialProject {
+  id           String             @id @default(uuid()) @db.Uuid
+  credentialId String             @db.Uuid
+  projectId    String             @db.Uuid
+  notes        String?
+  createdAt    DateTime           @default(now())
+
+  credential   CredentialRegistry @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, projectId])
+  @@index([projectId])
+  @@map("credential_projects")
+}
+
+model CredentialSite {
+  id           String             @id @default(uuid()) @db.Uuid
+  credentialId String             @db.Uuid
+  siteId       String             @db.Uuid
+  createdAt    DateTime           @default(now())
+
+  credential   CredentialRegistry @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  site         Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, siteId])
+  @@index([siteId])
+  @@map("credential_sites")
+}
+
+model CredentialComponent {
+  id           String             @id @default(uuid()) @db.Uuid
+  credentialId String             @db.Uuid
+  componentId  String             @db.Uuid
+  createdAt    DateTime           @default(now())
+
+  credential   CredentialRegistry @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  component    SiteComponent      @relation(fields: [componentId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, componentId])
+  @@index([componentId])
+  @@map("credential_components")
+}
+
+model CredentialAccessMember {
+  id           String             @id @default(uuid()) @db.Uuid
+  credentialId String             @db.Uuid
+  userId       String             @db.Uuid
+  role         String             @default("VIEWER")
+  grantedById  String             @db.Uuid
+  notes        String?
+  grantedAt    DateTime           @default(now())
+
+  credential   CredentialRegistry @relation("CredentialGrants", fields: [credentialId], references: [id], onDelete: Cascade)
+  user         User               @relation("GrantedCredentials", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy    User               @relation("GrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@unique([credentialId, userId])
+  @@index([userId])
+  @@map("credential_access_members")
+}
+
+model Site {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  name               String
+  description        String?
+  primaryUrl         String
+  siteType           SiteType               @default(CLIENT_PROJECT)
+  isInternalProduct  Boolean                @default(false)
+  
+  clientId           String?                @db.Uuid
+  projectId          String?                @db.Uuid
+  
+  verificationStatus SiteVerificationStatus @default(UNVERIFIED)
+  healthStatus       SiteHealthStatus       @default(UNKNOWN)
+  lastVerifiedAt     DateTime?
+  lastCheckedAt      DateTime?
+  healthCheckUrl     String?
+  statusMessage      String?
+  isArchived         Boolean                @default(false)
+
+  createdById        String                 @db.Uuid
+  createdBy          User                   @relation("CreatedSites", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  client             Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project            Project?               @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  
+  environments       SiteEnvironment[]
+  components         SiteComponent[]
+  domainLinks        SiteDomain[]
+  credentialLinks    CredentialSite[]
+  members            SiteMember[]
+
+  @@index([isInternalProduct])
+  @@index([clientId])
+  @@index([projectId])
+  @@index([verificationStatus])
+  @@index([healthStatus])
+  @@index([isArchived])
+  @@map("sites")
+}
+
+model SiteMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  siteId    String   @db.Uuid
+  userId    String   @db.Uuid
+  role      String   @default("OPERATOR")
+  createdAt DateTime @default(now())
+
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user      User     @relation("SiteUserMembers", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, userId])
+  @@index([userId])
+  @@map("site_members")
+}
+
+model SiteEnvironment {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  siteId             String                 @db.Uuid
+  type               EnvironmentType        @default(PRODUCTION)
+  name               String
+  url                String
+  branchName         String?
+  region             String?
+  verificationStatus SiteVerificationStatus @default(UNVERIFIED)
+  healthStatus       SiteHealthStatus       @default(UNKNOWN)
+  lastCheckedAt      DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  site               Site                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  components         SiteComponent[]
+
+  @@index([siteId])
+  @@index([type])
+  @@map("site_environments")
+}
+
+model SiteComponent {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  siteId             String                 @db.Uuid
+  environmentId      String?                @db.Uuid
+  name               String
+  type               ComponentType
+  provider           String
+  dashboardUrl       String?
+  serviceUrl         String?
+  repositoryUrl      String?
+  branchName         String?
+  serviceIdentifier  String?
+  responsibleOwnerId String?                @db.Uuid
+  linkedCredentialId String?                @db.Uuid
+  verificationStatus SiteVerificationStatus @default(UNVERIFIED)
+  notes              String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  site               Site                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  environment        SiteEnvironment?       @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  responsibleOwner   User?                  @relation("ComponentResponsibleOwner", fields: [responsibleOwnerId], references: [id], onDelete: SetNull)
+  linkedCredential   CredentialRegistry?    @relation("ComponentLinkedCredential", fields: [linkedCredentialId], references: [id], onDelete: SetNull)
+  credentialLinks    CredentialComponent[]
+
+  @@index([siteId])
+  @@index([type])
+  @@index([provider])
+  @@map("site_components")
+}
+
+model DomainRecord {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  domainName            String                 @unique
+  registrar             String
+  dnsProvider           String
+  nameservers           String[]               @default([])
+  registeredAt          DateTime?
+  expiresAt             DateTime?
+  autoRenew             Boolean                @default(false)
+  renewalResponsibility RenewalResponsibility  @default(EVOLIX_AGENCY)
+  sslStatus             SslStatus              @default(UNVERIFIED)
+  sslExpiresAt          DateTime?
+  verificationStatus    SiteVerificationStatus @default(UNVERIFIED)
+  accountOwner          String?
+  linkedCredentialId    String?                @db.Uuid
+  notes                 String?
+  createdById           String                 @db.Uuid
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  createdBy             User                   @relation("CreatedDomains", fields: [createdById], references: [id], onDelete: Restrict)
+  linkedCredential      CredentialRegistry?    @relation("DomainLinkedCredential", fields: [linkedCredentialId], references: [id], onDelete: SetNull)
+  siteLinks             SiteDomain[]
+
+  @@index([registrar])
+  @@index([dnsProvider])
+  @@index([expiresAt])
+  @@index([sslStatus])
+  @@index([verificationStatus])
+  @@map("domain_records")
+}
+
+model SiteDomain {
+  id        String       @id @default(uuid()) @db.Uuid
+  domainId  String       @db.Uuid
+  siteId    String       @db.Uuid
+  isPrimary Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  domain    DomainRecord @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  site      Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([domainId, siteId])
+  @@index([siteId])
+  @@map("site_domains")
+}

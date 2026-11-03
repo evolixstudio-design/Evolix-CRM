@@ -11,6 +11,8 @@ import {
   IndianRupee,
   CreditCard,
   Calendar,
+  Server,
+  ExternalLink,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +36,17 @@ export function ClientProfileModal({
   userRole = "CO_FOUNDER",
   onScheduleMeeting,
 }: ClientProfileModalProps) {
+  const [clientSites, setClientSites] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    if (isOpen && client?.id) {
+      fetch(`/api/sites?clientId=${client.id}`)
+        .then((res) => res.json())
+        .then((data) => setClientSites(data.data || []))
+        .catch(() => setClientSites([]));
+    }
+  }, [isOpen, client?.id]);
+
   if (!client) return null;
 
   return (
@@ -178,6 +191,44 @@ export function ClientProfileModal({
               </Badge>
             </div>
           )}
+        </div>
+
+        {/* Infrastructure & Sites Section */}
+        <div className="space-y-2">
+          <div className="flex items-center space-x-2">
+            <Server className="h-4 w-4 text-[#c2410c]" />
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-700">
+              Infrastructure & Sites ({clientSites.length})
+            </h4>
+          </div>
+
+          <div className="space-y-1.5">
+            {clientSites.length > 0 ? (
+              clientSites.map((site) => (
+                <div key={site.id} className="flex items-center justify-between rounded-xl border border-[#ede8df] p-3 bg-white text-xs">
+                  <div>
+                    <span className="font-bold text-stone-900">{site.name}</span>
+                    <a
+                      href={site.primaryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-2 text-[#c2410c] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>{site.primaryUrl}</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant={site.healthStatus === "HEALTHY" ? "success" : "warning"}>
+                      {site.healthStatus}
+                    </Badge>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-stone-400 italic">No sites or infrastructure registered for this client.</p>
+            )}
+          </div>
         </div>
 
         {/* Projects Section */}

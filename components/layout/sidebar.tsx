@@ -15,6 +15,8 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckSquare,
+  Globe,
+  KeyRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +39,8 @@ const navItems: NavItem[] = [
   { name: "Recurring Deals", href: "/recurring", icon: CreditCard, roles: ["CO_FOUNDER"] },
   { name: "Clients & Onboarding", href: "/clients", icon: Users },
   { name: "Projects", href: "/projects", icon: FolderKanban },
+  { name: "Sites & Access", href: "/sites", icon: Globe },
+  { name: "Credentials", href: "/credentials", icon: KeyRound, roles: ["CO_FOUNDER", "EMPLOYEE"] },
   { name: "Tasks", href: "/tasks", icon: CheckSquare },
   { name: "Team & Staff", href: "/team", icon: UserCheck, roles: ["CO_FOUNDER"] },
   { name: "Finance", href: "/finance", icon: CreditCard, roles: ["CO_FOUNDER"] },
