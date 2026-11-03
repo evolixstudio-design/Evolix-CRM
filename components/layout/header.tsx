@@ -1,0 +1,371 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import {
+  Search,
+  Bell,
+  Menu,
+  User,
+  LogOut,
+  ChevronDown,
+  CheckCircle2,
+  Check,
+  FolderCheck,
+  IndianRupee,
+  AlertCircle,
+  Sparkles,
+  Sun,
+  Moon,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { AuthUser } from "@/types";
+
+export interface NotificationData {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface HeaderProps {
+  title?: string;
+  user?: AuthUser | null;
+  unreadNotificationsCount?: number;
+  onOpenMobileMenu?: () => void;
+  onOpenCommandPalette?: () => void;
+}
+
+export function Header({
+  title = "Evolix OS",
+  user,
+  unreadNotificationsCount: initialUnreadCount = 0,
+  onOpenMobileMenu,
+  onOpenCommandPalette,
+}: HeaderProps) {
+  const router = useRouter();
+  const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = React.useState(false);
+  const [notifications, setNotifications] = React.useState<NotificationData[]>([]);
+  const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
+  const [isLoadingNotifications, setIsLoadingNotifications] = React.useState(false);
+  const [isDarkMode, setIsDarkMode] = React.useState(false);
+
+  const dropdownRef = React.useRef<HTMLDivElement>(null);
+  const notifDropdownRef = React.useRef<HTMLDivElement>(null);
+
+  // Initialize Theme on Mount
+  React.useEffect(() => {
+    try {
+      const isDark = document.documentElement.classList.contains("dark");
+      setIsDarkMode(isDark);
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const nextDark = !isDarkMode;
+    setIsDarkMode(nextDark);
+    if (nextDark) {
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("theme", "dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("theme", "light");
+    }
+  };
+
+  // Fetch notifications
+  const fetchNotifications = React.useCallback(async () => {
+    try {
+      setIsLoadingNotifications(true);
+      const res = await fetch("/api/notifications");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setNotifications(json.data.notifications || []);
+          setUnreadCount(json.data.unreadCount || 0);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load notifications:", err);
+    } finally {
+      setIsLoadingNotifications(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 15000); // refresh every 15s
+    return () => clearInterval(interval);
+  }, [fetchNotifications]);
+
+  React.useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+      if (notifDropdownRef.current && !notifDropdownRef.current.contains(e.target as Node)) {
+        setIsNotificationsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+  };
+
+  const handleMarkAsRead = async (id: string) => {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notificationId: id }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setNotifications(json.data.notifications || []);
+          setUnreadCount(json.data.unreadCount || 0);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to mark notification as read:", err);
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAll: true }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setNotifications(json.data.notifications || []);
+          setUnreadCount(json.data.unreadCount || 0);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to mark all as read:", err);
+    }
+  };
+
+  const renderNotificationIcon = (type: string) => {
+    switch (type) {
+      case "LEAD_CONVERTED":
+      case "SYSTEM":
+        return <Sparkles className="h-4 w-4 text-amber-500" />;
+      case "PROJECT_COMPLETED":
+        return <FolderCheck className="h-4 w-4 text-emerald-500" />;
+      case "PAYMENT_RECEIVED":
+        return <IndianRupee className="h-4 w-4 text-teal-600" />;
+      case "TASK_ASSIGNED":
+        return <CheckCircle2 className="h-4 w-4 text-indigo-500" />;
+      default:
+        return <AlertCircle className="h-4 w-4 text-blue-500" />;
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#ede8df] dark:border-stone-800 bg-[#faf9f5]/85 dark:bg-[#0c0a09]/85 px-4 sm:px-8 backdrop-blur-md transition-colors select-none">
+      <div className="flex items-center space-x-3">
+        {/* Mobile Hamburger Button */}
+        {onOpenMobileMenu && (
+          <button
+            onClick={onOpenMobileMenu}
+            className="w-9 h-9 rounded-full flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 lg:hidden transition-colors"
+            title="Open Menu"
+            aria-label="Open Menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        )}
+        <h2 className="text-base font-extrabold tracking-tight text-stone-900 dark:text-white">{title}</h2>
+      </div>
+
+      <div className="flex items-center space-x-2 sm:space-x-4">
+        {/* Dark Charcoal Command Search Pill */}
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          className="relative hidden md:flex items-center justify-between w-64 lg:w-80 h-10 px-4 rounded-full bg-[#1c1917] hover:bg-[#292524] text-stone-300 dark:bg-[#171412] dark:hover:bg-stone-800 border border-stone-800 shadow-sm transition-all duration-200 group cursor-pointer focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+          title="Search commands and records (⌘K / Ctrl+K)"
+          aria-label="Search commands and records"
+        >
+          <div className="flex items-center space-x-2.5 truncate">
+            <Search className="h-4 w-4 text-stone-400 group-hover:text-stone-200 transition-colors shrink-0" />
+            <span className="text-xs text-stone-400 group-hover:text-stone-200 truncate">
+              Search commands (⌘K)...
+            </span>
+          </div>
+          <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono bg-stone-800 text-stone-400 px-1.5 py-0.5 rounded border border-stone-700 shrink-0">
+            ⌘K
+          </kbd>
+        </button>
+
+        {/* LIGHT / DARK THEME TOGGLE */}
+        <button
+          onClick={toggleTheme}
+          className="w-10 h-10 rounded-full flex items-center justify-center text-stone-600 dark:text-stone-300 bg-[#f4f1ea] dark:bg-stone-800 hover:bg-[#ffedd5] hover:text-[#9a3412] dark:hover:bg-stone-700 dark:hover:text-orange-300 transition-colors"
+          title={isDarkMode ? "Switch to Light Mode" : "Switch to Night Mode"}
+          aria-label={isDarkMode ? "Switch to Light Mode" : "Switch to Night Mode"}
+        >
+          {isDarkMode ? (
+            <Sun className="h-4 w-4 text-amber-400" />
+          ) : (
+            <Moon className="h-4 w-4 text-stone-600" />
+          )}
+        </button>
+
+        {/* Notifications button & Dropdown */}
+        <div className="relative" ref={notifDropdownRef}>
+          <button
+            onClick={() => {
+              setIsNotificationsOpen(!isNotificationsOpen);
+              if (!isNotificationsOpen) fetchNotifications();
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-stone-600 dark:text-stone-300 bg-[#f4f1ea] dark:bg-stone-800 hover:bg-[#ffedd5] hover:text-[#9a3412] dark:hover:bg-stone-700 dark:hover:text-orange-300 transition-colors relative"
+            title="Notifications"
+            aria-label="Notifications"
+          >
+            <Bell className="h-4 w-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-[9px] font-bold text-white shadow-sm shadow-orange-500/40 animate-pulse">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+
+          {isNotificationsOpen && (
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-3xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] p-4 shadow-2xl z-50 animate-fade-in">
+              <div className="flex items-center justify-between border-b border-[#ede8df] dark:border-stone-800 pb-3 px-1">
+                <div className="flex items-center space-x-2">
+                  <h3 className="text-xs font-bold text-stone-900 dark:text-white">Notifications</h3>
+                  {unreadCount > 0 && (
+                    <Badge variant="orange" className="text-[10px] px-1.5 py-0.5">
+                      {unreadCount} new
+                    </Badge>
+                  )}
+                </div>
+                {unreadCount > 0 && (
+                  <button
+                    onClick={handleMarkAllAsRead}
+                    className="flex items-center space-x-1 text-[11px] font-semibold text-[#c2410c] hover:text-[#9a3412] dark:text-orange-400 transition-colors"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>Mark all read</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-2 max-h-80 overflow-y-auto space-y-1.5 pr-1">
+                {isLoadingNotifications && notifications.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-stone-400">Loading notifications...</p>
+                ) : notifications.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <div className="w-10 h-10 rounded-full bg-[#f4f1ea] dark:bg-stone-800 flex items-center justify-center text-stone-400 mx-auto mb-2">
+                      <Bell className="h-5 w-5" />
+                    </div>
+                    <p className="text-xs font-semibold text-stone-700 dark:text-stone-300">No notifications yet</p>
+                    <p className="text-[11px] text-stone-400 mt-0.5">
+                      Updates on leads, tasks, payments, and projects will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => !n.isRead && handleMarkAsRead(n.id)}
+                      className={`flex items-start space-x-3 rounded-2xl p-2.5 transition-colors cursor-pointer ${
+                        n.isRead
+                          ? "bg-white dark:bg-[#171412] hover:bg-[#faf9f5] dark:hover:bg-stone-800/40 opacity-75"
+                          : "bg-[#fff7ed]/80 dark:bg-orange-950/20 border border-[#fed7aa]/60 dark:border-orange-900/40 hover:bg-[#ffedd5]/60"
+                      }`}
+                    >
+                      <div className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-white dark:bg-stone-800 shadow-xs border border-[#ede8df] dark:border-stone-700">
+                        {renderNotificationIcon(n.type)}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-stone-900 dark:text-white truncate">{n.title}</p>
+                          <span className="text-[10px] text-stone-400 ml-2 whitespace-nowrap">
+                            {new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5 leading-snug line-clamp-2">
+                          {n.message}
+                        </p>
+                      </div>
+                      {!n.isRead && (
+                        <div className="mt-1.5 h-2 w-2 rounded-full bg-[#ea580c] flex-shrink-0" />
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* User Profile Dropdown */}
+        <div className="relative" ref={dropdownRef}>
+          <button
+            onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+            className="flex items-center space-x-2.5 rounded-full p-1.5 pr-2.5 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 border border-transparent hover:border-[#ede8df] dark:hover:border-stone-700 transition-all"
+            aria-label="User profile menu"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1c1917] text-white font-bold text-xs shadow-sm">
+              {user?.name ? user.name.charAt(0).toUpperCase() : <User className="h-4 w-4" />}
+            </div>
+            <div className="hidden sm:block text-left leading-tight">
+              <p className="text-xs font-bold text-stone-900 dark:text-white truncate max-w-[120px]">
+                {user?.name || "User"}
+              </p>
+              <p className="text-[10px] text-stone-500 dark:text-stone-400 font-semibold">
+                {user?.role || "CO_FOUNDER"}
+              </p>
+            </div>
+            <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
+          </button>
+
+          {isUserMenuOpen && (
+            <div className="absolute right-0 mt-2 w-56 rounded-3xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] p-2.5 shadow-2xl z-50 animate-fade-in">
+              <div className="px-3 py-2 border-b border-[#ede8df] dark:border-stone-800">
+                <p className="text-xs font-bold text-stone-900 dark:text-white">{user?.name || "User Name"}</p>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">{user?.email || "user@evolix.io"}</p>
+                <div className="mt-2">
+                  <Badge variant={user?.role === "CO_FOUNDER" ? "default" : "peach"}>
+                    {user?.role || "CO_FOUNDER"}
+                  </Badge>
+                </div>
+              </div>
+
+              <div className="pt-1.5">
+                <button
+                  onClick={handleLogout}
+                  className="flex w-full items-center space-x-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Log Out</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

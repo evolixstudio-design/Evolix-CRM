@@ -1,0 +1,4067 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "generatedAt": "2026-08-25T15:39:38.183Z",
+    "generatedBy": {
+      "id": "cli-system",
+      "name": "CLI Admin",
+      "email": "system@evolix.io"
+    },
+    "environment": "development",
+    "totalRecords": 320,
+    "tableCounts": {
+      "users": 4,
+      "expenseCategories": 14,
+      "leads": 10,
+      "clients": 9,
+      "onboardings": 9,
+      "projects": 9,
+      "projectMembers": 13,
+      "projectPhases": 0,
+      "tasks": 1,
+      "subtasks": 0,
+      "taskComments": 0,
+      "taskAttachments": 0,
+      "noteAttachments": 0,
+      "leadActivities": 23,
+      "leadFollowUps": 10,
+      "meetings": 0,
+      "meetingReminders": 0,
+      "quotations": 0,
+      "quotationItems": 0,
+      "recurringContracts": 2,
+      "recurringBillingPeriods": 7,
+      "invoices": 3,
+      "invoiceItems": 3,
+      "payments": 5,
+      "expenses": 22,
+      "attendance": 33,
+      "notifications": 58,
+      "activityLogs": 85
+    },
+    "checksum": "e63808f49544640a13dc8773fc61acff60a840ce70111f92dca0a96e6cdf3d89",
+    "includedModules": [
+      "all"
+    ]
+  },
+  "data": {
+    "users": [
+      {
+        "id": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "name": "Qusai",
+        "email": "qusai@evolix.io",
+        "passwordHash": "$2b$10$7YKqpt4xWf5NMKjRkkADce5KlYKOD57m.vuenLRd6MqV98BCmNp8G",
+        "role": "CO_FOUNDER",
+        "phone": null,
+        "department": null,
+        "avatarUrl": null,
+        "isActive": true,
+        "createdAt": "2026-08-11T10:10:15.071Z",
+        "updatedAt": "2026-08-11T10:10:15.071Z"
+      },
+      {
+        "id": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "name": "Saifuddin",
+        "email": "saifuddin@evolix.io",
+        "passwordHash": "$2b$10$7YKqpt4xWf5NMKjRkkADce5KlYKOD57m.vuenLRd6MqV98BCmNp8G",
+        "role": "CO_FOUNDER",
+        "phone": null,
+        "department": null,
+        "avatarUrl": null,
+        "isActive": true,
+        "createdAt": "2026-08-11T10:10:15.071Z",
+        "updatedAt": "2026-08-11T10:10:15.071Z"
+      },
+      {
+        "id": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "name": "Taikhum",
+        "email": "taikhum@evolix.io",
+        "passwordHash": "$2b$10$7YKqpt4xWf5NMKjRkkADce5KlYKOD57m.vuenLRd6MqV98BCmNp8G",
+        "role": "CO_FOUNDER",
+        "phone": null,
+        "department": null,
+        "avatarUrl": null,
+        "isActive": true,
+        "createdAt": "2026-08-11T10:10:15.071Z",
+        "updatedAt": "2026-08-11T10:10:15.071Z"
+      },
+      {
+        "id": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "name": "Huzefa",
+        "email": "huzefa@evolix.io",
+        "passwordHash": "$2b$10$7YKqpt4xWf5NMKjRkkADce5KlYKOD57m.vuenLRd6MqV98BCmNp8G",
+        "role": "INTERN",
+        "phone": null,
+        "department": null,
+        "avatarUrl": null,
+        "isActive": true,
+        "createdAt": "2026-08-11T10:10:15.071Z",
+        "updatedAt": "2026-08-11T10:10:15.071Z"
+      }
+    ],
+    "expenseCategories": [
+      {
+        "id": "2fecda94-b534-403d-bfd6-cf7bca04c4c8",
+        "name": "Software",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "5f1bcfdf-b5e5-4499-baf5-9979153e5531",
+        "name": "Marketing",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "1ddf58d4-08ce-4b93-a2ea-d59057f6ba23",
+        "name": "Travel",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "692e1e23-3b72-4f1b-b8a3-47e12c67f553",
+        "name": "Office",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "4a59cbee-d8c0-47c9-a8fb-8e64efa7c145",
+        "name": "Salary",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "f1e3ca25-f251-4a16-b56f-809e925819ef",
+        "name": "Equipment",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "0b7ce426-658a-4994-abdd-6e3c9b3d5e63",
+        "name": "Client Expense",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "663b02ef-0ad7-467c-8137-dc9c2f199ad0",
+        "name": "Hosting",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "8a7c0a89-a63e-4860-aba9-9ecae5e62f74",
+        "name": "Advertising",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "28f75fd9-cfe8-4a5f-8b07-53d56e750516",
+        "name": "Freelancer",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "a34b76a6-1414-466d-860a-b2bfa0666325",
+        "name": "Intern Stipend",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "5a824980-523a-4a2b-935d-a6ed5d6e6f17",
+        "name": "Tools",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "31a16a6b-de53-46cb-8954-b2b02ec16828",
+        "name": "Other",
+        "isPredefined": true,
+        "createdAt": "2026-08-10T14:42:55.334Z",
+        "updatedAt": "2026-08-10T14:42:55.334Z"
+      },
+      {
+        "id": "fd0f0707-390c-458e-a0fe-70b2d26d8598",
+        "name": "snacks",
+        "isPredefined": false,
+        "createdAt": "2026-08-18T12:43:39.545Z",
+        "updatedAt": "2026-08-18T12:43:39.545Z"
+      }
+    ],
+    "leads": [
+      {
+        "id": "5fe404a9-792e-4b56-9734-65ffc0103c70",
+        "name": "murtaza jath wala",
+        "companyName": "bajaj showroom",
+        "email": "bajajshowroom@gmail.com",
+        "phone": "+91 9407430999",
+        "country": null,
+        "source": "WALK_IN",
+        "service": "social media",
+        "status": "NEW",
+        "priority": "MEDIUM",
+        "estimatedValue": "3000",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "nextFollowUpAt": "2026-08-12T00:00:00.000Z",
+        "notes": "ok",
+        "convertedAt": null,
+        "createdAt": "2026-08-11T13:23:28.770Z",
+        "updatedAt": "2026-08-11T13:23:28.770Z"
+      },
+      {
+        "id": "31ecd3b9-716a-4b8d-af5c-a9b62e61b3cb",
+        "name": "Burhan bhai jath wala",
+        "companyName": "Dubai cosmetic",
+        "email": null,
+        "phone": "+971 526783982",
+        "country": null,
+        "source": "WALK_IN",
+        "service": "social media",
+        "status": "CONTACTED",
+        "priority": "MEDIUM",
+        "estimatedValue": "5000",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "nextFollowUpAt": null,
+        "notes": "ok",
+        "convertedAt": null,
+        "createdAt": "2026-08-13T06:11:31.464Z",
+        "updatedAt": "2026-08-13T08:55:26.005Z"
+      },
+      {
+        "id": "23c7612c-75b6-484b-98d9-90363d12a88b",
+        "name": "Murtaza bhai",
+        "companyName": "Speed call pulse",
+        "email": null,
+        "phone": "+91 8871177252",
+        "country": null,
+        "source": "REFERRAL",
+        "service": "Social Media.",
+        "status": "CONTACTED",
+        "priority": "MEDIUM",
+        "estimatedValue": "3000",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "nextFollowUpAt": null,
+        "notes": "ok",
+        "convertedAt": null,
+        "createdAt": "2026-08-11T12:15:08.154Z",
+        "updatedAt": "2026-08-13T08:55:43.807Z"
+      },
+      {
+        "id": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "name": "Mustafa bhai",
+        "companyName": "Alamdar",
+        "email": null,
+        "phone": "+91 8087803752",
+        "country": null,
+        "source": "WALK_IN",
+        "service": "Social Media",
+        "status": "WON",
+        "priority": "MEDIUM",
+        "estimatedValue": "3000",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "nextFollowUpAt": null,
+        "notes": "ok",
+        "convertedAt": "2026-08-12T10:14:52.443Z",
+        "createdAt": "2026-08-11T12:18:19.453Z",
+        "updatedAt": "2026-08-13T08:55:56.701Z"
+      },
+      {
+        "id": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "name": "Mustafa Chai",
+        "companyName": "Tasawuk",
+        "email": null,
+        "phone": "+965 55541752",
+        "country": null,
+        "source": "REFERRAL",
+        "service": "Social Media",
+        "status": "WON",
+        "priority": "MEDIUM",
+        "estimatedValue": "9000",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "nextFollowUpAt": null,
+        "notes": "ok",
+        "convertedAt": "2026-08-13T07:53:13.216Z",
+        "createdAt": "2026-08-11T12:21:05.057Z",
+        "updatedAt": "2026-08-13T08:55:58.492Z"
+      },
+      {
+        "id": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "name": "Aliasgar",
+        "companyName": "elytech",
+        "email": null,
+        "phone": "+91 9909488252",
+        "country": null,
+        "source": "EXISTING_CLIENT",
+        "service": "website",
+        "status": "WON",
+        "priority": "MEDIUM",
+        "estimatedValue": "18000",
+        "assignedToId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "nextFollowUpAt": "2026-08-15T00:00:00.000Z",
+        "notes": "ok",
+        "convertedAt": "2026-08-14T12:36:03.727Z",
+        "createdAt": "2026-08-13T17:27:04.073Z",
+        "updatedAt": "2026-08-14T12:36:03.729Z"
+      },
+      {
+        "id": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "name": "Nitin",
+        "companyName": "jilan harware",
+        "email": null,
+        "phone": "+91 7984876123",
+        "country": null,
+        "source": "WHATSAPP",
+        "service": "website",
+        "status": "WON",
+        "priority": "MEDIUM",
+        "estimatedValue": "7000",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "nextFollowUpAt": "2026-08-14T00:00:00.000Z",
+        "notes": "ok",
+        "convertedAt": "2026-08-17T15:17:03.398Z",
+        "createdAt": "2026-08-13T17:28:38.018Z",
+        "updatedAt": "2026-08-17T15:17:03.399Z"
+      },
+      {
+        "id": "ee8bb4b9-9310-49d5-8601-f8bbc567bbc1",
+        "name": "sodani",
+        "companyName": "saifiyah school",
+        "email": null,
+        "phone": "+91 9406867856",
+        "country": null,
+        "source": "REFERRAL",
+        "service": "software",
+        "status": "CONTACTED",
+        "priority": "HIGH",
+        "estimatedValue": "45000",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "nextFollowUpAt": "2026-08-25T00:00:00.000Z",
+        "notes": "ok",
+        "convertedAt": null,
+        "createdAt": "2026-08-20T11:56:13.269Z",
+        "updatedAt": "2026-08-20T11:56:13.269Z"
+      },
+      {
+        "id": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "name": "Rashida Ben Surat",
+        "companyName": "India Remedies",
+        "email": null,
+        "phone": "+91 8148637818",
+        "country": null,
+        "source": "REFERRAL",
+        "service": "SocialMedia",
+        "status": "NEGOTIATION",
+        "priority": "MEDIUM",
+        "estimatedValue": "12000",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "nextFollowUpAt": null,
+        "notes": "OK",
+        "convertedAt": "2026-08-18T04:56:09.435Z",
+        "createdAt": "2026-08-11T12:24:04.733Z",
+        "updatedAt": "2026-08-20T13:16:14.538Z"
+      },
+      {
+        "id": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "name": "Aliasgar",
+        "companyName": "Al-jafanat catering",
+        "email": null,
+        "phone": "+91 9909488252",
+        "country": null,
+        "source": "REFERRAL",
+        "service": "website and marketing",
+        "status": "NEGOTIATION",
+        "priority": "MEDIUM",
+        "estimatedValue": "38000",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "nextFollowUpAt": "2026-08-14T00:00:00.000Z",
+        "notes": "aliasgar maimoon clientr",
+        "convertedAt": null,
+        "createdAt": "2026-08-13T17:25:26.016Z",
+        "updatedAt": "2026-08-20T13:16:36.372Z"
+      }
+    ],
+    "clients": [
+      {
+        "id": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "name": "Kulsum jath wala",
+        "companyName": "al marjan",
+        "email": "almarjan5253@gmail.com",
+        "phone": "+91 9893016990",
+        "whatsapp": "+91 9893016990",
+        "address": "Lal ghati ratangarh",
+        "country": null,
+        "website": null,
+        "industry": "women wear",
+        "status": "ACTIVE",
+        "source": "REFERRAL",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "assignedInternId": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "convertedFromLeadId": null,
+        "notes": "paid for social media",
+        "createdAt": "2026-08-11T11:55:15.746Z",
+        "updatedAt": "2026-08-11T11:55:15.746Z"
+      },
+      {
+        "id": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "name": "Aliasgar maimoon",
+        "companyName": "Nutdelicacy",
+        "email": "info@Nutdelicacy.in",
+        "phone": "+91 9909488252",
+        "whatsapp": "+971 553897150",
+        "address": "Surat indarpura",
+        "country": null,
+        "website": " https://nutdelicacy.in",
+        "industry": "foods",
+        "status": "ACTIVE",
+        "source": "REFERRAL",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "assignedInternId": null,
+        "convertedFromLeadId": null,
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:58:40.157Z",
+        "updatedAt": "2026-08-11T11:58:40.157Z"
+      },
+      {
+        "id": "c4bf0507-7402-4b3d-82a5-b4f080aa30fb",
+        "name": "nazar ali",
+        "companyName": "sheildmax",
+        "email": "sheildmax@gmail.com",
+        "phone": "+965 97654652",
+        "whatsapp": "+965 97654652",
+        "address": "kuwait",
+        "country": null,
+        "website": null,
+        "industry": "building material",
+        "status": "ACTIVE",
+        "source": "REFERRAL",
+        "assignedToId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "assignedInternId": null,
+        "convertedFromLeadId": null,
+        "notes": "software developement ",
+        "createdAt": "2026-08-11T13:28:14.498Z",
+        "updatedAt": "2026-08-11T13:28:14.498Z"
+      },
+      {
+        "id": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "name": "Alamdar",
+        "companyName": "Alamdar",
+        "email": null,
+        "phone": "+91 8087803752",
+        "whatsapp": "+91 8087803752",
+        "address": null,
+        "country": null,
+        "website": null,
+        "industry": "Social media ",
+        "status": "ACTIVE",
+        "source": "WALK_IN",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "assignedInternId": null,
+        "convertedFromLeadId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "notes": "ok\n--- Carried Lead History ---\n[2026-08-11] NOTE: Lead created in Evolix OS.",
+        "createdAt": "2026-08-12T10:14:52.900Z",
+        "updatedAt": "2026-08-12T12:24:44.025Z"
+      },
+      {
+        "id": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "name": "Tasawuk",
+        "companyName": "Tasawuk",
+        "email": null,
+        "phone": "+965 55541752",
+        "whatsapp": null,
+        "address": null,
+        "country": null,
+        "website": null,
+        "industry": null,
+        "status": "ONBOARDING",
+        "source": "REFERRAL",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "assignedInternId": null,
+        "convertedFromLeadId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "notes": "ok\n--- Carried Lead History ---\n[2026-08-11] NOTE: Lead created in Evolix OS.",
+        "createdAt": "2026-08-13T07:53:13.689Z",
+        "updatedAt": "2026-08-13T07:53:13.689Z"
+      },
+      {
+        "id": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+        "name": "elytech",
+        "companyName": "elytech",
+        "email": null,
+        "phone": "+91 9909488252",
+        "whatsapp": null,
+        "address": null,
+        "country": null,
+        "website": null,
+        "industry": null,
+        "status": "ONBOARDING",
+        "source": "EXISTING_CLIENT",
+        "assignedToId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "assignedInternId": null,
+        "convertedFromLeadId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "notes": "ok\n--- Carried Lead History ---\n[2026-08-13] NOTE: Lead created in Evolix OS.",
+        "createdAt": "2026-08-14T12:36:04.158Z",
+        "updatedAt": "2026-08-14T12:36:04.158Z"
+      },
+      {
+        "id": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "name": "jilan harware",
+        "companyName": "jilan harware",
+        "email": null,
+        "phone": "+91 7984876123",
+        "whatsapp": null,
+        "address": null,
+        "country": null,
+        "website": null,
+        "industry": null,
+        "status": "ONBOARDING",
+        "source": "WHATSAPP",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "assignedInternId": null,
+        "convertedFromLeadId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "notes": "ok\n--- Carried Lead History ---\n[2026-08-13] NOTE: Lead created in Evolix OS.",
+        "createdAt": "2026-08-17T15:17:03.826Z",
+        "updatedAt": "2026-08-17T15:17:03.826Z"
+      },
+      {
+        "id": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+        "name": "India Remedies",
+        "companyName": "India Remedies",
+        "email": null,
+        "phone": "+91 8148637818",
+        "whatsapp": null,
+        "address": null,
+        "country": null,
+        "website": null,
+        "industry": null,
+        "status": "ONBOARDING",
+        "source": "REFERRAL",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "assignedInternId": null,
+        "convertedFromLeadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "notes": "OK\n--- Carried Lead History ---\n[2026-08-13] FOLLOW_UP: Marked CALL follow-up as Completed.\n[2026-08-11] NOTE: Lead created in Evolix OS.",
+        "createdAt": "2026-08-18T04:56:09.870Z",
+        "updatedAt": "2026-08-18T04:56:09.870Z"
+      },
+      {
+        "id": "0fd51d5f-fa3f-46b4-99d8-a5b2133896c7",
+        "name": "Qutubuddin zaki",
+        "companyName": "nagarwala trading",
+        "email": null,
+        "phone": "+971 505181129",
+        "whatsapp": "+971 505181129",
+        "address": "dubai",
+        "country": null,
+        "website": "nagrawala-trading.netlify.app",
+        "industry": "building materials",
+        "status": "COMPLETED",
+        "source": "WEBSITE",
+        "assignedToId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "assignedInternId": null,
+        "convertedFromLeadId": null,
+        "notes": null,
+        "createdAt": "2026-08-18T12:07:34.291Z",
+        "updatedAt": "2026-08-18T12:07:34.291Z"
+      }
+    ],
+    "onboardings": [
+      {
+        "id": "50d356a0-0b87-4d2b-b5a3-cdc31aee9fb9",
+        "clientId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": null,
+        "services": null,
+        "startDate": "2026-08-11T11:55:15.745Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": null,
+        "documents": null,
+        "notes": null,
+        "createdAt": "2026-08-11T11:55:15.746Z",
+        "updatedAt": "2026-08-11T11:55:15.746Z"
+      },
+      {
+        "id": "2c595c36-9de3-4e05-b42b-2bf5862407b9",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": null,
+        "services": null,
+        "startDate": "2026-08-11T11:58:40.156Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": null,
+        "documents": null,
+        "notes": null,
+        "createdAt": "2026-08-11T11:58:40.157Z",
+        "updatedAt": "2026-08-11T11:58:40.157Z"
+      },
+      {
+        "id": "3d07f2a8-caca-48c5-a716-6b9dc5fa318f",
+        "clientId": "c4bf0507-7402-4b3d-82a5-b4f080aa30fb",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": null,
+        "services": null,
+        "startDate": "2026-08-11T13:28:14.497Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": null,
+        "documents": null,
+        "notes": null,
+        "createdAt": "2026-08-11T13:28:14.498Z",
+        "updatedAt": "2026-08-11T13:28:14.498Z"
+      },
+      {
+        "id": "12e645b2-a714-409c-81f9-f80552be3de0",
+        "clientId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": "Primary Contact: Mustafa bhai | Phone: +91 8087803752",
+        "services": "Social Media",
+        "startDate": "2026-08-12T10:14:53.354Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": "Carried Lead Value: ₹3000",
+        "documents": null,
+        "notes": "Onboarding initiated from Lead 'Mustafa bhai'.",
+        "createdAt": "2026-08-12T10:14:53.355Z",
+        "updatedAt": "2026-08-12T10:14:53.355Z"
+      },
+      {
+        "id": "a950a126-b7e2-4c7c-8412-f9a75cfdd328",
+        "clientId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": "Primary Contact: Mustafa Chai | Phone: +965 55541752",
+        "services": "Social Media",
+        "startDate": "2026-08-13T07:53:14.165Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": "Carried Lead Value: ₹9000",
+        "documents": null,
+        "notes": "Onboarding initiated from Lead 'Mustafa Chai'.",
+        "createdAt": "2026-08-13T07:53:14.166Z",
+        "updatedAt": "2026-08-13T07:53:14.166Z"
+      },
+      {
+        "id": "8afca647-8cc6-47e0-9a3d-f5ea98013065",
+        "clientId": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": "Primary Contact: Aliasgar | Phone: +91 9909488252",
+        "services": "website",
+        "startDate": "2026-08-14T12:36:04.586Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": "Carried Lead Value: ₹18000",
+        "documents": null,
+        "notes": "Onboarding initiated from Lead 'Aliasgar'.",
+        "createdAt": "2026-08-14T12:36:04.587Z",
+        "updatedAt": "2026-08-14T12:36:04.587Z"
+      },
+      {
+        "id": "5fcf0c28-2cb6-43c2-9125-79a357d268bb",
+        "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": "Primary Contact: Nitin | Phone: +91 7984876123",
+        "services": "website",
+        "startDate": "2026-08-17T15:17:04.252Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": "Carried Lead Value: ₹7000",
+        "documents": null,
+        "notes": "Onboarding initiated from Lead 'Nitin'.",
+        "createdAt": "2026-08-17T15:17:04.253Z",
+        "updatedAt": "2026-08-17T15:17:04.253Z"
+      },
+      {
+        "id": "2d8fe722-01ed-4a90-8ca2-659f8dec8763",
+        "clientId": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": "Primary Contact: Rashida Ben Surat | Phone: +91 8148637818",
+        "services": "SocialMedia",
+        "startDate": "2026-08-18T04:56:10.301Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": "Carried Lead Value: ₹12000",
+        "documents": null,
+        "notes": "Onboarding initiated from Lead 'Rashida Ben Surat'.",
+        "createdAt": "2026-08-18T04:56:10.302Z",
+        "updatedAt": "2026-08-18T04:56:10.302Z"
+      },
+      {
+        "id": "53de2832-02f6-4e18-ac9f-35a484ade796",
+        "clientId": "0fd51d5f-fa3f-46b4-99d8-a5b2133896c7",
+        "status": "NOT_STARTED",
+        "businessInfo": null,
+        "contactInfo": null,
+        "services": null,
+        "startDate": "2026-08-18T12:07:34.290Z",
+        "targetEndDate": null,
+        "completedAt": null,
+        "dealInfo": null,
+        "documents": null,
+        "notes": null,
+        "createdAt": "2026-08-18T12:07:34.291Z",
+        "updatedAt": "2026-08-18T12:07:34.291Z"
+      }
+    ],
+    "projects": [
+      {
+        "id": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "name": "Nutdelicacy",
+        "description": "website development marketing branding",
+        "serviceType": "WEBSITE",
+        "status": "IN_PROGRESS",
+        "priority": "HIGH",
+        "startDate": "2026-08-08T00:00:00.000Z",
+        "deadline": "2026-08-27T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "39600",
+        "currency": "INR",
+        "paymentStatus": "PARTIAL",
+        "contractType": "FIXED_PRICE",
+        "duration": "3 month",
+        "ownerId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": null,
+        "createdAt": "2026-08-11T12:00:37.068Z",
+        "updatedAt": "2026-08-11T12:00:37.068Z"
+      },
+      {
+        "id": "b75a7c21-93ab-4d54-b997-8f360bc7398a",
+        "clientId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "name": "al marjan",
+        "description": "okay",
+        "serviceType": "DIGITAL_MARKETING",
+        "status": "IN_PROGRESS",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-08T00:00:00.000Z",
+        "deadline": "2026-09-08T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "5000",
+        "currency": "INR",
+        "paymentStatus": "PAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "notes": null,
+        "createdAt": "2026-08-11T12:01:36.020Z",
+        "updatedAt": "2026-08-11T12:01:36.020Z"
+      },
+      {
+        "id": "5b31db91-6ad5-459d-a23e-0417a2934bce",
+        "clientId": "c4bf0507-7402-4b3d-82a5-b4f080aa30fb",
+        "name": "sheild max",
+        "description": "1 month free trails billing period starts from 1 september 2026",
+        "serviceType": "SOFTWARE",
+        "status": "COMPLETED",
+        "priority": "LOW",
+        "startDate": "2026-07-20T00:00:00.000Z",
+        "deadline": "2026-08-01T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "18000",
+        "currency": "INR",
+        "paymentStatus": "UNPAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "12",
+        "ownerId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": null,
+        "createdAt": "2026-08-11T13:31:07.975Z",
+        "updatedAt": "2026-08-11T13:31:07.975Z"
+      },
+      {
+        "id": "f128d70a-467f-402a-8c99-50312637121e",
+        "clientId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "name": "al marjan",
+        "description": "okay",
+        "serviceType": "DIGITAL_MARKETING",
+        "status": "IN_PROGRESS",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-08T00:00:00.000Z",
+        "deadline": "2026-09-08T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "0",
+        "currency": "INR",
+        "paymentStatus": "PAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "notes": null,
+        "createdAt": "2026-08-11T12:01:42.044Z",
+        "updatedAt": "2026-08-11T13:31:58.727Z"
+      },
+      {
+        "id": "16b007f5-ab61-452f-a48d-0eb7d78ba958",
+        "clientId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "name": "tasaquk",
+        "description": null,
+        "serviceType": "DIGITAL_MARKETING",
+        "status": "IN_PROGRESS",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-12T00:00:00.000Z",
+        "deadline": "2027-01-01T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "42000",
+        "currency": "INR",
+        "paymentStatus": "UNPAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "4 month",
+        "ownerId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "notes": null,
+        "createdAt": "2026-08-13T09:01:59.435Z",
+        "updatedAt": "2026-08-13T09:01:59.435Z"
+      },
+      {
+        "id": "47ba9d18-2e31-4e65-aae9-f246dab3e5d3",
+        "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "name": "jian tool",
+        "description": "ok",
+        "serviceType": "WEBSITE",
+        "status": "IN_PROGRESS",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-17T00:00:00.000Z",
+        "deadline": "2026-08-27T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "14000",
+        "currency": "INR",
+        "paymentStatus": "PARTIAL",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": null,
+        "createdAt": "2026-08-17T15:26:44.987Z",
+        "updatedAt": "2026-08-17T15:26:44.987Z"
+      },
+      {
+        "id": "857444e3-0760-4870-b9f8-68636f2beed8",
+        "clientId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "name": "Alamadar",
+        "description": null,
+        "serviceType": "BRANDING",
+        "status": "COMPLETED",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-14T00:00:00.000Z",
+        "deadline": "2026-08-20T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "2000",
+        "currency": "INR",
+        "paymentStatus": "UNPAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "notes": null,
+        "createdAt": "2026-08-18T11:49:47.788Z",
+        "updatedAt": "2026-08-18T11:49:47.788Z"
+      },
+      {
+        "id": "2a676b3c-528f-4495-95a3-65e1601b11b9",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "name": "elytek",
+        "description": "ok",
+        "serviceType": "WEBSITE",
+        "status": "IN_PROGRESS",
+        "priority": "MEDIUM",
+        "startDate": "2026-08-18T00:00:00.000Z",
+        "deadline": "2026-08-24T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "22000",
+        "currency": "INR",
+        "paymentStatus": "UNPAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": null,
+        "createdAt": "2026-08-18T11:53:23.907Z",
+        "updatedAt": "2026-08-18T11:53:23.907Z"
+      },
+      {
+        "id": "0e19a06a-fc23-4a0d-b82f-6adab76995ae",
+        "clientId": "0fd51d5f-fa3f-46b4-99d8-a5b2133896c7",
+        "name": "Nagarwala",
+        "description": "ok",
+        "serviceType": "WEBSITE",
+        "status": "COMPLETED",
+        "priority": "LOW",
+        "startDate": "2026-07-15T00:00:00.000Z",
+        "deadline": "2026-07-25T00:00:00.000Z",
+        "completedAt": null,
+        "contractValue": "7000",
+        "currency": "INR",
+        "paymentStatus": "UNPAID",
+        "contractType": "FIXED_PRICE",
+        "duration": "1",
+        "ownerId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": null,
+        "createdAt": "2026-08-18T12:08:45.387Z",
+        "updatedAt": "2026-08-18T12:08:45.387Z"
+      }
+    ],
+    "projectMembers": [
+      {
+        "id": "a2a5a890-af1e-4982-b503-ea48a56f23fb",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:00:37.068Z"
+      },
+      {
+        "id": "dba1bfe3-9d5b-4358-ad3b-1b8e7d172e66",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:00:37.068Z"
+      },
+      {
+        "id": "48c04aeb-6f06-430c-9396-4d87fc9856f4",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:00:37.068Z"
+      },
+      {
+        "id": "69046977-fdcd-4b45-9f73-b16dda843331",
+        "projectId": "b75a7c21-93ab-4d54-b997-8f360bc7398a",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:01:36.020Z"
+      },
+      {
+        "id": "04d48172-73ff-4366-9391-07324b7735dc",
+        "projectId": "b75a7c21-93ab-4d54-b997-8f360bc7398a",
+        "userId": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:01:36.020Z"
+      },
+      {
+        "id": "6d557c18-b691-4fb3-9d5c-323dda64f89d",
+        "projectId": "f128d70a-467f-402a-8c99-50312637121e",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:01:42.044Z"
+      },
+      {
+        "id": "31d2e08f-18c0-4900-829a-f2f85b827da7",
+        "projectId": "f128d70a-467f-402a-8c99-50312637121e",
+        "userId": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T12:01:42.044Z"
+      },
+      {
+        "id": "96563424-b83e-4795-95f3-d2631e72f8fd",
+        "projectId": "5b31db91-6ad5-459d-a23e-0417a2934bce",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "role": "MEMBER",
+        "createdAt": "2026-08-11T13:31:07.975Z"
+      },
+      {
+        "id": "8e46127c-e178-49d2-bb95-1a6ccebd97bd",
+        "projectId": "16b007f5-ab61-452f-a48d-0eb7d78ba958",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "role": "MEMBER",
+        "createdAt": "2026-08-13T09:01:59.435Z"
+      },
+      {
+        "id": "dc7fb6bb-1f82-4ec8-a80b-cd00c93a3112",
+        "projectId": "47ba9d18-2e31-4e65-aae9-f246dab3e5d3",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "role": "MEMBER",
+        "createdAt": "2026-08-17T15:26:44.987Z"
+      },
+      {
+        "id": "28ce996c-28d6-4ab4-a328-80a71acbf9b6",
+        "projectId": "857444e3-0760-4870-b9f8-68636f2beed8",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "role": "OWNER",
+        "createdAt": "2026-08-18T11:49:47.788Z"
+      },
+      {
+        "id": "d84b4c1d-f0bb-4a92-8b32-09188795ee5d",
+        "projectId": "2a676b3c-528f-4495-95a3-65e1601b11b9",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "role": "OWNER",
+        "createdAt": "2026-08-18T11:53:23.907Z"
+      },
+      {
+        "id": "4a29f90e-42c7-44e0-9aa7-1485a011924b",
+        "projectId": "0e19a06a-fc23-4a0d-b82f-6adab76995ae",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "role": "OWNER",
+        "createdAt": "2026-08-18T12:08:45.387Z"
+      }
+    ],
+    "projectPhases": [],
+    "tasks": [
+      {
+        "id": "6376948b-206e-4bdc-bcfa-4e0ceb9dc626",
+        "projectId": "f128d70a-467f-402a-8c99-50312637121e",
+        "clientId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "title": "daily posting",
+        "description": "pok",
+        "status": "COMPLETED",
+        "priority": "MEDIUM",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "assignedInternId": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "startDate": "2026-08-02T00:00:00.000Z",
+        "dueDate": "2026-08-11T00:00:00.000Z",
+        "completedAt": "2026-08-14T06:08:24.677Z",
+        "declineReason": null,
+        "phaseId": null,
+        "createdAt": "2026-08-12T16:36:44.187Z",
+        "updatedAt": "2026-08-14T06:08:24.678Z"
+      }
+    ],
+    "subtasks": [],
+    "taskComments": [],
+    "taskAttachments": [],
+    "noteAttachments": [],
+    "leadActivities": [
+      {
+        "id": "5d259aa7-147d-4d49-a387-7ba8390ed10a",
+        "leadId": "23c7612c-75b6-484b-98d9-90363d12a88b",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-11T12:15:08.154Z"
+      },
+      {
+        "id": "fded7225-da3d-48de-87bc-e40dc431d0b5",
+        "leadId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-11T12:18:19.453Z"
+      },
+      {
+        "id": "5fbc6bce-6ff0-4b40-997d-cc6d63e5129c",
+        "leadId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-11T12:21:05.057Z"
+      },
+      {
+        "id": "eb79faeb-c3b2-40eb-98b2-893294dd03fd",
+        "leadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-11T12:24:04.733Z"
+      },
+      {
+        "id": "d89cb897-ef00-42f2-a400-0f1833fc925d",
+        "leadId": "5fe404a9-792e-4b56-9734-65ffc0103c70",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-11T13:23:28.770Z"
+      },
+      {
+        "id": "e09031e9-bf2d-4ba2-ad62-af4ce8bac26a",
+        "leadId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead converted to Client 'Alamdar'.",
+        "metadata": null,
+        "createdAt": "2026-08-12T10:14:53.812Z"
+      },
+      {
+        "id": "862487c0-c0f2-4f62-b966-9ed1d7c6bdbe",
+        "leadId": "31ecd3b9-716a-4b8d-af5c-a9b62e61b3cb",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-13T06:11:31.464Z"
+      },
+      {
+        "id": "4d9679d3-8022-4ba0-a473-2c20208101aa",
+        "leadId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead converted to Client 'Tasawuk'.",
+        "metadata": null,
+        "createdAt": "2026-08-13T07:53:14.643Z"
+      },
+      {
+        "id": "cc6e3af5-0a83-4f34-9a8b-bc11f67f6035",
+        "leadId": "31ecd3b9-716a-4b8d-af5c-a9b62e61b3cb",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "FOLLOW_UP",
+        "content": "Marked CALL follow-up as Completed.",
+        "metadata": {
+          "followUpId": "7d66ca11-79a5-4d6c-a071-906617f4d00e",
+          "isCompleted": true
+        },
+        "createdAt": "2026-08-13T08:55:26.463Z"
+      },
+      {
+        "id": "12346c91-3b04-42b8-bbe5-811b7f1be7bd",
+        "leadId": "23c7612c-75b6-484b-98d9-90363d12a88b",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "FOLLOW_UP",
+        "content": "Marked CALL follow-up as Completed.",
+        "metadata": {
+          "followUpId": "4c007d24-d4ae-413f-b5bf-aa32487ff297",
+          "isCompleted": true
+        },
+        "createdAt": "2026-08-13T08:55:44.039Z"
+      },
+      {
+        "id": "2366f796-c177-490c-a4d7-28fa460c006a",
+        "leadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "FOLLOW_UP",
+        "content": "Marked CALL follow-up as Completed.",
+        "metadata": {
+          "followUpId": "e47b3ecd-d635-45dc-b174-593333cbfcad",
+          "isCompleted": true
+        },
+        "createdAt": "2026-08-13T08:55:44.310Z"
+      },
+      {
+        "id": "9c8002cb-5dcc-4ee4-9b28-c5b5252011f3",
+        "leadId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "FOLLOW_UP",
+        "content": "Marked CALL follow-up as Completed.",
+        "metadata": {
+          "followUpId": "18f9f6cf-9b88-4bd0-a1af-d9f85d79c86b",
+          "isCompleted": true
+        },
+        "createdAt": "2026-08-13T08:55:56.930Z"
+      },
+      {
+        "id": "6b4ea326-1885-446b-ae0b-ba7c4c0dcb19",
+        "leadId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "FOLLOW_UP",
+        "content": "Marked CALL follow-up as Completed.",
+        "metadata": {
+          "followUpId": "25235d6f-7058-47a5-b330-41875e653dfa",
+          "isCompleted": true
+        },
+        "createdAt": "2026-08-13T08:55:58.947Z"
+      },
+      {
+        "id": "d4b1396b-8e63-4371-b36f-a227aaa4e792",
+        "leadId": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-13T17:25:26.016Z"
+      },
+      {
+        "id": "686413aa-6a27-4a13-bc6f-2c9c39aa2491",
+        "leadId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-13T17:27:04.073Z"
+      },
+      {
+        "id": "dc3322d9-571b-4214-8010-1cad57664783",
+        "leadId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-13T17:28:38.018Z"
+      },
+      {
+        "id": "a89a31cb-c69d-4b0c-a496-13280f842503",
+        "leadId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead converted to Client 'elytech'.",
+        "metadata": null,
+        "createdAt": "2026-08-14T12:36:05.015Z"
+      },
+      {
+        "id": "a7685767-365e-4842-ae6e-480091399b92",
+        "leadId": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead status changed from CONTACTED to PROPOSAL_SENT.",
+        "metadata": {
+          "newStatus": "PROPOSAL_SENT",
+          "oldStatus": "CONTACTED"
+        },
+        "createdAt": "2026-08-16T14:08:12.198Z"
+      },
+      {
+        "id": "10b3c454-511a-4da4-8cf1-73920c6fcedf",
+        "leadId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "STATUS_CHANGE",
+        "content": "Lead converted to Client 'jilan harware'.",
+        "metadata": null,
+        "createdAt": "2026-08-17T15:17:04.680Z"
+      },
+      {
+        "id": "bfaf1673-7962-414e-87d0-27f3825d2c61",
+        "leadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead converted to Client 'India Remedies'.",
+        "metadata": null,
+        "createdAt": "2026-08-18T04:56:10.740Z"
+      },
+      {
+        "id": "bfb38473-405a-4b71-9d81-bc200a9bb0b0",
+        "leadId": "ee8bb4b9-9310-49d5-8601-f8bbc567bbc1",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "NOTE",
+        "content": "Lead created in Evolix OS.",
+        "metadata": null,
+        "createdAt": "2026-08-20T11:56:13.269Z"
+      },
+      {
+        "id": "d2ff3dd2-7e3d-46d2-8dad-a09bd35bf167",
+        "leadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead status changed from WON to NEGOTIATION.",
+        "metadata": {
+          "newStatus": "NEGOTIATION",
+          "oldStatus": "WON"
+        },
+        "createdAt": "2026-08-20T13:16:14.942Z"
+      },
+      {
+        "id": "c06fec28-0de4-4a15-8cc8-e3c1509ebeb7",
+        "leadId": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "STATUS_CHANGE",
+        "content": "Lead status changed from PROPOSAL_SENT to NEGOTIATION.",
+        "metadata": {
+          "newStatus": "NEGOTIATION",
+          "oldStatus": "PROPOSAL_SENT"
+        },
+        "createdAt": "2026-08-20T13:16:36.774Z"
+      }
+    ],
+    "leadFollowUps": [
+      {
+        "id": "7fd9d18c-a0ca-4bb4-9db4-d996808d0af2",
+        "leadId": "5fe404a9-792e-4b56-9734-65ffc0103c70",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-12T00:00:00.000Z",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "isCompleted": false,
+        "completedAt": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T13:23:30.351Z",
+        "updatedAt": "2026-08-11T13:23:30.351Z"
+      },
+      {
+        "id": "7d66ca11-79a5-4d6c-a071-906617f4d00e",
+        "leadId": "31ecd3b9-716a-4b8d-af5c-a9b62e61b3cb",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-13T00:00:00.000Z",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "isCompleted": true,
+        "completedAt": "2026-08-13T08:55:23.044Z",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-13T06:11:33.279Z",
+        "updatedAt": "2026-08-13T08:55:23.047Z"
+      },
+      {
+        "id": "e47b3ecd-d635-45dc-b174-593333cbfcad",
+        "leadId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-11T00:00:00.000Z",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "isCompleted": true,
+        "completedAt": "2026-08-13T08:55:40.998Z",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:24:05.728Z",
+        "updatedAt": "2026-08-13T08:55:40.999Z"
+      },
+      {
+        "id": "4c007d24-d4ae-413f-b5bf-aa32487ff297",
+        "leadId": "23c7612c-75b6-484b-98d9-90363d12a88b",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-12T00:00:00.000Z",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "isCompleted": true,
+        "completedAt": "2026-08-13T08:55:41.983Z",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:15:09.812Z",
+        "updatedAt": "2026-08-13T08:55:41.984Z"
+      },
+      {
+        "id": "18f9f6cf-9b88-4bd0-a1af-d9f85d79c86b",
+        "leadId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-12T00:00:00.000Z",
+        "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "isCompleted": true,
+        "completedAt": "2026-08-13T08:55:54.878Z",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:18:21.039Z",
+        "updatedAt": "2026-08-13T08:55:54.879Z"
+      },
+      {
+        "id": "25235d6f-7058-47a5-b330-41875e653dfa",
+        "leadId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-11T00:00:00.000Z",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "isCompleted": true,
+        "completedAt": "2026-08-13T08:55:55.545Z",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:21:06.667Z",
+        "updatedAt": "2026-08-13T08:55:55.547Z"
+      },
+      {
+        "id": "71d429fa-ef3f-49b3-8675-01795129a7a3",
+        "leadId": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-14T00:00:00.000Z",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "isCompleted": false,
+        "completedAt": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-13T17:25:27.725Z",
+        "updatedAt": "2026-08-13T17:25:27.725Z"
+      },
+      {
+        "id": "654e9487-6230-434d-bda5-e9b3f9fa1353",
+        "leadId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-15T00:00:00.000Z",
+        "assignedToId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "isCompleted": false,
+        "completedAt": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-13T17:27:05.769Z",
+        "updatedAt": "2026-08-13T17:27:05.769Z"
+      },
+      {
+        "id": "fc6f0834-76e2-4615-8383-5c424a3a4778",
+        "leadId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-14T00:00:00.000Z",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "isCompleted": false,
+        "completedAt": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-13T17:28:39.612Z",
+        "updatedAt": "2026-08-13T17:28:39.612Z"
+      },
+      {
+        "id": "23ad7023-d428-4465-9303-de3e6d193825",
+        "leadId": "ee8bb4b9-9310-49d5-8601-f8bbc567bbc1",
+        "type": "CALL",
+        "notes": "Initial follow-up scheduled.",
+        "dueDate": "2026-08-25T00:00:00.000Z",
+        "assignedToId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "isCompleted": false,
+        "completedAt": null,
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-20T11:56:14.947Z",
+        "updatedAt": "2026-08-20T11:56:14.947Z"
+      }
+    ],
+    "meetings": [],
+    "meetingReminders": [],
+    "quotations": [],
+    "quotationItems": [],
+    "recurringContracts": [
+      {
+        "id": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "title": "marketing ",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "startDate": "2026-08-11T00:00:00.000Z",
+        "endDate": "2026-11-11T00:00:00.000Z",
+        "durationMonths": 3,
+        "billingFrequency": "MONTHLY",
+        "monthlyAmount": "6000",
+        "currency": "INR",
+        "status": "ACTIVE",
+        "notes": "ok",
+        "createdAt": "2026-08-12T12:32:23.064Z",
+        "updatedAt": "2026-08-12T12:32:23.064Z"
+      },
+      {
+        "id": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "title": "social media",
+        "clientId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "projectId": "16b007f5-ab61-452f-a48d-0eb7d78ba958",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "startDate": "2026-08-13T00:00:00.000Z",
+        "endDate": "2026-12-13T00:00:00.000Z",
+        "durationMonths": 4,
+        "billingFrequency": "MONTHLY",
+        "monthlyAmount": "9000",
+        "currency": "INR",
+        "status": "ACTIVE",
+        "notes": null,
+        "createdAt": "2026-08-13T09:03:18.701Z",
+        "updatedAt": "2026-08-13T09:03:18.701Z"
+      }
+    ],
+    "recurringBillingPeriods": [
+      {
+        "id": "63c2d8fc-aa15-4ae9-af9f-c8720c9098e4",
+        "contractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "periodNumber": 2,
+        "periodStartDate": "2026-09-11T00:00:00.000Z",
+        "periodEndDate": "2026-10-10T00:00:00.000Z",
+        "dueDate": "2026-09-11T00:00:00.000Z",
+        "amount": "6000",
+        "invoiceId": "19ada504-1a73-46c4-871f-264710666fed",
+        "status": "INVOICED",
+        "createdAt": "2026-08-12T12:32:23.064Z",
+        "updatedAt": "2026-08-12T16:39:21.766Z"
+      },
+      {
+        "id": "c40edcac-59c0-43db-81fc-d5a8f39bcff2",
+        "contractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "periodNumber": 3,
+        "periodStartDate": "2026-10-11T00:00:00.000Z",
+        "periodEndDate": "2026-11-10T00:00:00.000Z",
+        "dueDate": "2026-10-11T00:00:00.000Z",
+        "amount": "6000",
+        "invoiceId": "9f9060d9-61ba-4aa9-aedb-1999869cd2ff",
+        "status": "INVOICED",
+        "createdAt": "2026-08-12T12:32:23.064Z",
+        "updatedAt": "2026-08-12T16:39:23.796Z"
+      },
+      {
+        "id": "74d508f0-e086-4732-9634-96977a872a22",
+        "contractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "periodNumber": 1,
+        "periodStartDate": "2026-08-11T00:00:00.000Z",
+        "periodEndDate": "2026-09-10T00:00:00.000Z",
+        "dueDate": "2026-08-11T00:00:00.000Z",
+        "amount": "6000",
+        "invoiceId": "545934d8-6cb8-45f7-be2f-bb722ea07d93",
+        "status": "OVERDUE",
+        "createdAt": "2026-08-12T12:32:23.064Z",
+        "updatedAt": "2026-08-12T16:39:26.885Z"
+      },
+      {
+        "id": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "contractId": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "periodNumber": 1,
+        "periodStartDate": "2026-08-13T00:00:00.000Z",
+        "periodEndDate": "2026-09-12T00:00:00.000Z",
+        "dueDate": "2026-08-13T00:00:00.000Z",
+        "amount": "9000",
+        "invoiceId": null,
+        "status": "PENDING",
+        "createdAt": "2026-08-13T09:03:18.701Z",
+        "updatedAt": "2026-08-13T09:03:18.701Z"
+      },
+      {
+        "id": "4db9fe21-059e-43b1-a6da-026aa3379056",
+        "contractId": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "periodNumber": 2,
+        "periodStartDate": "2026-09-13T00:00:00.000Z",
+        "periodEndDate": "2026-10-12T00:00:00.000Z",
+        "dueDate": "2026-09-13T00:00:00.000Z",
+        "amount": "9000",
+        "invoiceId": null,
+        "status": "PENDING",
+        "createdAt": "2026-08-13T09:03:18.701Z",
+        "updatedAt": "2026-08-13T09:03:18.701Z"
+      },
+      {
+        "id": "357b4e04-1faa-4c59-af77-d189b03aa0d4",
+        "contractId": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "periodNumber": 3,
+        "periodStartDate": "2026-10-13T00:00:00.000Z",
+        "periodEndDate": "2026-11-12T00:00:00.000Z",
+        "dueDate": "2026-10-13T00:00:00.000Z",
+        "amount": "9000",
+        "invoiceId": null,
+        "status": "PENDING",
+        "createdAt": "2026-08-13T09:03:18.701Z",
+        "updatedAt": "2026-08-13T09:03:18.701Z"
+      },
+      {
+        "id": "d38d60b1-865c-4454-aa30-67dce2f1d2db",
+        "contractId": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "periodNumber": 4,
+        "periodStartDate": "2026-11-13T00:00:00.000Z",
+        "periodEndDate": "2026-12-12T00:00:00.000Z",
+        "dueDate": "2026-11-13T00:00:00.000Z",
+        "amount": "9000",
+        "invoiceId": null,
+        "status": "PENDING",
+        "createdAt": "2026-08-13T09:03:18.701Z",
+        "updatedAt": "2026-08-13T09:03:18.701Z"
+      }
+    ],
+    "invoices": [
+      {
+        "id": "545934d8-6cb8-45f7-be2f-bb722ea07d93",
+        "invoiceNumber": "INV-2026-0001",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "issueDate": "2026-08-11T00:00:00.000Z",
+        "dueDate": "2026-08-11T00:00:00.000Z",
+        "status": "SENT",
+        "currency": "INR",
+        "discountAmount": "0",
+        "taxRate": "0",
+        "subtotal": "6000",
+        "totalAmount": "6000",
+        "terms": null,
+        "notes": "Recurring Brand Deal: marketing  (Period #1)",
+        "recurringContractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "recurringBillingPeriodId": "74d508f0-e086-4732-9634-96977a872a22",
+        "createdAt": "2026-08-12T16:39:17.923Z",
+        "updatedAt": "2026-08-12T16:39:17.923Z"
+      },
+      {
+        "id": "19ada504-1a73-46c4-871f-264710666fed",
+        "invoiceNumber": "INV-2026-0002",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "issueDate": "2026-09-11T00:00:00.000Z",
+        "dueDate": "2026-09-11T00:00:00.000Z",
+        "status": "SENT",
+        "currency": "INR",
+        "discountAmount": "0",
+        "taxRate": "0",
+        "subtotal": "6000",
+        "totalAmount": "6000",
+        "terms": null,
+        "notes": "Recurring Brand Deal: marketing  (Period #2)",
+        "recurringContractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "recurringBillingPeriodId": "63c2d8fc-aa15-4ae9-af9f-c8720c9098e4",
+        "createdAt": "2026-08-12T16:39:20.639Z",
+        "updatedAt": "2026-08-12T16:39:20.639Z"
+      },
+      {
+        "id": "9f9060d9-61ba-4aa9-aedb-1999869cd2ff",
+        "invoiceNumber": "INV-2026-0003",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "createdById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "issueDate": "2026-10-11T00:00:00.000Z",
+        "dueDate": "2026-10-11T00:00:00.000Z",
+        "status": "SENT",
+        "currency": "INR",
+        "discountAmount": "0",
+        "taxRate": "0",
+        "subtotal": "6000",
+        "totalAmount": "6000",
+        "terms": null,
+        "notes": "Recurring Brand Deal: marketing  (Period #3)",
+        "recurringContractId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "recurringBillingPeriodId": "c40edcac-59c0-43db-81fc-d5a8f39bcff2",
+        "createdAt": "2026-08-12T16:39:22.445Z",
+        "updatedAt": "2026-08-12T16:39:22.445Z"
+      }
+    ],
+    "invoiceItems": [
+      {
+        "id": "3bdcabc9-99b1-4def-8229-ce7a4a8e17a1",
+        "invoiceId": "545934d8-6cb8-45f7-be2f-bb722ea07d93",
+        "description": "marketing  - Billing Period #1 (2026-08-11 to 2026-09-10)",
+        "quantity": 1,
+        "unitRate": "6000",
+        "amount": "6000",
+        "order": 0
+      },
+      {
+        "id": "6ee94eb9-8c9f-47eb-a948-93c618581580",
+        "invoiceId": "19ada504-1a73-46c4-871f-264710666fed",
+        "description": "marketing  - Billing Period #2 (2026-09-11 to 2026-10-10)",
+        "quantity": 1,
+        "unitRate": "6000",
+        "amount": "6000",
+        "order": 0
+      },
+      {
+        "id": "d28a0ff2-1f6b-4c61-b436-be66a4aabc08",
+        "invoiceId": "9f9060d9-61ba-4aa9-aedb-1999869cd2ff",
+        "description": "marketing  - Billing Period #3 (2026-10-11 to 2026-11-10)",
+        "quantity": 1,
+        "unitRate": "6000",
+        "amount": "6000",
+        "order": 0
+      }
+    ],
+    "payments": [
+      {
+        "id": "2e63ec85-6038-4243-ac3d-ee23c7d4453a",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "amount": "11000",
+        "paymentDate": "2026-08-10T00:00:00.000Z",
+        "method": "BANK_TRANSFER",
+        "status": "PAID",
+        "reference": "312146512103",
+        "notes": "phase 1 payment",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:02:50.750Z",
+        "updatedAt": "2026-08-11T12:02:50.750Z",
+        "invoiceId": null,
+        "phaseId": null
+      },
+      {
+        "id": "0738b3ec-0a01-4aef-9f0d-2aa20ff0b2e3",
+        "clientId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "projectId": "f128d70a-467f-402a-8c99-50312637121e",
+        "amount": "5000",
+        "paymentDate": "2026-08-08T00:00:00.000Z",
+        "method": "UPI",
+        "status": "PAID",
+        "reference": null,
+        "notes": "ok",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-11T12:03:23.773Z",
+        "updatedAt": "2026-08-11T12:03:23.773Z",
+        "invoiceId": null,
+        "phaseId": null
+      },
+      {
+        "id": "a6aaa49c-6e10-478e-aadf-457a8c54e5f7",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "amount": "2560",
+        "paymentDate": "2026-08-14T00:00:00.000Z",
+        "method": "BANK_TRANSFER",
+        "status": "PAID",
+        "reference": "213228622172",
+        "notes": "ok",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-15T04:59:34.053Z",
+        "updatedAt": "2026-08-15T04:59:34.053Z",
+        "invoiceId": null,
+        "phaseId": null
+      },
+      {
+        "id": "63c6d25c-1c2f-4c79-ac57-e16cb3ac6726",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "amount": "11160",
+        "paymentDate": "2026-08-17T00:00:00.000Z",
+        "method": "BANK_TRANSFER",
+        "status": "PAID",
+        "reference": "31264693838",
+        "notes": "30 percent",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "createdAt": "2026-08-17T07:51:43.968Z",
+        "updatedAt": "2026-08-17T07:51:43.968Z",
+        "invoiceId": null,
+        "phaseId": null
+      },
+      {
+        "id": "252fb7cf-a86a-4753-94fb-6013747fec10",
+        "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "projectId": "47ba9d18-2e31-4e65-aae9-f246dab3e5d3",
+        "amount": "6000",
+        "paymentDate": "2026-08-17T00:00:00.000Z",
+        "method": "UPI",
+        "status": "PAID",
+        "reference": null,
+        "notes": "ok",
+        "recordedById": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "createdAt": "2026-08-17T15:27:36.898Z",
+        "updatedAt": "2026-08-17T15:27:36.898Z",
+        "invoiceId": null,
+        "phaseId": null
+      }
+    ],
+    "expenses": [
+      {
+        "id": "312a264e-82bc-4782-96b0-b0f627c668b4",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "LIght fiiting",
+        "amount": "4500",
+        "expenseDate": "2026-08-10T00:00:00.000Z",
+        "vendor": "Raj sanitary",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:46:31.196Z",
+        "updatedAt": "2026-08-11T11:46:31.196Z"
+      },
+      {
+        "id": "33e7d03b-cb60-4dde-8826-8d5988524834",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "light labour",
+        "amount": "1500",
+        "expenseDate": "2026-08-11T00:00:00.000Z",
+        "vendor": "Taher uncle rao",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:47:13.451Z",
+        "updatedAt": "2026-08-11T11:47:13.451Z"
+      },
+      {
+        "id": "dbf83e97-9def-4c17-926f-02c7d9be007c",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "carpet",
+        "amount": "800",
+        "expenseDate": "2026-08-11T00:00:00.000Z",
+        "vendor": null,
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:47:43.889Z",
+        "updatedAt": "2026-08-11T11:47:43.889Z"
+      },
+      {
+        "id": "73a275e2-47cb-4afe-a448-f1505220b537",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "janab cover",
+        "amount": "200",
+        "expenseDate": "2026-08-11T00:00:00.000Z",
+        "vendor": "taikhum",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:48:12.309Z",
+        "updatedAt": "2026-08-11T11:48:12.309Z"
+      },
+      {
+        "id": "83171f6c-d453-4f95-88f6-15f9a7e3a9b8",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "Maaza",
+        "amount": "200",
+        "expenseDate": "2026-08-09T00:00:00.000Z",
+        "vendor": "Amool dairy",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:49:01.973Z",
+        "updatedAt": "2026-08-11T11:49:01.973Z"
+      },
+      {
+        "id": "0deef539-5c12-4038-8c92-acea3ef4f4c8",
+        "projectId": null,
+        "clientId": null,
+        "category": "Marketing",
+        "description": "Indore template ",
+        "amount": "250",
+        "expenseDate": "2026-08-09T00:00:00.000Z",
+        "vendor": "Dhakad mp online",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:49:45.316Z",
+        "updatedAt": "2026-08-11T11:49:45.316Z"
+      },
+      {
+        "id": "bd924dee-01e0-4030-ad6b-fccaf65e916a",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "paint,brush",
+        "amount": "270",
+        "expenseDate": "2026-08-04T00:00:00.000Z",
+        "vendor": "Ezzy hardware",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:51:35.796Z",
+        "updatedAt": "2026-08-11T11:51:35.796Z"
+      },
+      {
+        "id": "0a558050-7034-4c51-b96b-9ee10b83669a",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "wheels ,Lock",
+        "amount": "400",
+        "expenseDate": "2026-08-11T00:00:00.000Z",
+        "vendor": "Ezzzy hardware",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T11:52:26.155Z",
+        "updatedAt": "2026-08-11T11:52:26.155Z"
+      },
+      {
+        "id": "3672dd99-b322-4181-aaee-542dddd43539",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "category": "Client Expense",
+        "description": "cloud domain",
+        "amount": "2239.76",
+        "expenseDate": "2026-08-10T00:00:00.000Z",
+        "vendor": "hostinger",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-11T12:04:57.840Z",
+        "updatedAt": "2026-08-11T12:04:57.840Z"
+      },
+      {
+        "id": "67292c87-1b77-4c8f-a35d-4c87d2d2b446",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "White board",
+        "amount": "236",
+        "expenseDate": "2026-08-10T00:00:00.000Z",
+        "vendor": "Flipkart",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "pok",
+        "createdAt": "2026-08-11T12:07:45.307Z",
+        "updatedAt": "2026-08-11T12:07:45.307Z"
+      },
+      {
+        "id": "817d8800-d57a-4a06-b43d-84d75a97b824",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "Wifi bill",
+        "amount": "275",
+        "expenseDate": "2026-08-11T00:00:00.000Z",
+        "vendor": "Maleka kaki",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": null,
+        "createdAt": "2026-08-11T12:10:03.952Z",
+        "updatedAt": "2026-08-11T12:10:03.952Z"
+      },
+      {
+        "id": "76a0de51-3184-45bd-b317-000101eff96d",
+        "projectId": null,
+        "clientId": null,
+        "category": "Equipment",
+        "description": "laptop stand and mouse pad",
+        "amount": "407",
+        "expenseDate": "2026-08-14T00:00:00.000Z",
+        "vendor": "pop upi",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-15T05:00:32.569Z",
+        "updatedAt": "2026-08-15T05:00:32.569Z"
+      },
+      {
+        "id": "3cef8750-753c-45d1-be2b-112d4fe8dd08",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "Evolix-domain ",
+        "amount": "118",
+        "expenseDate": "2026-08-14T00:00:00.000Z",
+        "vendor": "go daddy",
+        "paymentMethod": "UPI",
+        "recordedById": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": "ok",
+        "createdAt": "2026-08-15T08:53:34.864Z",
+        "updatedAt": "2026-08-15T08:53:34.864Z"
+      },
+      {
+        "id": "6739a041-97af-4d2a-9320-d3c02c452a69",
+        "projectId": null,
+        "clientId": null,
+        "category": "Advertising",
+        "description": "meta ad evolix",
+        "amount": "118",
+        "expenseDate": "2026-08-16T00:00:00.000Z",
+        "vendor": "facebook",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "evolix",
+        "createdAt": "2026-08-16T07:04:48.327Z",
+        "updatedAt": "2026-08-16T07:04:48.327Z"
+      },
+      {
+        "id": "cdba6e8a-d267-468d-8e25-8bb205680178",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": null,
+        "category": "Client Expense",
+        "description": "labeling ",
+        "amount": "20",
+        "expenseDate": "2026-08-17T00:00:00.000Z",
+        "vendor": "raju online",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-17T14:18:37.453Z",
+        "updatedAt": "2026-08-17T14:18:37.453Z"
+      },
+      {
+        "id": "95ebf5c7-fe1c-4244-923f-c47d444d55c7",
+        "projectId": "47ba9d18-2e31-4e65-aae9-f246dab3e5d3",
+        "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "category": "Hosting",
+        "description": "domain",
+        "amount": "117",
+        "expenseDate": "2026-08-17T00:00:00.000Z",
+        "vendor": "godaddy",
+        "paymentMethod": "UPI",
+        "recordedById": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "notes": "ok",
+        "createdAt": "2026-08-17T15:29:26.891Z",
+        "updatedAt": "2026-08-17T15:29:26.891Z"
+      },
+      {
+        "id": "8d1b6e47-a2aa-44a1-a1c1-17f8af4e97ad",
+        "projectId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "category": "Client Expense",
+        "description": "label",
+        "amount": "40",
+        "expenseDate": "2026-08-18T00:00:00.000Z",
+        "vendor": "taikhum",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-18T12:43:08.705Z",
+        "updatedAt": "2026-08-18T12:43:08.705Z"
+      },
+      {
+        "id": "17ced859-e83e-485e-a9f2-12c7f653fb95",
+        "projectId": null,
+        "clientId": null,
+        "category": "snacks",
+        "description": "chips",
+        "amount": "20",
+        "expenseDate": "2026-08-18T00:00:00.000Z",
+        "vendor": "taikhum",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-18T12:43:59.296Z",
+        "updatedAt": "2026-08-18T12:43:59.296Z"
+      },
+      {
+        "id": "da08963c-e9c6-4a6a-97da-66097ee156c3",
+        "projectId": null,
+        "clientId": null,
+        "category": "Office",
+        "description": "stool",
+        "amount": "210",
+        "expenseDate": "2026-08-18T00:00:00.000Z",
+        "vendor": "rajesh and rajesh",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-18T14:20:36.150Z",
+        "updatedAt": "2026-08-18T14:20:36.150Z"
+      },
+      {
+        "id": "1adbbea1-d342-473d-a04f-6c9b0f7d6064",
+        "projectId": null,
+        "clientId": null,
+        "category": "Equipment",
+        "description": "Tranformer mouse",
+        "amount": "363",
+        "expenseDate": "2026-08-20T00:00:00.000Z",
+        "vendor": "zebronics amazon",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "taikhum bharwa",
+        "createdAt": "2026-08-20T13:03:54.891Z",
+        "updatedAt": "2026-08-20T13:03:54.891Z"
+      },
+      {
+        "id": "65f5de59-7371-4b23-85b8-104da340e903",
+        "projectId": null,
+        "clientId": null,
+        "category": "snacks",
+        "description": "chips",
+        "amount": "10",
+        "expenseDate": "2026-08-20T00:00:00.000Z",
+        "vendor": "saifu",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-20T13:59:21.454Z",
+        "updatedAt": "2026-08-20T13:59:21.454Z"
+      },
+      {
+        "id": "796ff418-176f-417b-a99b-f088ad7489da",
+        "projectId": "2a676b3c-528f-4495-95a3-65e1601b11b9",
+        "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "category": "Client Expense",
+        "description": "domain",
+        "amount": "117",
+        "expenseDate": "2026-08-23T00:00:00.000Z",
+        "vendor": "godaddy",
+        "paymentMethod": "UPI",
+        "recordedById": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "notes": "ok",
+        "createdAt": "2026-08-24T10:07:39.111Z",
+        "updatedAt": "2026-08-24T10:07:39.111Z"
+      }
+    ],
+    "attendance": [
+      {
+        "id": "222d16c5-a87c-47e9-ac35-5193777f6476",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-11T18:30:00.000Z",
+        "checkIn": "2026-08-12T05:44:45.515Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-12T05:44:45.967Z",
+        "updatedAt": "2026-08-12T05:44:45.967Z"
+      },
+      {
+        "id": "830086a2-bbf4-47f5-9614-7bbe7dd80583",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-11T18:30:00.000Z",
+        "checkIn": "2026-08-12T05:47:43.650Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-12T05:47:43.874Z",
+        "updatedAt": "2026-08-12T05:47:43.874Z"
+      },
+      {
+        "id": "d2b4c7a0-95c5-47c4-8fdd-3773e0b86fc6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-11T18:30:00.000Z",
+        "checkIn": "2026-08-12T05:42:51.890Z",
+        "checkOut": "2026-08-12T15:09:27.294Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-12T05:42:52.336Z",
+        "updatedAt": "2026-08-12T15:09:27.752Z"
+      },
+      {
+        "id": "6162b67c-7aed-4368-b6d6-263ab3b26e60",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-12T18:30:00.000Z",
+        "checkIn": "2026-08-13T04:10:00.247Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-13T04:10:00.705Z",
+        "updatedAt": "2026-08-13T04:10:00.705Z"
+      },
+      {
+        "id": "eb314d78-4fcd-4151-91de-288a7db41e34",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-13T18:30:00.000Z",
+        "checkIn": "2026-08-14T04:33:25.254Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-14T04:33:25.677Z",
+        "updatedAt": "2026-08-14T04:33:25.677Z"
+      },
+      {
+        "id": "cc2c5a73-04c6-44bb-a5af-50d201dfb6bc",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-13T18:30:00.000Z",
+        "checkIn": "2026-08-14T07:09:43.469Z",
+        "checkOut": "2026-08-14T14:32:12.154Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-14T07:09:43.898Z",
+        "updatedAt": "2026-08-14T14:32:12.559Z"
+      },
+      {
+        "id": "852f9137-3692-4e7a-b10d-13dd1b6b1c7b",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-14T18:30:00.000Z",
+        "checkIn": "2026-08-15T04:53:09.821Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-15T04:53:10.240Z",
+        "updatedAt": "2026-08-15T04:53:10.240Z"
+      },
+      {
+        "id": "7b056a52-8704-4303-96d8-d2a2bd4dad5f",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-14T18:30:00.000Z",
+        "checkIn": "2026-08-15T05:20:03.984Z",
+        "checkOut": "2026-08-15T16:53:20.157Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-15T05:20:04.200Z",
+        "updatedAt": "2026-08-15T16:53:20.582Z"
+      },
+      {
+        "id": "4ef72592-ca7b-48d8-b288-cd3e6315524b",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-15T18:30:00.000Z",
+        "checkIn": "2026-08-16T05:33:14.103Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-16T05:33:14.532Z",
+        "updatedAt": "2026-08-16T05:33:14.532Z"
+      },
+      {
+        "id": "e3183dce-7851-41b1-aafc-0fba4904d6b7",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-15T18:30:00.000Z",
+        "checkIn": "2026-08-16T07:03:00.860Z",
+        "checkOut": "2026-08-16T15:31:13.877Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-16T07:03:01.269Z",
+        "updatedAt": "2026-08-16T15:31:14.275Z"
+      },
+      {
+        "id": "bca979f8-9c1e-4ff6-a365-519efd0434f7",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-16T18:30:00.000Z",
+        "checkIn": "2026-08-17T04:29:19.869Z",
+        "checkOut": "2026-08-17T15:00:33.082Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-17T04:29:20.267Z",
+        "updatedAt": "2026-08-17T15:00:33.289Z"
+      },
+      {
+        "id": "daaad493-4568-4b24-b91c-e9fb141be983",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-16T18:30:00.000Z",
+        "checkIn": "2026-08-17T04:19:01.053Z",
+        "checkOut": "2026-08-17T18:02:24.900Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-17T04:19:01.254Z",
+        "updatedAt": "2026-08-17T18:02:25.327Z"
+      },
+      {
+        "id": "fc8ea14b-ecaa-419a-857c-9175fd8d460c",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-16T18:30:00.000Z",
+        "checkIn": "2026-08-17T04:19:55.514Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": "",
+        "createdAt": "2026-08-17T04:19:55.937Z",
+        "updatedAt": "2026-08-18T04:37:25.113Z"
+      },
+      {
+        "id": "54989662-a915-4278-a310-f53c603887bd",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-14T18:30:00.000Z",
+        "checkIn": "2026-08-15T04:57:16.402Z",
+        "checkOut": "2026-08-15T04:57:23.043Z",
+        "status": "PRESENT",
+        "notes": "",
+        "createdAt": "2026-08-15T04:57:16.825Z",
+        "updatedAt": "2026-08-18T04:37:39.266Z"
+      },
+      {
+        "id": "7c11be6c-b12f-464f-90cd-2565235008fd",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-17T18:30:00.000Z",
+        "checkIn": "2026-08-18T04:39:09.797Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-18T04:39:10.195Z",
+        "updatedAt": "2026-08-18T04:39:10.195Z"
+      },
+      {
+        "id": "3c07723d-7bf8-4901-9f06-33e801e440ee",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-17T18:30:00.000Z",
+        "checkIn": "2026-08-18T06:55:21.335Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-18T06:55:21.743Z",
+        "updatedAt": "2026-08-18T06:55:21.743Z"
+      },
+      {
+        "id": "6da3b841-8c06-40b9-9391-68608c1a76be",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-17T18:30:00.000Z",
+        "checkIn": "2026-08-18T04:37:06.324Z",
+        "checkOut": "2026-08-18T13:50:33.998Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-18T04:37:06.765Z",
+        "updatedAt": "2026-08-18T13:50:34.439Z"
+      },
+      {
+        "id": "8b6e644a-c879-49d6-8db9-c59acf3d0de4",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-18T18:30:00.000Z",
+        "checkIn": "2026-08-19T05:11:30.674Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-19T05:11:31.075Z",
+        "updatedAt": "2026-08-19T05:11:31.075Z"
+      },
+      {
+        "id": "ea3c6c95-a236-4750-9339-822302cc1089",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-18T18:30:00.000Z",
+        "checkIn": "2026-08-19T05:04:37.142Z",
+        "checkOut": "2026-08-19T14:53:34.141Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-19T05:04:37.560Z",
+        "updatedAt": "2026-08-19T14:53:34.347Z"
+      },
+      {
+        "id": "e68c944f-067f-408e-8348-5135236bbdc3",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-19T18:30:00.000Z",
+        "checkIn": "2026-08-20T04:37:02.147Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-20T04:37:02.577Z",
+        "updatedAt": "2026-08-20T04:37:02.577Z"
+      },
+      {
+        "id": "f59dc8b2-e9e9-4a5c-baae-eec7a5a8a742",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-19T18:30:00.000Z",
+        "checkIn": "2026-08-20T08:44:20.621Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-20T08:44:20.835Z",
+        "updatedAt": "2026-08-20T08:44:20.835Z"
+      },
+      {
+        "id": "bd5389ab-ea23-49f1-a60a-82fc6b44c9f8",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-20T18:30:00.000Z",
+        "checkIn": "2026-08-21T05:01:17.543Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-21T05:01:17.969Z",
+        "updatedAt": "2026-08-21T05:01:17.969Z"
+      },
+      {
+        "id": "42fff130-6562-4b0c-bc37-a29621050cb7",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-21T18:30:00.000Z",
+        "checkIn": "2026-08-22T05:08:10.181Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-22T05:08:10.588Z",
+        "updatedAt": "2026-08-22T05:08:10.588Z"
+      },
+      {
+        "id": "25ff39f1-eb1b-402c-84fc-f519ce23d166",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-21T18:30:00.000Z",
+        "checkIn": "2026-08-22T05:21:20.664Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-22T05:21:20.866Z",
+        "updatedAt": "2026-08-22T05:21:20.866Z"
+      },
+      {
+        "id": "32633b42-8a49-4754-8f53-725527861fa0",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-22T18:30:00.000Z",
+        "checkIn": "2026-08-23T05:37:08.960Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-23T05:37:09.431Z",
+        "updatedAt": "2026-08-23T05:37:09.431Z"
+      },
+      {
+        "id": "a71d9c0d-1f01-43be-965b-ea38ff0f264b",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-22T18:30:00.000Z",
+        "checkIn": "2026-08-23T05:44:33.697Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-23T05:44:34.150Z",
+        "updatedAt": "2026-08-23T05:44:34.150Z"
+      },
+      {
+        "id": "80ca92f3-7dd4-41c9-bc7d-ef9c461eac02",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-22T18:30:00.000Z",
+        "checkIn": "2026-08-23T06:26:46.306Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-23T06:26:46.535Z",
+        "updatedAt": "2026-08-23T06:26:46.535Z"
+      },
+      {
+        "id": "63aa6c15-9c79-4f17-ba9a-242d8f23da65",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-23T18:30:00.000Z",
+        "checkIn": "2026-08-24T05:07:43.945Z",
+        "checkOut": "2026-08-24T14:52:43.453Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-24T05:07:44.358Z",
+        "updatedAt": "2026-08-24T14:52:43.872Z"
+      },
+      {
+        "id": "9ec2af0e-0b1e-43ab-9a17-2e9f0fa06e97",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-23T18:30:00.000Z",
+        "checkIn": "2026-08-24T14:53:23.316Z",
+        "checkOut": "2026-08-24T14:53:31.203Z",
+        "status": "HALF_DAY",
+        "notes": null,
+        "createdAt": "2026-08-24T14:53:23.721Z",
+        "updatedAt": "2026-08-24T14:53:31.839Z"
+      },
+      {
+        "id": "1c0a9f37-f6ae-48c4-b30c-e4ae15547a80",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-23T18:30:00.000Z",
+        "checkIn": "2026-08-24T08:06:44.409Z",
+        "checkOut": "2026-08-24T14:53:38.249Z",
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-24T08:06:44.827Z",
+        "updatedAt": "2026-08-24T14:53:38.673Z"
+      },
+      {
+        "id": "6dcfe7f2-159d-4818-a700-fa62823a9ca2",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "date": "2026-08-24T18:30:00.000Z",
+        "checkIn": "2026-08-25T05:05:16.527Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-25T05:05:16.950Z",
+        "updatedAt": "2026-08-25T05:05:16.950Z"
+      },
+      {
+        "id": "084e1f55-96b3-42e4-aaa2-e0bd3bbe9ad4",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "date": "2026-08-24T18:30:00.000Z",
+        "checkIn": "2026-08-25T06:53:56.279Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-25T06:53:56.483Z",
+        "updatedAt": "2026-08-25T06:53:56.483Z"
+      },
+      {
+        "id": "7dd4755a-32eb-417b-a354-e4d2df31a66b",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "date": "2026-08-24T18:30:00.000Z",
+        "checkIn": "2026-08-25T06:57:44.222Z",
+        "checkOut": null,
+        "status": "PRESENT",
+        "notes": null,
+        "createdAt": "2026-08-25T06:57:44.639Z",
+        "updatedAt": "2026-08-25T06:57:44.639Z"
+      }
+    ],
+    "notifications": [
+      {
+        "id": "409b26ff-3c43-45b9-b2f5-928da1ba792c",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "2e63ec85-6038-4243-ac3d-ee23c7d4453a",
+        "isRead": false,
+        "createdAt": "2026-08-11T12:02:52.393Z"
+      },
+      {
+        "id": "fe91e63e-e7f2-4edd-ac1a-3ca4bc86803b",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹5000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "0738b3ec-0a01-4aef-9f0d-2aa20ff0b2e3",
+        "isRead": false,
+        "createdAt": "2026-08-11T12:03:25.396Z"
+      },
+      {
+        "id": "6a0a0e86-9299-4c67-b4b1-6ebd0bc1f318",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa bhai' (Alamdar) was converted into Client 'Alamdar'.",
+        "entityType": "CLIENT",
+        "entityId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "isRead": false,
+        "createdAt": "2026-08-12T10:14:55.621Z"
+      },
+      {
+        "id": "1ed3e7f8-a475-474f-9c68-8be1e8b3cfe7",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-12T12:32:32.389Z"
+      },
+      {
+        "id": "5c76d11e-bfe1-4074-a3c4-ced9f0ae2ff4",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T12:32:31.937Z"
+      },
+      {
+        "id": "d1e7206c-d68c-456a-a335-b2f7801c76d5",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "2e63ec85-6038-4243-ac3d-ee23c7d4453a",
+        "isRead": true,
+        "createdAt": "2026-08-11T12:02:51.983Z"
+      },
+      {
+        "id": "adde7c20-93ac-4f67-84f9-73e7d6fabb96",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹5000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "0738b3ec-0a01-4aef-9f0d-2aa20ff0b2e3",
+        "isRead": true,
+        "createdAt": "2026-08-11T12:03:24.992Z"
+      },
+      {
+        "id": "c67c73f3-40f8-4679-b5ec-3030482e9dd0",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa bhai' (Alamdar) was converted into Client 'Alamdar'.",
+        "entityType": "CLIENT",
+        "entityId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "isRead": true,
+        "createdAt": "2026-08-12T10:14:55.168Z"
+      },
+      {
+        "id": "67e8ad1b-b8ed-4adf-bbbb-a5c7a4dc1ddd",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "TASK_ASSIGNED",
+        "title": "📋 New Task Assigned",
+        "message": "You have been assigned as Team Leader for task: \"daily posting\"",
+        "entityType": "TASK",
+        "entityId": "6376948b-206e-4bdc-bcfa-4e0ceb9dc626",
+        "isRead": false,
+        "createdAt": "2026-08-12T16:36:45.077Z"
+      },
+      {
+        "id": "bb2b9cc7-6af4-41d1-9c7b-eed0ec9b2c39",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-12T16:39:01.673Z"
+      },
+      {
+        "id": "c03ba9be-e899-4b23-baad-3655c7e920a4",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-12T16:39:27.812Z"
+      },
+      {
+        "id": "543c0561-8f8a-414c-a090-1d9e38fdf082",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T16:39:27.368Z"
+      },
+      {
+        "id": "b89e2126-5cda-457c-a55e-1d0f057a8615",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-13T09:00:24.339Z"
+      },
+      {
+        "id": "2e34528f-8a40-44e2-92c1-e4e58144f253",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T16:39:01.224Z"
+      },
+      {
+        "id": "9b7581e9-16d3-4948-98a3-231512798958",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa Chai' (Tasawuk) was converted into Client 'Tasawuk'.",
+        "entityType": "CLIENT",
+        "entityId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "isRead": false,
+        "createdAt": "2026-08-13T07:53:16.532Z"
+      },
+      {
+        "id": "5e75ba1e-abd8-458c-a491-df38194f4767",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-13T09:02:40.759Z"
+      },
+      {
+        "id": "6bb0093d-19d3-4965-80b3-ea5ef92825aa",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-13T09:03:26.517Z"
+      },
+      {
+        "id": "f9809bfe-4ce4-4bfa-bf35-d1d00542d8b6",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": false,
+        "createdAt": "2026-08-13T09:03:27.210Z"
+      },
+      {
+        "id": "93a4930d-6972-4a2d-8099-79eb69d5edfc",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": false,
+        "createdAt": "2026-08-13T15:38:53.225Z"
+      },
+      {
+        "id": "f1935a2a-d8f8-4894-9aad-85da1e43a50a",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": false,
+        "createdAt": "2026-08-13T15:38:53.857Z"
+      },
+      {
+        "id": "ca7f9599-b34a-47ff-90cd-bc9224f13709",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:00:23.896Z"
+      },
+      {
+        "id": "680833b7-56d0-4486-85bb-652b7dd51750",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "2e63ec85-6038-4243-ac3d-ee23c7d4453a",
+        "isRead": true,
+        "createdAt": "2026-08-11T12:02:52.597Z"
+      },
+      {
+        "id": "0843f655-6133-45a2-bcf2-a9d8652546d3",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹5000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "0738b3ec-0a01-4aef-9f0d-2aa20ff0b2e3",
+        "isRead": true,
+        "createdAt": "2026-08-11T12:03:25.599Z"
+      },
+      {
+        "id": "16aa6df0-352e-48cd-848d-6042ec53a3a7",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa bhai' (Alamdar) was converted into Client 'Alamdar'.",
+        "entityType": "CLIENT",
+        "entityId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+        "isRead": true,
+        "createdAt": "2026-08-12T10:14:55.848Z"
+      },
+      {
+        "id": "e60b41d6-da57-4d74-9c38-413c2003bb3b",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T12:32:32.616Z"
+      },
+      {
+        "id": "35b535aa-96d9-40e1-92b6-ee70789f7786",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T16:39:01.897Z"
+      },
+      {
+        "id": "6500c94d-6c24-480f-87bd-41082f7c150c",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-12T16:39:28.034Z"
+      },
+      {
+        "id": "7459066c-14ba-48f3-bf93-7c8a1e5cbb19",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:00:24.561Z"
+      },
+      {
+        "id": "de662d31-4be3-4493-a8d3-b0c40abb384e",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:02:40.299Z"
+      },
+      {
+        "id": "a1d239a4-0ec3-4dbf-bc2d-1647d24f3690",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa Chai' (Tasawuk) was converted into Client 'Tasawuk'.",
+        "entityType": "CLIENT",
+        "entityId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "isRead": true,
+        "createdAt": "2026-08-13T07:53:16.059Z"
+      },
+      {
+        "id": "e0e26313-e10e-48b6-8c2d-f3188877a57a",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:03:26.286Z"
+      },
+      {
+        "id": "8085ecbf-1a9e-4f56-990f-194cd06e9121",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:03:26.979Z"
+      },
+      {
+        "id": "34965770-9220-4695-8d86-2a45a0a26a7d",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T15:38:52.799Z"
+      },
+      {
+        "id": "7a141d86-6f30-4eb0-a97b-a95cd83d4f72",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": true,
+        "createdAt": "2026-08-13T15:38:53.646Z"
+      },
+      {
+        "id": "bf24bfb8-209f-4dc9-991b-6c67d8b46f78",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Aliasgar' (elytech) was converted into Client 'elytech'.",
+        "entityType": "CLIENT",
+        "entityId": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+        "isRead": false,
+        "createdAt": "2026-08-14T12:36:06.725Z"
+      },
+      {
+        "id": "5a99a408-8c60-4143-a4e6-3ac3f25274bf",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Mustafa Chai' (Tasawuk) was converted into Client 'Tasawuk'.",
+        "entityType": "CLIENT",
+        "entityId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+        "isRead": true,
+        "createdAt": "2026-08-13T07:53:16.770Z"
+      },
+      {
+        "id": "f52a2fe8-c5d5-4989-86cf-a14db15b1440",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:02:40.989Z"
+      },
+      {
+        "id": "10683f6d-ddd3-46fb-8073-961dd92ded28",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:03:26.749Z"
+      },
+      {
+        "id": "b2943ddf-9577-4ab4-b46d-c9a085b75404",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": true,
+        "createdAt": "2026-08-13T09:03:27.440Z"
+      },
+      {
+        "id": "fef5676c-4760-42e9-b8a2-150d0607b844",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "⚠️ Overdue Recurring Brand Deal Invoice",
+        "message": "Period #1 for 'marketing ' (₹6,000) is OVERDUE (Due: 2026-08-11).",
+        "entityType": "PAYMENT",
+        "entityId": "74d508f0-e086-4732-9634-96977a872a22",
+        "isRead": true,
+        "createdAt": "2026-08-13T15:38:53.436Z"
+      },
+      {
+        "id": "1043dde6-cd98-40fd-851c-98ff8e6f2de5",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_OVERDUE",
+        "title": "🔔 Recurring Brand Deal Payment Due Today",
+        "message": "Period #1 for 'social media' (₹9,000) is DUE TODAY.",
+        "entityType": "PAYMENT",
+        "entityId": "ce9ad142-56bd-41eb-aae9-566d40ba2c16",
+        "isRead": true,
+        "createdAt": "2026-08-13T15:38:54.068Z"
+      },
+      {
+        "id": "48cebc08-6b92-44bd-a9e6-be4a120379d6",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Aliasgar' (elytech) was converted into Client 'elytech'.",
+        "entityType": "CLIENT",
+        "entityId": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+        "isRead": true,
+        "createdAt": "2026-08-14T12:36:06.938Z"
+      },
+      {
+        "id": "be81d5bf-1050-4158-be38-2e9972d35adc",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹2560 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "a6aaa49c-6e10-478e-aadf-457a8c54e5f7",
+        "isRead": false,
+        "createdAt": "2026-08-15T04:59:35.735Z"
+      },
+      {
+        "id": "64030305-94a4-436e-9a24-f43a6da719ad",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹2560 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "a6aaa49c-6e10-478e-aadf-457a8c54e5f7",
+        "isRead": false,
+        "createdAt": "2026-08-15T04:59:35.945Z"
+      },
+      {
+        "id": "02add4f3-2ab7-449f-bdee-d5c042e38308",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Aliasgar' (elytech) was converted into Client 'elytech'.",
+        "entityType": "CLIENT",
+        "entityId": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+        "isRead": true,
+        "createdAt": "2026-08-14T12:36:06.297Z"
+      },
+      {
+        "id": "5bc48438-be87-4425-ab04-2645a1cd2557",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹2560 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "a6aaa49c-6e10-478e-aadf-457a8c54e5f7",
+        "isRead": true,
+        "createdAt": "2026-08-15T04:59:35.315Z"
+      },
+      {
+        "id": "274cf981-d83e-428e-802b-def1399d0663",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11160 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "63c6d25c-1c2f-4c79-ac57-e16cb3ac6726",
+        "isRead": false,
+        "createdAt": "2026-08-17T07:51:45.721Z"
+      },
+      {
+        "id": "67d1b7c3-fd80-49cd-b190-3caed3e27ed1",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11160 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "63c6d25c-1c2f-4c79-ac57-e16cb3ac6726",
+        "isRead": false,
+        "createdAt": "2026-08-17T07:51:45.933Z"
+      },
+      {
+        "id": "ea9f9fd7-90b1-4bd4-9eea-c6e35d59fc74",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Nitin' (jilan harware) was converted into Client 'jilan harware'.",
+        "entityType": "CLIENT",
+        "entityId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "isRead": false,
+        "createdAt": "2026-08-17T15:17:06.380Z"
+      },
+      {
+        "id": "cd4d7c03-d44c-4cd5-a261-659de0a01f7e",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Nitin' (jilan harware) was converted into Client 'jilan harware'.",
+        "entityType": "CLIENT",
+        "entityId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "isRead": false,
+        "createdAt": "2026-08-17T15:17:06.592Z"
+      },
+      {
+        "id": "10a6b13b-7086-4c56-a4b3-3ba88632be9b",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹6000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "252fb7cf-a86a-4753-94fb-6013747fec10",
+        "isRead": false,
+        "createdAt": "2026-08-17T15:27:38.660Z"
+      },
+      {
+        "id": "5b40770b-6b29-4d96-8223-2f607a6590f8",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹6000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "252fb7cf-a86a-4753-94fb-6013747fec10",
+        "isRead": false,
+        "createdAt": "2026-08-17T15:27:38.881Z"
+      },
+      {
+        "id": "72cc00c3-f416-4fdf-8c02-de027fb5f87b",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Rashida Ben Surat' (India Remedies) was converted into Client 'India Remedies'.",
+        "entityType": "CLIENT",
+        "entityId": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+        "isRead": false,
+        "createdAt": "2026-08-18T04:56:12.493Z"
+      },
+      {
+        "id": "5bb7ee9c-107e-4713-ae39-2fe027a84eaf",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Rashida Ben Surat' (India Remedies) was converted into Client 'India Remedies'.",
+        "entityType": "CLIENT",
+        "entityId": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+        "isRead": false,
+        "createdAt": "2026-08-18T04:56:12.707Z"
+      },
+      {
+        "id": "b8bde7f0-0fac-4583-851c-c1751504dfeb",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹11160 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "63c6d25c-1c2f-4c79-ac57-e16cb3ac6726",
+        "isRead": true,
+        "createdAt": "2026-08-17T07:51:45.280Z"
+      },
+      {
+        "id": "ae3b4685-08cc-46a1-a8fb-34f3d82d9221",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Nitin' (jilan harware) was converted into Client 'jilan harware'.",
+        "entityType": "CLIENT",
+        "entityId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+        "isRead": true,
+        "createdAt": "2026-08-17T15:17:05.953Z"
+      },
+      {
+        "id": "c81eab53-37e3-4097-8c65-c396aa3ebbfb",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "PAYMENT_RECEIVED",
+        "title": "💳 Payment Recorded",
+        "message": "Payment of ₹6000 recorded.",
+        "entityType": "PAYMENT",
+        "entityId": "252fb7cf-a86a-4753-94fb-6013747fec10",
+        "isRead": true,
+        "createdAt": "2026-08-17T15:27:38.222Z"
+      },
+      {
+        "id": "c77765da-c2a8-4d93-8c34-4d90464f4ba6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "type": "SYSTEM",
+        "title": "🎉 Lead Converted!",
+        "message": "Lead 'Rashida Ben Surat' (India Remedies) was converted into Client 'India Remedies'.",
+        "entityType": "CLIENT",
+        "entityId": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+        "isRead": true,
+        "createdAt": "2026-08-18T04:56:12.064Z"
+      }
+    ],
+    "activityLogs": [
+      {
+        "id": "639960e3-047a-4a90-8a30-3c62206307c6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "152.56.172.164, 18.140.61.12, 54.254.229.208",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-11T11:43:59.111Z"
+      },
+      {
+        "id": "035816b1-4e1b-4705-ada1-a1c4891f2b2f",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "152.56.172.164, 18.140.61.12, 54.254.229.208",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-11T11:44:07.792Z"
+      },
+      {
+        "id": "14b2e547-aa2a-4abf-809d-b332e87c9a08",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "312a264e-82bc-4782-96b0-b0f627c668b4",
+        "metadata": {
+          "amount": 4500,
+          "description": "LIght fiiting"
+        },
+        "createdAt": "2026-08-11T11:46:31.601Z"
+      },
+      {
+        "id": "b8bd7e64-da15-4b77-917b-f783534e688a",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "33e7d03b-cb60-4dde-8826-8d5988524834",
+        "metadata": {
+          "amount": 1500,
+          "description": "light labour"
+        },
+        "createdAt": "2026-08-11T11:47:13.854Z"
+      },
+      {
+        "id": "94ef56fb-7468-4a29-bc3e-284961a421dc",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "dbf83e97-9def-4c17-926f-02c7d9be007c",
+        "metadata": {
+          "amount": 800,
+          "description": "carpet"
+        },
+        "createdAt": "2026-08-11T11:47:44.295Z"
+      },
+      {
+        "id": "fbd6381b-7053-411f-8732-907c008e52ef",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "73a275e2-47cb-4afe-a448-f1505220b537",
+        "metadata": {
+          "amount": 200,
+          "description": "janab cover"
+        },
+        "createdAt": "2026-08-11T11:48:12.786Z"
+      },
+      {
+        "id": "d13db7bf-fa86-45fb-8d39-5f6c82fc9fd0",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "83171f6c-d453-4f95-88f6-15f9a7e3a9b8",
+        "metadata": {
+          "amount": 200,
+          "description": "Maaza"
+        },
+        "createdAt": "2026-08-11T11:49:02.373Z"
+      },
+      {
+        "id": "fc4bee0a-d490-450e-81ed-aefaf2ac99ce",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "0deef539-5c12-4038-8c92-acea3ef4f4c8",
+        "metadata": {
+          "amount": 250,
+          "description": "Indore template "
+        },
+        "createdAt": "2026-08-11T11:49:45.803Z"
+      },
+      {
+        "id": "274bb48d-38bd-4f57-9f08-91f1a0da1d0d",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "bd924dee-01e0-4030-ad6b-fccaf65e916a",
+        "metadata": {
+          "amount": 270,
+          "description": "paint,brush"
+        },
+        "createdAt": "2026-08-11T11:51:36.276Z"
+      },
+      {
+        "id": "d3838b27-fc19-4ad8-ab03-403dbab8ad40",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "0a558050-7034-4c51-b96b-9ee10b83669a",
+        "metadata": {
+          "amount": 400,
+          "description": "wheels ,Lock"
+        },
+        "createdAt": "2026-08-11T11:52:26.598Z"
+      },
+      {
+        "id": "ba4d1a64-b665-4ee2-8e3d-aedb3fe0b6ce",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "CLIENT_CREATED",
+        "entityType": "CLIENT",
+        "entityId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d",
+        "metadata": {
+          "name": "Kulsum jath wala",
+          "companyName": "al marjan"
+        },
+        "createdAt": "2026-08-11T11:55:17.583Z"
+      },
+      {
+        "id": "5de9be45-5bdd-45c2-a543-6984d77f82ad",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "CLIENT_CREATED",
+        "entityType": "CLIENT",
+        "entityId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a",
+        "metadata": {
+          "name": "Aliasgar maimoon",
+          "companyName": "Nutdelicacy"
+        },
+        "createdAt": "2026-08-11T11:58:41.189Z"
+      },
+      {
+        "id": "fba072f3-78d7-48bb-b7b5-a283fefe8ed5",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "f72da1a9-295f-426e-9e43-379b2e389f82",
+        "metadata": {
+          "name": "Nutdelicacy",
+          "serviceType": "WEBSITE"
+        },
+        "createdAt": "2026-08-11T12:00:38.693Z"
+      },
+      {
+        "id": "0c1440ad-f8c3-4b80-8723-95e25509e93f",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "b75a7c21-93ab-4d54-b997-8f360bc7398a",
+        "metadata": {
+          "name": "al marjan",
+          "serviceType": "DIGITAL_MARKETING"
+        },
+        "createdAt": "2026-08-11T12:01:37.644Z"
+      },
+      {
+        "id": "5175a372-f0e6-4725-b59e-e24bbdbb075a",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "f128d70a-467f-402a-8c99-50312637121e",
+        "metadata": {
+          "name": "al marjan",
+          "serviceType": "DIGITAL_MARKETING"
+        },
+        "createdAt": "2026-08-11T12:01:43.258Z"
+      },
+      {
+        "id": "06ccacc4-2425-4e89-9e64-f7380e3f3825",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PAYMENT_CREATED",
+        "entityType": "PAYMENT",
+        "entityId": "2e63ec85-6038-4243-ac3d-ee23c7d4453a",
+        "metadata": {
+          "amount": 11000,
+          "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a"
+        },
+        "createdAt": "2026-08-11T12:02:51.163Z"
+      },
+      {
+        "id": "9ca748fb-8731-4cce-a4b7-f59962afd46f",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PAYMENT_CREATED",
+        "entityType": "PAYMENT",
+        "entityId": "0738b3ec-0a01-4aef-9f0d-2aa20ff0b2e3",
+        "metadata": {
+          "amount": 5000,
+          "clientId": "644fe2d6-d7eb-4be0-8d95-15a7b6ef857d"
+        },
+        "createdAt": "2026-08-11T12:03:24.178Z"
+      },
+      {
+        "id": "1e83900f-cc77-414f-92e5-69c3884aefb9",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "3672dd99-b322-4181-aaee-542dddd43539",
+        "metadata": {
+          "amount": 2239.76,
+          "description": "cloud domain"
+        },
+        "createdAt": "2026-08-11T12:04:58.242Z"
+      },
+      {
+        "id": "24215d12-591c-4bb1-912f-4b02ed162b16",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "23c7612c-75b6-484b-98d9-90363d12a88b",
+        "metadata": {
+          "name": "Murtaza bhai",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-11T12:15:10.222Z"
+      },
+      {
+        "id": "a4d43767-3d1a-4822-8fa0-a86b066c6cdb",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "metadata": {
+          "name": "Mustafa bhai",
+          "source": "WALK_IN"
+        },
+        "createdAt": "2026-08-11T12:18:21.437Z"
+      },
+      {
+        "id": "67bfdae3-b477-45a4-bbe7-f42751f2253f",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "247deade-04ae-4205-81a2-41b0be6db5b1",
+        "metadata": {
+          "name": "Rashida Ben Surat",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-11T12:24:02.390Z"
+      },
+      {
+        "id": "5ab273a2-b6c1-4e41-9dd9-fa9d32a4b610",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "metadata": {
+          "name": "Rashida Ben Surat",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-11T12:24:05.929Z"
+      },
+      {
+        "id": "b7e15804-b73f-4e8d-8902-e268d401b8d4",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "67292c87-1b77-4c8f-a35d-4c87d2d2b446",
+        "metadata": {
+          "amount": 236,
+          "description": "White board"
+        },
+        "createdAt": "2026-08-11T12:07:45.706Z"
+      },
+      {
+        "id": "a2615330-3686-47eb-b1cd-efcc6a683603",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "817d8800-d57a-4a06-b43d-84d75a97b824",
+        "metadata": {
+          "amount": 275,
+          "description": "Wifi bill"
+        },
+        "createdAt": "2026-08-11T12:10:04.357Z"
+      },
+      {
+        "id": "734f62a9-efad-4286-a2cb-318889c7c496",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "metadata": {
+          "name": "Mustafa Chai",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-11T12:21:07.068Z"
+      },
+      {
+        "id": "c8b4bb20-a21c-42d3-91a4-68589d538abd",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "5fe404a9-792e-4b56-9734-65ffc0103c70",
+        "metadata": {
+          "name": "murtaza jath wala",
+          "source": "WALK_IN"
+        },
+        "createdAt": "2026-08-11T13:23:30.945Z"
+      },
+      {
+        "id": "d50301d2-32d2-49fe-b145-2f8ebe4cd470",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "CLIENT_CREATED",
+        "entityType": "CLIENT",
+        "entityId": "87d6fbd2-b069-45fa-8a3c-fbc06440d730",
+        "metadata": {
+          "name": "nazar ali",
+          "companyName": "sheildmax"
+        },
+        "createdAt": "2026-08-11T13:28:10.621Z"
+      },
+      {
+        "id": "73f82f43-288b-477a-9c49-752d696360b7",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "CLIENT_CREATED",
+        "entityType": "CLIENT",
+        "entityId": "c4bf0507-7402-4b3d-82a5-b4f080aa30fb",
+        "metadata": {
+          "name": "nazar ali",
+          "companyName": "sheildmax"
+        },
+        "createdAt": "2026-08-11T13:28:15.526Z"
+      },
+      {
+        "id": "75710668-c9c7-426d-99d4-9c4a36f69e43",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "5b31db91-6ad5-459d-a23e-0417a2934bce",
+        "metadata": {
+          "name": "sheild max",
+          "serviceType": "SOFTWARE"
+        },
+        "createdAt": "2026-08-11T13:31:09.563Z"
+      },
+      {
+        "id": "e865e40e-df93-4b3f-ba50-857fb78284ee",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "metadata": {
+          "ip": "152.58.24.155, 18.140.61.12, 13.214.65.11",
+          "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-12T05:43:42.748Z"
+      },
+      {
+        "id": "3bb5117b-e417-4a4c-ab4a-f63810166f6f",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:16f:b63d:f19c:98ef:71a0:d3c2, 18.140.61.12, 18.142.196.142",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-12T05:47:33.369Z"
+      },
+      {
+        "id": "74e443ba-d9e3-401c-ac3b-e75bc5c1de40",
+        "userId": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "086aa744-a1e5-48b1-9966-48ba97bf24f3",
+        "metadata": {
+          "ip": "152.58.24.155, 18.140.61.12, 13.214.65.11",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+        },
+        "createdAt": "2026-08-12T06:09:46.551Z"
+      },
+      {
+        "id": "d1d107c3-521e-4bc8-96c2-2f58bfb3f481",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CONVERTED",
+        "entityType": "LEAD",
+        "entityId": "8208db0a-04a7-4df5-99a4-bbad52f860b9",
+        "metadata": {
+          "clientId": "ab9d2ac6-5196-4ce9-86a5-bf14975866ca",
+          "onboardingId": "12e645b2-a714-409c-81f9-f80552be3de0"
+        },
+        "createdAt": "2026-08-12T10:14:54.266Z"
+      },
+      {
+        "id": "01cbd1d2-5d46-4ec3-a9a7-118632ebd1c8",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "dab4f60f-7acb-488b-a2dd-674e9a9467bf",
+        "metadata": {
+          "title": "marketing ",
+          "monthlyAmount": 6000,
+          "durationMonths": 3
+        },
+        "createdAt": "2026-08-12T12:32:24.878Z"
+      },
+      {
+        "id": "363b8d52-68e4-4aaa-a1df-2d66567da0cf",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "2409:40c4:167:7d62:e4be:b31d:1e4f:621b, 18.207.149.94",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-12T16:33:57.629Z"
+      },
+      {
+        "id": "98aa1520-5210-456e-b7c9-ac387cd09c0e",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "TASK_CREATED",
+        "entityType": "TASK",
+        "entityId": "6376948b-206e-4bdc-bcfa-4e0ceb9dc626",
+        "metadata": {
+          "title": "daily posting"
+        },
+        "createdAt": "2026-08-12T16:36:44.633Z"
+      },
+      {
+        "id": "702f1a36-85a2-4733-8063-bf1516e90eea",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "TASK_ASSIGNED",
+        "entityType": "TASK",
+        "entityId": "6376948b-206e-4bdc-bcfa-4e0ceb9dc626",
+        "metadata": {
+          "title": "daily posting",
+          "assignedToId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc"
+        },
+        "createdAt": "2026-08-12T16:36:45.520Z"
+      },
+      {
+        "id": "36664631-224f-46ac-ae9f-f3584ebc502c",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "31ecd3b9-716a-4b8d-af5c-a9b62e61b3cb",
+        "metadata": {
+          "name": "Burhan bhai jath wala",
+          "source": "WALK_IN"
+        },
+        "createdAt": "2026-08-13T06:11:33.735Z"
+      },
+      {
+        "id": "4735c729-8ff1-42cf-8530-9926e87c9228",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CONVERTED",
+        "entityType": "LEAD",
+        "entityId": "e5fa1747-bac9-4d1c-9a71-a85d4ef60fab",
+        "metadata": {
+          "clientId": "4eac147e-353d-470b-b2ec-063dbff5bcb4",
+          "onboardingId": "a950a126-b7e2-4c7c-8412-f9a75cfdd328"
+        },
+        "createdAt": "2026-08-13T07:53:15.115Z"
+      },
+      {
+        "id": "2619556a-5ce2-4946-aa5d-6e5a7d208818",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "16b007f5-ab61-452f-a48d-0eb7d78ba958",
+        "metadata": {
+          "name": "tasaquk",
+          "serviceType": "DIGITAL_MARKETING"
+        },
+        "createdAt": "2026-08-13T09:02:01.235Z"
+      },
+      {
+        "id": "ff9241ef-c96e-41ee-b532-0dda22362920",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "92c61bbe-90fa-47d4-966b-a4b569f63481",
+        "metadata": {
+          "title": "social media",
+          "monthlyAmount": 9000,
+          "durationMonths": 4
+        },
+        "createdAt": "2026-08-13T09:03:20.540Z"
+      },
+      {
+        "id": "7bc1a445-3b55-4483-ba26-fc3ac6fbffe3",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "6d093b21-50bf-4688-a9bc-4906daeb2c5c",
+        "metadata": {
+          "name": "Aliasgar",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-13T17:25:28.155Z"
+      },
+      {
+        "id": "6da6d0ef-f39c-40d1-b52d-5c923b891242",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "metadata": {
+          "name": "Aliasgar",
+          "source": "EXISTING_CLIENT"
+        },
+        "createdAt": "2026-08-13T17:27:06.193Z"
+      },
+      {
+        "id": "973b9407-6fd2-4c42-9180-c993c538da25",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "metadata": {
+          "name": "jilan",
+          "source": "WHATSAPP"
+        },
+        "createdAt": "2026-08-13T17:28:40.009Z"
+      },
+      {
+        "id": "43b3950c-a224-44fc-8e80-be85fd45f98c",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CONVERTED",
+        "entityType": "LEAD",
+        "entityId": "dda4c02c-7c96-48ae-8ea2-7ea3e13eea44",
+        "metadata": {
+          "clientId": "461d5eea-161d-4b32-9d09-9cacaa1dec56",
+          "onboardingId": "8afca647-8cc6-47e0-9a3d-f5ea98013065"
+        },
+        "createdAt": "2026-08-14T12:36:05.442Z"
+      },
+      {
+        "id": "e746b81f-84ca-46d9-92f4-8af1bb6e59a7",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:1160:99d4:808f:6a9e:816:2017, 18.141.185.242, 3.1.216.214",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-15T04:47:54.962Z"
+      },
+      {
+        "id": "ee6dfeea-e359-4b98-983c-097f863605d3",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PAYMENT_CREATED",
+        "entityType": "PAYMENT",
+        "entityId": "a6aaa49c-6e10-478e-aadf-457a8c54e5f7",
+        "metadata": {
+          "amount": 2560,
+          "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a"
+        },
+        "createdAt": "2026-08-15T04:59:34.479Z"
+      },
+      {
+        "id": "acc5a829-0542-4f07-a5f1-13880643008a",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "76a0de51-3184-45bd-b317-000101eff96d",
+        "metadata": {
+          "amount": 407,
+          "description": "laptop stand and mouse pad"
+        },
+        "createdAt": "2026-08-15T05:00:33.000Z"
+      },
+      {
+        "id": "499bda5b-228a-4662-bd57-e7d1f2c24a77",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "3cef8750-753c-45d1-be2b-112d4fe8dd08",
+        "metadata": {
+          "amount": 118,
+          "description": "Evolix-domain "
+        },
+        "createdAt": "2026-08-15T08:53:35.280Z"
+      },
+      {
+        "id": "97ee9f70-84f8-416f-ba88-afca6214e9eb",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:1160:99d4:94d3:f6eb:f91c:d970, 18.141.185.242, 13.213.166.188",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-16T07:02:43.299Z"
+      },
+      {
+        "id": "40436e6b-3832-4bda-8052-a63c23bdb56d",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "6739a041-97af-4d2a-9320-d3c02c452a69",
+        "metadata": {
+          "amount": 118,
+          "description": "meta ad evolix"
+        },
+        "createdAt": "2026-08-16T07:04:48.730Z"
+      },
+      {
+        "id": "3f86d26c-0ef6-419b-93a2-9faf3b0dc89d",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PAYMENT_CREATED",
+        "entityType": "PAYMENT",
+        "entityId": "63c6d25c-1c2f-4c79-ac57-e16cb3ac6726",
+        "metadata": {
+          "amount": 11160,
+          "clientId": "0e8cf363-25ef-4ad2-82bf-8cb1f7f89b9a"
+        },
+        "createdAt": "2026-08-17T07:51:44.398Z"
+      },
+      {
+        "id": "3d8e87ee-b4fb-4b18-8f09-3920bc7faef6",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "cdba6e8a-d267-468d-8e25-8bb205680178",
+        "metadata": {
+          "amount": 20,
+          "description": "labeling "
+        },
+        "createdAt": "2026-08-17T14:18:37.881Z"
+      },
+      {
+        "id": "66d06b0f-7d07-49db-9f84-3d0413aa37d7",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "LEAD_CONVERTED",
+        "entityType": "LEAD",
+        "entityId": "c96eb206-bb8b-4d45-acf8-2bcf47b5a6b6",
+        "metadata": {
+          "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373",
+          "onboardingId": "5fcf0c28-2cb6-43c2-9125-79a357d268bb"
+        },
+        "createdAt": "2026-08-17T15:17:05.106Z"
+      },
+      {
+        "id": "ec9542d2-43be-4949-8059-f8897d473944",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "47ba9d18-2e31-4e65-aae9-f246dab3e5d3",
+        "metadata": {
+          "name": "jian tool",
+          "serviceType": "WEBSITE"
+        },
+        "createdAt": "2026-08-17T15:26:46.690Z"
+      },
+      {
+        "id": "d96308e4-00e5-46c3-aca9-e0954873d547",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "PAYMENT_CREATED",
+        "entityType": "PAYMENT",
+        "entityId": "252fb7cf-a86a-4753-94fb-6013747fec10",
+        "metadata": {
+          "amount": 6000,
+          "clientId": "6db20d00-cfbd-442c-aa11-531f2ec61373"
+        },
+        "createdAt": "2026-08-17T15:27:37.345Z"
+      },
+      {
+        "id": "0248f2f0-4b52-428a-ba21-709b442e1159",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "95ebf5c7-fe1c-4244-923f-c47d444d55c7",
+        "metadata": {
+          "amount": 117,
+          "description": "domain"
+        },
+        "createdAt": "2026-08-17T15:29:27.332Z"
+      },
+      {
+        "id": "b9f2e48a-fb77-4ace-b8c4-ebcb2d8b958b",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "2409:40c4:1179:746d:83c:1b4b:a681:ccb9, 18.141.185.242, 13.213.166.188",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+        },
+        "createdAt": "2026-08-17T18:01:57.528Z"
+      },
+      {
+        "id": "0d578987-7a81-4a31-a77a-a7085fbd8e27",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "2409:40c4:1179:746d:83c:1b4b:a681:ccb9, 18.141.185.242, 13.213.166.188",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+        },
+        "createdAt": "2026-08-17T18:02:06.567Z"
+      },
+      {
+        "id": "01a54e39-4f7f-403f-ab22-cad8d0ea6051",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "metadata": {
+          "ip": "2409:40c4:1179:b265:a489:8e54:d9c8:8a1a, 13.250.115.142, 3.1.216.214",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-18T04:38:56.898Z"
+      },
+      {
+        "id": "0303d712-58b2-4837-a3f3-15bc8fca3253",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CONVERTED",
+        "entityType": "LEAD",
+        "entityId": "10569957-449f-4b1a-95c0-0a665f8abaf6",
+        "metadata": {
+          "clientId": "7a559d36-4110-410f-ac8e-82d41a0f9638",
+          "onboardingId": "2d8fe722-01ed-4a90-8ca2-659f8dec8763"
+        },
+        "createdAt": "2026-08-18T04:56:11.170Z"
+      },
+      {
+        "id": "11a9ea79-cc5d-4d6a-a7b4-d8fcd6a42a02",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "857444e3-0760-4870-b9f8-68636f2beed8",
+        "metadata": {
+          "name": "Alamadar",
+          "serviceType": "BRANDING"
+        },
+        "createdAt": "2026-08-18T11:49:49.478Z"
+      },
+      {
+        "id": "ed0af5d0-cdfc-4784-b5c3-cd69c851ad22",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "2a676b3c-528f-4495-95a3-65e1601b11b9",
+        "metadata": {
+          "name": "elytek",
+          "serviceType": "WEBSITE"
+        },
+        "createdAt": "2026-08-18T11:53:25.520Z"
+      },
+      {
+        "id": "ad321bf5-cf23-49eb-9373-e468b7588b2f",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "CLIENT_CREATED",
+        "entityType": "CLIENT",
+        "entityId": "0fd51d5f-fa3f-46b4-99d8-a5b2133896c7",
+        "metadata": {
+          "name": "Qutubuddin zaki",
+          "companyName": "nagarwala trading"
+        },
+        "createdAt": "2026-08-18T12:07:35.968Z"
+      },
+      {
+        "id": "b89c5dda-0a62-4efc-9885-48aa723f9aa3",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "PROJECT_CREATED",
+        "entityType": "PROJECT",
+        "entityId": "0e19a06a-fc23-4a0d-b82f-6adab76995ae",
+        "metadata": {
+          "name": "Nagarwala",
+          "serviceType": "WEBSITE"
+        },
+        "createdAt": "2026-08-18T12:08:46.996Z"
+      },
+      {
+        "id": "ca8fa080-12b9-4cf8-8986-bfb6c67ecd73",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "8d1b6e47-a2aa-44a1-a1c1-17f8af4e97ad",
+        "metadata": {
+          "amount": 40,
+          "description": "label"
+        },
+        "createdAt": "2026-08-18T12:43:09.130Z"
+      },
+      {
+        "id": "26ab2164-0ed4-40e7-b806-4945a23f8f49",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "17ced859-e83e-485e-a9f2-12c7f653fb95",
+        "metadata": {
+          "amount": 20,
+          "description": "chips"
+        },
+        "createdAt": "2026-08-18T12:43:59.723Z"
+      },
+      {
+        "id": "25ddf228-2368-4fd2-909a-daa2df422bf5",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "da08963c-e9c6-4a6a-97da-66097ee156c3",
+        "metadata": {
+          "amount": 210,
+          "description": "stool"
+        },
+        "createdAt": "2026-08-18T14:20:36.591Z"
+      },
+      {
+        "id": "1585b95a-090e-4160-87e5-2bf1898e8a45",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "31a31de3-9d1b-4d35-b139-232ce9e2913c",
+        "metadata": {
+          "amount": 210,
+          "description": "stool"
+        },
+        "createdAt": "2026-08-18T14:20:38.801Z"
+      },
+      {
+        "id": "5874725f-1195-4f98-9d87-9c4475bd19f1",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "2409:40c4:1179:b265:45d6:c27f:d2f7:ab4a, 47.128.233.87, 52.220.242.38",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-20T05:49:24.059Z"
+      },
+      {
+        "id": "50fca57d-df7e-44c0-99a2-9d055893e954",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "2409:40c4:1179:b265:45d6:c27f:d2f7:ab4a, 47.128.233.87, 52.220.242.38",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-20T05:49:43.412Z"
+      },
+      {
+        "id": "53ea49ba-cf29-4feb-8e89-4b192b8d2e6a",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "LEAD_CREATED",
+        "entityType": "LEAD",
+        "entityId": "ee8bb4b9-9310-49d5-8601-f8bbc567bbc1",
+        "metadata": {
+          "name": "sodani",
+          "source": "REFERRAL"
+        },
+        "createdAt": "2026-08-20T11:56:15.370Z"
+      },
+      {
+        "id": "8696d429-0e65-4e3e-a090-f9f3ddea5f4d",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "1adbbea1-d342-473d-a04f-6c9b0f7d6064",
+        "metadata": {
+          "amount": 363,
+          "description": "Tranformer mouse"
+        },
+        "createdAt": "2026-08-20T13:03:55.323Z"
+      },
+      {
+        "id": "0114e966-75b5-42a4-9ba3-a4a040116a89",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "65f5de59-7371-4b23-85b8-104da340e903",
+        "metadata": {
+          "amount": 10,
+          "description": "chips"
+        },
+        "createdAt": "2026-08-20T13:59:21.871Z"
+      },
+      {
+        "id": "cdac3866-b464-4cb3-a7d9-d6bc40895a08",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2402:8100:2e1e:3cd8:4cb3:e2ff:fef4:283e, 47.128.233.87, 3.1.216.214",
+          "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-22T09:39:58.757Z"
+      },
+      {
+        "id": "df4e2a7f-e3bc-4252-80f5-b64c29b1f9af",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2402:8100:2e1e:3cd8:4cb3:e2ff:fef4:283e, 47.128.233.87, 47.129.68.92",
+          "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-22T09:40:42.384Z"
+      },
+      {
+        "id": "1066393f-7cf8-43fb-bc73-427c7fcaf32a",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:30af:9087:55b5:2d3d:6fa9:b433, 47.128.233.87, 52.221.51.176",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-23T05:44:11.213Z"
+      },
+      {
+        "id": "c80b6bff-f519-4e56-b12f-24ec4ff24899",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "152.59.26.38, 47.128.233.87, 52.220.242.38",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-24T10:06:24.055Z"
+      },
+      {
+        "id": "bdfe9363-9595-48c2-bc42-87fc569d404e",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "EXPENSE_CREATED",
+        "entityType": "EXPENSE",
+        "entityId": "796ff418-176f-417b-a99b-f088ad7489da",
+        "metadata": {
+          "amount": 117,
+          "description": "domain"
+        },
+        "createdAt": "2026-08-24T10:07:39.561Z"
+      },
+      {
+        "id": "8cc19536-7857-4d5d-9c58-3470d755e53e",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:30af:9087:f817:c29e:dc8:5da2, 47.128.233.87, 175.41.145.240",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-24T14:53:12.044Z"
+      },
+      {
+        "id": "833096c9-3d34-4706-8673-7babe20418c1",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "metadata": {
+          "ip": "152.56.173.167, 47.128.233.87, 47.131.24.190",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+        },
+        "createdAt": "2026-08-25T05:04:49.552Z"
+      },
+      {
+        "id": "acb086e5-0a84-4800-8ac1-ac04303663a5",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "metadata": {
+          "ip": "152.56.173.167, 47.128.233.87, 47.131.24.190",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+        },
+        "createdAt": "2026-08-25T05:05:01.543Z"
+      },
+      {
+        "id": "3ad2e029-3c33-4007-9c8a-20414b96bd62",
+        "userId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "1f48ab5d-ea4d-4a42-b567-902278a0e8fc",
+        "metadata": {
+          "ip": "2409:40c4:1171:5d73:ad3d:1e98:2acf:98e9, 47.128.233.87, 47.131.24.190",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-25T05:15:23.690Z"
+      },
+      {
+        "id": "20cfc5c0-a404-41dc-a5a9-56ce86e19307",
+        "userId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "8302245d-4d47-4520-8935-171c77b7c1d0",
+        "metadata": {
+          "ip": "2409:40c4:30af:9087:78f0:96eb:a9c0:195e, 47.128.233.87, 175.41.145.240",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-25T06:57:21.083Z"
+      },
+      {
+        "id": "5655db56-41b9-45b3-bb0a-ebd14a3652ef",
+        "userId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "action": "USER_LOGIN",
+        "entityType": "USER",
+        "entityId": "b25657f9-d617-4eda-8843-ec9c9e9bd18d",
+        "metadata": {
+          "ip": "127.0.0.1",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+        },
+        "createdAt": "2026-08-25T06:57:27.406Z"
+      }
+    ]
+  }
+}

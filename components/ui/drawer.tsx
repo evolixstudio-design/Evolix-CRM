@@ -1,0 +1,56 @@
+"use client";
+
+import * as React from "react";
+import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface DrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title?: string;
+  description?: string;
+  children: React.ReactNode;
+  side?: "right" | "left";
+  className?: string;
+}
+
+export function Drawer({
+  isOpen,
+  onClose,
+  title,
+  description,
+  children,
+  side = "right",
+  className,
+}: DrawerProps) {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden bg-stone-950/40 backdrop-blur-sm">
+      <div
+        className={cn(
+          "fixed inset-y-0 flex max-w-full bg-white dark:bg-[#171412] shadow-2xl border-[#ede8df] dark:border-stone-800 transition-transform duration-300 ease-in-out",
+          side === "right" ? "right-0 border-l" : "left-0 border-r",
+          "w-screen max-w-md",
+          className
+        )}
+      >
+        <div className="flex h-full w-full flex-col p-6">
+          <div className="flex items-center justify-between pb-4 border-b border-[#ede8df] dark:border-stone-800">
+            <div>
+              {title && <h3 className="text-lg font-bold tracking-tight text-stone-900 dark:text-white">{title}</h3>}
+              {description && <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">{description}</p>}
+            </div>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto pt-4">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}

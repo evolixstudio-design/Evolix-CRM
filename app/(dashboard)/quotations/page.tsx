@@ -1,0 +1,510 @@
+"use client";
+
+export const dynamic = "force-dynamic";
+
+import * as React from "react";
+import {
+  FileText,
+  Plus,
+  Search,
+  RefreshCw,
+  Building,
+  ArrowRight,
+  Eye,
+  Trash2,
+  Printer,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { LoadingState } from "@/components/ui/loading-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { Toast } from "@/components/ui/toast";
+import { QuotationFormModal } from "@/components/quotations/quotation-form-modal";
+import { QuotationDetailsModal } from "@/components/quotations/quotation-details-modal";
+import { QuotationDocumentPreview } from "@/components/quotations/quotation-document-preview";
+import { QuotationItem, QuotationStatus } from "@/types/quotation";
+import { formatDate } from "@/lib/utils";
+
+export default function QuotationsPage() {
+  const [quotations, setQuotations] = React.useState<QuotationItem[]>([]);
+  const [leads, setLeads] = React.useState<any[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
+
+  // Filters & Search
+  const [search, setSearch] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [page, setPage] = React.useState(1);
+  const [totalPages, setTotalPages] = React.useState(1);
+  const [totalCount, setTotalCount] = React.useState(0);
+
+  // Modals
+  const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [selectedQuotation, setSelectedQuotation] = React.useState<QuotationItem | null>(null);
+  const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
+  const [isPreviewDocOpen, setIsPreviewDocOpen] = React.useState(false);
+
+  const fetchQuotations = React.useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("limit", "10");
+      if (search) params.set("search", search);
+      if (statusFilter) params.set("status", statusFilter);
+
+      const res = await fetch(`/api/quotations?${params.toString()}`);
+      const json = await res.json();
+
+      if (!res.ok || !json.success) {
+        setErrorMsg(json.error?.message || "Failed to fetch quotations.");
+        setIsLoading(false);
+        return;
+      }
+
+      setQuotations(json.data.quotations || []);
+      setTotalPages(json.data.totalPages || 1);
+      setTotalCount(json.data.total || 0);
+    } catch {
+      setErrorMsg("Network error fetching quotations.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [page, search, statusFilter]);
+
+  const fetchLeads = async () => {
+    try {
+      const res = await fetch("/api/leads?limit=100");
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setLeads(json.data.leads || []);
+      }
+    } catch (e) {
+      console.error("Failed to load leads for quotation modal", e);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchQuotations();
+  }, [fetchQuotations]);
+
+  React.useEffect(() => {
+    fetchLeads();
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && quotations.length > 0) {
+      const params = new URLSearchParams(window.location.search);
+      const previewId = params.get("previewId");
+      if (previewId) {
+        const found = quotations.find((q) => q.id === previewId || q.quotationNumber === previewId);
+        if (found) {
+          setSelectedQuotation(found);
+          setIsPreviewDocOpen(true);
+        }
+      }
+    }
+  }, [quotations]);
+
+  const handleCreateQuotation = async (formData: any) => {
+    try {
+      const res = await fetch("/api/quotations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+      const json = await res.json();
+
+      if (!res.ok || !json.success) {
+        setToast({ type: "error", title: "Create Failed", message: json.error?.message || "Failed to create quotation." });
+        return;
+      }
+
+      setToast({ type: "success", title: "Quotation Created", message: `Quotation #${json.data.quotationNumber} generated successfully.` });
+      setIsFormOpen(false);
+      fetchQuotations();
+    } catch {
+      setToast({ type: "error", title: "Error", message: "Network error creating quotation." });
+    }
+  };
+
+  const handleStatusChange = async (id: string, newStatus: QuotationStatus) => {
+    try {
+      const res = await fetch(`/api/quotations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const json = await res.json();
+
+      if (res.ok && json.success) {
+        setToast({ type: "success", title: "Status Updated", message: `Quotation status updated to ${newStatus}` });
+        fetchQuotations();
+        if (selectedQuotation?.id === id) {
+          setSelectedQuotation(json.data);
+        }
+      }
+    } catch {
+      setToast({ type: "error", title: "Error", message: "Failed to update quotation status." });
+    }
+  };
+
+  const handleConvertToProject = async (id: string) => {
+    try {
+      const res = await fetch(`/api/quotations/${id}/convert`, { method: "POST" });
+      const json = await res.json();
+
+      if (!res.ok || !json.success) {
+        setToast({ type: "error", title: "Conversion Failed", message: json.error?.message || "Failed to convert quotation to project data." });
+        return;
+      }
+
+      setToast({
+        type: "success",
+        title: "Quotation Converted",
+        message: `Accepted quotation ${json.data.quotationNumber} converted into project preparation payload cleanly.`,
+      });
+      setIsDetailsOpen(false);
+      fetchQuotations();
+    } catch {
+      setToast({ type: "error", title: "Error", message: "Network error converting quotation." });
+    }
+  };
+
+  const handleDeleteQuotation = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this quotation?")) return;
+    try {
+      const res = await fetch(`/api/quotations/${id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setToast({ type: "success", title: "Quotation Deleted", message: "Quotation removed." });
+        fetchQuotations();
+      }
+    } catch {
+      setToast({ type: "error", title: "Error", message: "Failed to delete quotation." });
+    }
+  };
+
+  // Metrics
+  const acceptedQuotationsVal = quotations
+    .filter((q) => q.status === QuotationStatus.ACCEPTED || q.status === QuotationStatus.CONVERTED)
+    .reduce((acc, q) => acc + q.totalAmount, 0);
+
+  const draftCount = quotations.filter((q) => q.status === QuotationStatus.DRAFT).length;
+  const sentCount = quotations.filter((q) => q.status === QuotationStatus.SENT || q.status === QuotationStatus.VIEWED).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Toast Alert */}
+      {toast && (
+        <Toast
+          type={toast.type}
+          title={toast.title}
+          message={toast.message}
+          onClose={() => setToast(null)}
+        />
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="flex items-center space-x-2">
+            <FileText className="h-6 w-6 text-[#c2410c]" />
+            <h1 className="text-2xl font-bold tracking-tight text-stone-900">Quotations & Proposals</h1>
+          </div>
+          <p className="text-xs text-stone-500 mt-1 font-medium">
+            Manage custom client proposals with line items, auto-numbering (`QUO-2026-XXXX`), INR ₹ currency, and project conversion.
+          </p>
+        </div>
+
+        <div className="flex items-center space-x-3">
+          <Button variant="outline" size="sm" onClick={fetchQuotations} className="rounded-xl border-[#ede8df] hover:bg-[#faf8f5]">
+            <RefreshCw className={`h-4 w-4 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setSelectedQuotation(null);
+              setIsFormOpen(true);
+            }}
+            className="rounded-xl"
+          >
+            <Plus className="h-4 w-4 mr-1.5" />
+            New Quotation
+          </Button>
+        </div>
+      </div>
+
+      {/* Stat Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div className="p-4 bg-white border border-[#ede8df] rounded-2xl space-y-1 shadow-xs">
+          <span className="text-xs font-bold text-stone-400 uppercase tracking-wider block">Total Quotations</span>
+          <span className="text-2xl font-black text-stone-900 block">{totalCount}</span>
+          <span className="text-[11px] text-stone-400 block">Proposals generated</span>
+        </div>
+
+        <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-1 shadow-xs">
+          <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Accepted Value</span>
+          <span className="text-2xl font-black text-emerald-950 block">₹{acceptedQuotationsVal.toLocaleString("en-IN")}</span>
+          <span className="text-[11px] text-emerald-700 block">Signed & Converted deals</span>
+        </div>
+
+        <div className="p-4 bg-[#fff7ed] border border-[#fed7aa] rounded-2xl space-y-1 shadow-xs">
+          <span className="text-xs font-bold text-[#c2410c] uppercase tracking-wider block">Pending Sent / Viewed</span>
+          <span className="text-2xl font-black text-stone-900 block">{sentCount}</span>
+          <span className="text-[11px] text-[#c2410c] block">Under client evaluation</span>
+        </div>
+
+        <div className="p-4 bg-[#faf8f5] border border-[#ede8df] rounded-2xl space-y-1 shadow-xs">
+          <span className="text-xs font-bold text-stone-500 uppercase tracking-wider block">Draft Proposals</span>
+          <span className="text-2xl font-black text-stone-900 block">{draftCount}</span>
+          <span className="text-[11px] text-stone-500 block">Awaiting review / dispatch</span>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-[#ede8df] bg-white shadow-xs">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
+          <Input
+            placeholder="Search quotations by number, client, company, or email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9 bg-[#faf8f5] border-[#ede8df] text-xs rounded-xl focus:bg-white"
+          />
+        </div>
+
+        <div className="w-48">
+          <Select
+            placeholder="All Statuses"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            options={[
+              { label: "Draft", value: QuotationStatus.DRAFT },
+              { label: "Sent", value: QuotationStatus.SENT },
+              { label: "Viewed", value: QuotationStatus.VIEWED },
+              { label: "Accepted", value: QuotationStatus.ACCEPTED },
+              { label: "Rejected", value: QuotationStatus.REJECTED },
+              { label: "Expired", value: QuotationStatus.EXPIRED },
+              { label: "Converted", value: QuotationStatus.CONVERTED },
+            ]}
+            className="h-9 text-xs rounded-xl border-[#ede8df]"
+          />
+        </div>
+      </div>
+
+      {/* Quotations List Table */}
+      {isLoading ? (
+        <LoadingState label="Loading quotations and commercial proposals..." />
+      ) : errorMsg ? (
+        <ErrorState title="Failed to Load Quotations" message={errorMsg} onRetry={fetchQuotations} />
+      ) : quotations.length === 0 ? (
+        <div className="p-12 text-center rounded-3xl border border-[#ede8df] bg-white space-y-3">
+          <FileText className="h-10 w-10 text-stone-400 mx-auto" />
+          <h3 className="font-bold text-stone-900 text-base">No Quotations Found</h3>
+          <p className="text-xs text-stone-500 max-w-sm mx-auto">
+            {search || statusFilter
+              ? "No quotations match your current search filters."
+              : "Generate professional business quotations with service packages, deliverables, and commercial terms."}
+          </p>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setSelectedQuotation(null);
+              setIsFormOpen(true);
+            }}
+            className="rounded-xl"
+          >
+            <Plus className="h-4 w-4 mr-1.5" />
+            Create First Quotation
+          </Button>
+        </div>
+      ) : (
+        <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-[#ede8df] bg-[#faf8f5] text-stone-600 font-semibold">
+                <th className="p-3.5">Quotation #</th>
+                <th className="p-3.5">Client & Company</th>
+                <th className="p-3.5">Items</th>
+                <th className="p-3.5">Status</th>
+                <th className="p-3.5 text-right">Total Amount</th>
+                <th className="p-3.5">Valid Until</th>
+                <th className="p-3.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quotations.map((q) => (
+                <tr key={q.id} className="border-b border-[#ede8df] hover:bg-[#faf8f5] transition-colors">
+                  <td className="p-3.5 font-bold text-stone-900">
+                    <button
+                      onClick={() => {
+                        setSelectedQuotation(q);
+                        setIsPreviewDocOpen(true);
+                      }}
+                      className="hover:text-[#c2410c] text-left underline decoration-stone-300 underline-offset-2"
+                    >
+                      {q.quotationNumber}
+                    </button>
+                  </td>
+
+                  <td className="p-3.5">
+                    <div className="font-semibold text-stone-900">{q.contactName}</div>
+                    {q.companyName && (
+                      <div className="text-[11px] text-stone-500 flex items-center">
+                        <Building className="h-3 w-3 mr-1 text-stone-400" />
+                        {q.companyName}
+                      </div>
+                    )}
+                  </td>
+
+                  <td className="p-3.5 font-medium text-stone-600">
+                    {q.items.length} item{q.items.length !== 1 ? "s" : ""}
+                  </td>
+
+                  <td className="p-3.5">
+                    <Badge
+                      variant={
+                        q.status === "ACCEPTED"
+                          ? "success"
+                          : q.status === "SENT"
+                          ? "info"
+                          : q.status === "VIEWED"
+                          ? "warning"
+                          : q.status === "REJECTED"
+                          ? "destructive"
+                          : "outline"
+                      }
+                      className="text-[10px]"
+                    >
+                      {q.status}
+                    </Badge>
+                  </td>
+
+                  <td className="p-3.5 text-right font-black text-stone-900">
+                    ₹{q.totalAmount.toLocaleString("en-IN")}
+                  </td>
+
+                  <td className="p-3.5 text-stone-500 font-medium">
+                    {q.validUntil ? formatDate(q.validUntil) : "—"}
+                  </td>
+
+                  <td className="p-3.5 text-right">
+                    <div className="flex items-center justify-end space-x-1">
+                      {q.status === "ACCEPTED" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleConvertToProject(q.id)}
+                          className="h-7 text-[11px] text-[#c2410c] border-[#fed7aa] bg-[#fff7ed] hover:bg-[#ffedd5] rounded-xl"
+                          title="Convert to Project Data"
+                        >
+                          <ArrowRight className="h-3 w-3 mr-1" />
+                          Convert
+                        </Button>
+                      )}
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedQuotation(q);
+                          setIsPreviewDocOpen(true);
+                        }}
+                        className="h-7 text-xs text-[#c2410c] hover:text-[#9a3412] hover:bg-[#fff7ed] rounded-xl"
+                        title="Print / View Quotation Proposal"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedQuotation(q);
+                          setIsPreviewDocOpen(true);
+                        }}
+                        className="h-7 text-xs text-stone-600 hover:text-stone-900 rounded-xl"
+                        title="View & Print Proposal"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteQuotation(q.id)}
+                        className="h-7 text-xs text-rose-600 hover:bg-rose-50 rounded-xl"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-[#ede8df] p-4 bg-[#faf8f5] text-xs">
+              <span className="text-stone-500 font-medium">
+                Showing Page {page} of {totalPages} ({totalCount} total quotations)
+              </span>
+              <div className="flex items-center space-x-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage(page - 1)}
+                  className="rounded-xl border-[#ede8df]"
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage(page + 1)}
+                  className="rounded-xl border-[#ede8df]"
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Form Drawer & Details Modals */}
+      <QuotationFormModal
+        isOpen={isFormOpen}
+        onClose={() => setIsFormOpen(false)}
+        onSubmit={handleCreateQuotation}
+        quotation={selectedQuotation}
+        leads={leads}
+      />
+
+      <QuotationDetailsModal
+        isOpen={isDetailsOpen}
+        onClose={() => setIsDetailsOpen(false)}
+        quotation={selectedQuotation}
+        onStatusChange={handleStatusChange}
+        onConvertToProject={handleConvertToProject}
+      />
+
+      {isPreviewDocOpen && selectedQuotation && (
+        <QuotationDocumentPreview
+          quotation={selectedQuotation}
+          onClose={() => setIsPreviewDocOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

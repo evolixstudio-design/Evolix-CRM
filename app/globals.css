@@ -1,0 +1,192 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Base Shadcn / UI tokens */
+    --background: 45 33% 97%;          /* #faf9f5 Warm Ivory */
+    --foreground: 24 10% 10%;          /* #1c1917 Stone Charcoal */
+    --card: 0 0% 100%;                 /* #ffffff Card */
+    --card-foreground: 24 10% 10%;     /* #1c1917 */
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 10% 10%;
+    --primary: 20 89% 41%;             /* #c2410c Accessible Burnt Orange */
+    --primary-foreground: 0 0% 100%;   /* #ffffff (Contrast: 5.22:1 passes WCAG AA) */
+    --secondary: 38 43% 94%;           /* #f5f2eb Subtle Ivory */
+    --secondary-foreground: 24 10% 10%;
+    --muted: 38 43% 94%;               /* #f5f2eb */
+    --muted-foreground: 25 5% 45%;     /* #57534e WCAG AA compliant */
+    --accent: 34 100% 96%;             /* #fff7ed Soft Peach */
+    --accent-foreground: 20 89% 41%;   /* #c2410c */
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 38 29% 90%;              /* #ede8df Warm border */
+    --input: 38 29% 90%;               /* #ede8df */
+    --ring: 20 89% 41%;                /* Orange focus ring */
+    --radius: 1.25rem;                 /* 20px */
+
+    /* Semantic Design System Tokens */
+    --canvas-bg: #faf9f5;
+    --canvas-subtle: #f5f2eb;
+    --surface-card: #ffffff;
+    --surface-card-hover: #fdfbf7;
+    --text-primary: #1c1917;
+    --text-secondary: #57534e;
+    --text-muted: #a8a29e;
+    --border-warm: #ede8df;
+    --border-warm-strong: #e7e0d3;
+
+    /* Brand Accents */
+    --brand-peach-50: #fff7ed;
+    --brand-peach-100: #ffedd5;
+    --brand-orange-500: #f97316;
+    --brand-orange-600: #ea580c;
+    --brand-orange-700: #c2410c;
+    --brand-orange-800: #9a3412;
+
+    /* Navigation & Chrome */
+    --nav-sidebar-bg: #faf9f5;
+    --nav-sidebar-border: #ede8df;
+    --nav-circle-bg: #f4f1ea;
+    --nav-circle-hover: #ffedd5;
+    --nav-search-bg: #1c1917;
+    --nav-search-text: #f5f5f4;
+  }
+
+  .dark {
+    --background: 24 10% 4%;           /* #0c0a09 Warm Dark Stone */
+    --foreground: 45 10% 96%;          /* #f5f5f4 */
+    --card: 24 12% 8%;                 /* #171412 Dark Bento Surface */
+    --card-foreground: 45 10% 96%;
+    --popover: 24 12% 8%;
+    --popover-foreground: 45 10% 96%;
+    --primary: 20 89% 41%;             /* #c2410c */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 24 10% 12%;           /* #1c1917 */
+    --secondary-foreground: 45 10% 96%;
+    --muted: 24 10% 12%;
+    --muted-foreground: 25 5% 65%;
+    --accent: 24 10% 15%;
+    --accent-foreground: 28 80% 60%;
+    --destructive: 0 62% 30%;
+    --destructive-foreground: 45 10% 96%;
+    --border: 24 9% 16%;               /* #292524 */
+    --input: 24 9% 16%;
+    --ring: 24 85% 55%;
+
+    /* Semantic Dark Tokens */
+    --canvas-bg: #0c0a09;
+    --canvas-subtle: #1c1917;
+    --surface-card: #171412;
+    --surface-card-hover: #1f1b18;
+    --text-primary: #f5f5f4;
+    --text-secondary: #a8a29e;
+    --text-muted: #78716c;
+    --border-warm: #292524;
+    --border-warm-strong: #44403c;
+    --nav-sidebar-bg: #0c0a09;
+    --nav-sidebar-border: #1c1917;
+    --nav-circle-bg: #1c1917;
+    --nav-circle-hover: #292524;
+    --nav-search-bg: #171412;
+    --nav-search-text: #f5f5f4;
+  }
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background-color: var(--canvas-bg);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom warm scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--canvas-subtle);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-warm);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #d6cebe;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #12100e;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #2e2824;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #473e38;
+}
+
+/* =========================================================
+   STRICT PRINT STYLES (PDF EXPORT & CLEAN 2-PAGE PRINTING)
+   ========================================================= */
+@media print {
+  /* Hide all CRM elements, navigation, sidebars, headers, and backgrounds */
+  body > *:not(#quotation-print-portal),
+  header,
+  aside,
+  nav,
+  main,
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    font-size: 12px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #quotation-print-portal {
+    display: block !important;
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  .print-page-1 {
+    page-break-after: always !important;
+    break-after: page !important;
+    min-height: 297mm !important;
+    max-height: 297mm !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-page-2 {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    min-height: 297mm !important;
+    box-sizing: border-box !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 10mm 12mm;
+  }
+}
