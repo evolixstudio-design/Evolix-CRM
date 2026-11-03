@@ -1,1 +1,14 @@
 node_modules
+.next
+out
+build
+dist
+.env*.local
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+temp_edge_*
+.whatsapp_auth
+backups/*.gz
+backups/*.tar
+*.zip
