@@ -1,4 +1,6 @@
-import dns from "dns/promises";
+import https from "https";
+import dns from "dns";
+import dnsPromises from "dns/promises";
 import net from "net";
 
 /**
@@ -15,7 +17,7 @@ export function isPrivateOrReservedIPv4(ip: string): boolean {
   // 0.0.0.0/8 (Current network)
   if (a === 0) return true;
 
-  // 10.0.0.0/8 (Private)
+  // 10.0.0.0/8 (Private RFC1918)
   if (a === 10) return true;
 
   // 127.0.0.0/8 (Loopback)
@@ -24,10 +26,10 @@ export function isPrivateOrReservedIPv4(ip: string): boolean {
   // 169.254.0.0/16 (Link-local / Cloud metadata: AWS, GCP 169.254.169.254)
   if (a === 169 && b === 254) return true;
 
-  // 172.16.0.0/12 (Private)
+  // 172.16.0.0/12 (Private RFC1918)
   if (a === 172 && b >= 16 && b <= 31) return true;
 
-  // 192.168.0.0/16 (Private)
+  // 192.168.0.0/16 (Private RFC1918)
   if (a === 192 && b === 168) return true;
 
   // 100.64.0.0/10 (Carrier-grade NAT)
@@ -62,7 +64,12 @@ export function isPrivateOrReservedIPv6(ip: string): boolean {
   }
 
   // Link-local: fe80::/10
-  if (normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) {
+  if (
+    normalized.startsWith("fe8") ||
+    normalized.startsWith("fe9") ||
+    normalized.startsWith("fea") ||
+    normalized.startsWith("feb")
+  ) {
     return true;
   }
 
@@ -91,13 +98,15 @@ export interface HealthCheckResult {
 }
 
 /**
- * Executes an SSRF-safe health check to a specified HTTPS URL.
+ * Executes an SSRF-safe health check to a specified HTTPS URL with connection-time IP verification
+ * to prevent DNS rebinding attacks.
  * Enforces:
  * 1. Protocol must be HTTPS only.
- * 2. Hostname DNS resolution to ensure destination is not loopback, private RFC1918, or cloud metadata.
- * 3. 3-second hard timeout.
- * 4. Max 64KB payload reading to prevent memory exhaustion.
- * 5. Disallows automatic unverified redirects.
+ * 2. Pre-flight DNS resolution checking all returned A and AAAA records.
+ * 3. Connection-time socket DNS lookup interception (mitigates TOCTOU DNS rebinding).
+ * 4. 3-second hard timeout.
+ * 5. Max 64KB payload reading to prevent memory exhaustion.
+ * 6. Disallows automatic unverified redirects.
  */
 export async function performSafeHealthCheck(targetUrl: string): Promise<HealthCheckResult> {
   const startTime = Date.now();
@@ -124,7 +133,7 @@ export async function performSafeHealthCheck(targetUrl: string): Promise<HealthC
 
   const hostname = parsed.hostname;
 
-  // If hostname is directly an IP, verify directly
+  // Direct IP verification
   if (net.isIP(hostname)) {
     if (isPrivateOrReservedIP(hostname)) {
       return {
@@ -134,9 +143,9 @@ export async function performSafeHealthCheck(targetUrl: string): Promise<HealthC
       };
     }
   } else {
-    // Perform DNS lookup
+    // Pre-flight DNS lookup (Layer 1)
     try {
-      const records = await dns.lookup(hostname, { all: true });
+      const records = await dnsPromises.lookup(hostname, { all: true });
       if (!records || records.length === 0) {
         return {
           ok: false,
@@ -164,68 +173,136 @@ export async function performSafeHealthCheck(targetUrl: string): Promise<HealthC
     }
   }
 
-  // Perform fetch with strict 3s timeout, redirect manual, max 64KB read
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
+  // Connection-Time Interception (Layer 2 - Anti-DNS Rebinding)
+  return new Promise<HealthCheckResult>((resolve) => {
+    let resolved = false;
+    let connectedIp: string | undefined = undefined;
 
-    const response = await fetch(parsed.toString(), {
-      method: "GET",
-      signal: controller.signal,
-      redirect: "manual",
-      headers: {
-        "User-Agent": "Evolix-OS-HealthCheck/1.0",
-        "Accept": "*/*",
+    const timeoutTimer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        req.destroy();
+        resolve({
+          ok: false,
+          latencyMs: Date.now() - startTime,
+          error: "Health check timed out after 3000ms",
+        });
+      }
+    }, 3000);
+
+    const port = parsed.port ? parseInt(parsed.port, 10) : 443;
+
+    const req = https.request(
+      {
+        protocol: "https:",
+        hostname: hostname,
+        port: port,
+        path: parsed.pathname + parsed.search,
+        method: "GET",
+        servername: hostname, // Ensure TLS SNI validation passes against domain
+        headers: {
+          "User-Agent": "Evolix-OS-HealthCheck/1.0",
+          "Accept": "*/*",
+          "Host": hostname,
+        },
+        lookup: (lookupHost, options, cb) => {
+          // Connection-time socket lookup verification
+          dns.lookup(lookupHost, options as any, (err, address, family) => {
+            if (err) return (cb as any)(err, address, family);
+
+            const addresses = Array.isArray(address)
+              ? address.map((a: any) => (typeof a === "string" ? a : a.address))
+              : [address];
+
+            for (const addr of addresses) {
+              if (typeof addr === "string") {
+                connectedIp = addr;
+                if (isPrivateOrReservedIP(addr)) {
+                  const ssrfErr = new Error(
+                    `SSRF Blocked: Hostname ${lookupHost} resolved to restricted IP ${addr} (DNS Rebinding Prevention)`
+                  );
+                  return (cb as any)(ssrfErr, addr, family);
+                }
+              }
+            }
+
+            return (cb as any)(null, address, family);
+          });
+        },
       },
+      (res) => {
+        clearTimeout(timeoutTimer);
+        const latencyMs = Date.now() - startTime;
+        const statusCode = res.statusCode || 0;
+
+        // Disallow automated unverified redirects
+        if (statusCode >= 300 && statusCode < 400) {
+          const location = res.headers["location"] || "unknown";
+          res.resume(); // Discard body
+          if (!resolved) {
+            resolved = true;
+            resolve({
+              ok: statusCode === 301 || statusCode === 302,
+              status: statusCode,
+              statusText: `Redirected to ${location}`,
+              latencyMs,
+              ip: connectedIp,
+            });
+          }
+          return;
+        }
+
+        // Read up to 64KB
+        let bytesRead = 0;
+        const MAX_BYTES = 64 * 1024;
+
+        res.on("data", (chunk: Buffer) => {
+          bytesRead += chunk.length;
+          if (bytesRead > MAX_BYTES) {
+            res.destroy(); // Abort reading excess payload
+          }
+        });
+
+        res.on("end", () => {
+          if (!resolved) {
+            resolved = true;
+            resolve({
+              ok: statusCode >= 200 && statusCode < 300,
+              status: statusCode,
+              statusText: res.statusMessage,
+              latencyMs,
+              ip: connectedIp,
+            });
+          }
+        });
+
+        res.on("error", (readErr) => {
+          if (!resolved) {
+            resolved = true;
+            resolve({
+              ok: false,
+              latencyMs: Date.now() - startTime,
+              ip: connectedIp,
+              error: readErr.message,
+            });
+          }
+        });
+      }
+    );
+
+    req.on("error", (reqErr: any) => {
+      clearTimeout(timeoutTimer);
+      if (!resolved) {
+        resolved = true;
+        resolve({
+          ok: false,
+          latencyMs: Date.now() - startTime,
+          ip: connectedIp,
+          error: reqErr.message || "Failed to connect to target URL",
+        });
+      }
     });
 
-    clearTimeout(timeoutId);
-    const latencyMs = Date.now() - startTime;
-
-    // Disallow redirect to unsafe destinations
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-      return {
-        ok: response.status === 301 || response.status === 302,
-        status: response.status,
-        statusText: `Redirected to ${location || "unknown"}`,
-        latencyMs,
-      };
-    }
-
-    // Read max 64KB
-    if (response.body) {
-      const reader = response.body.getReader();
-      let totalBytes = 0;
-      const MAX_BYTES = 64 * 1024; // 64KB
-
-      while (totalBytes < MAX_BYTES) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        totalBytes += value.length;
-      }
-      reader.cancel().catch(() => {});
-    }
-
-    return {
-      ok: response.status >= 200 && response.status < 300,
-      status: response.status,
-      statusText: response.statusText,
-      latencyMs,
-    };
-  } catch (err: any) {
-    const latencyMs = Date.now() - startTime;
-    if (err.name === "AbortError") {
-      return {
-        ok: false,
-        latencyMs,
-        error: "Health check timed out after 3000ms",
-      };
-    }
-    return {
-      ok: false,
-      latencyMs,
-      error: err.message || "Failed to connect to target URL",
-    };
-  }
+    req.end();
+  });
 }
