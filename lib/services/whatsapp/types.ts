@@ -92,3 +92,4 @@ export interface WhatsAppConfigDTO {
   hasWebhookSecret: boolean;
   hasGatewayApiKey: boolean;
 }
+

@@ -146,3 +146,4 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
     return events;
   }
 }
+

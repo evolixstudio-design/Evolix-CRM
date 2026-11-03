@@ -422,3 +422,4 @@ runSprint5Verification()
     process.exit(1);
   })
   .finally(() => prisma.$disconnect());
+

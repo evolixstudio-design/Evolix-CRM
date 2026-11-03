@@ -60,3 +60,4 @@ export interface IWhatsAppProvider {
    */
   parseWebhookPayload(payload: any): ProcessedWebhookEvent[];
 }
+
