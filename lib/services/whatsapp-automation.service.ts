@@ -418,21 +418,14 @@ export async function triggerProjectHandover(params: {
   }
 }
 
+import { WhatsAppPlatformService } from "./whatsapp";
+
 /**
  * Get comprehensive analytics and stats for WhatsApp automation hub
  */
 export async function getWhatsAppAutomationOverview() {
-  const isConfigured = evolutionGoService.isConfigured();
-  let instanceStatus: any = null;
-
-  if (isConfigured) {
-    try {
-      const statusRes = await evolutionGoService.getInstanceStatus();
-      instanceStatus = statusRes.data;
-    } catch {
-      instanceStatus = null;
-    }
-  }
+  const connectionStatus = await WhatsAppPlatformService.getConnectionStatus();
+  const config = await WhatsAppPlatformService.getConfigDTO();
 
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
@@ -445,7 +438,7 @@ export async function getWhatsAppAutomationOverview() {
       where: {
         channel: "WHATSAPP",
         createdAt: { gte: startOfDay },
-        status: CommunicationStatus.SENT_MANUAL,
+        status: { in: [CommunicationStatus.SENT_MANUAL, CommunicationStatus.SENT, CommunicationStatus.DELIVERED, CommunicationStatus.READ] },
       },
     }),
     prisma.communicationLog.findMany({
@@ -455,17 +448,33 @@ export async function getWhatsAppAutomationOverview() {
       include: {
         template: { select: { title: true, key: true } },
         preparedBy: { select: { name: true, email: true } },
+        attempts: {
+          select: {
+            id: true,
+            status: true,
+            provider: true,
+            providerMessageId: true,
+            sentAt: true,
+            deliveredAt: true,
+            readAt: true,
+            lastError: true,
+          },
+          take: 1,
+          orderBy: { createdAt: "desc" },
+        },
       },
     }),
   ]);
 
   return {
-    senderPhone: runtimeSettings.senderPhone,
-    isConfigured,
-    instanceName: evolutionGoService.defaultInstance,
-    connectionState: instanceStatus?.state || "unconfigured",
-    connected: Boolean(instanceStatus?.connected),
-    settings: runtimeSettings,
+    senderPhone: config.senderPhoneNumber,
+    isConfigured: connectionStatus.connected || config.hasAccessToken || config.hasGatewayApiKey,
+    provider: connectionStatus.provider,
+    statusText: connectionStatus.statusText,
+    connected: connectionStatus.connected,
+    isLiveSendingEnabled: config.isLiveSendingEnabled,
+    settings: config.automationRules,
+    config,
     stats: {
       totalMessagesLogged: totalLogs,
       messagesSentToday: sentToday,

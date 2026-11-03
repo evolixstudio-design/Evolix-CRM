@@ -213,9 +213,21 @@ export async function listMessageTemplates() {
 }
 
 import { evolutionGoService } from "./evolution-go.service";
+import { WhatsAppPlatformService } from "./whatsapp";
 
 export async function getWhatsAppGatewayStatus(instanceName?: string) {
-  return evolutionGoService.getInstanceStatus(instanceName);
+  if (instanceName) {
+    return evolutionGoService.getInstanceStatus(instanceName);
+  }
+  const status = await WhatsAppPlatformService.getConnectionStatus();
+  return {
+    success: status.connected,
+    connected: status.connected,
+    state: status.connected ? "open" : "close",
+    senderNumber: status.senderNumber,
+    statusText: status.statusText,
+    provider: status.provider,
+  };
 }
 
 export interface SendCommunicationDirectParams {
@@ -229,6 +241,8 @@ export async function sendCommunicationDirect(params: SendCommunicationDirectPar
   let communication = null;
   let textToSend = "";
   let phone = "";
+  let recipientName = "Contact";
+  let actorId = params.userId || "";
 
   if (params.communicationId) {
     communication = await prisma.communicationLog.findUnique({
@@ -237,11 +251,35 @@ export async function sendCommunicationDirect(params: SendCommunicationDirectPar
     if (!communication) throw new Error("Communication log not found");
     textToSend = communication.renderedBody;
     phone = communication.recipientPhone || "";
+    recipientName = communication.recipientName;
+    actorId = actorId || communication.preparedById;
   } else if (params.prepareParams) {
-    const prepared = await prepareCommunication(params.prepareParams);
-    communication = prepared.communication;
-    textToSend = prepared.renderedBody;
     phone = params.prepareParams.recipientPhone || "";
+    recipientName = params.prepareParams.recipientName || "Contact";
+    actorId = actorId || params.prepareParams.preparedById;
+
+    if (params.prepareParams.templateKey) {
+      const templateRes = await WhatsAppPlatformService.sendTemplate({
+        recipientPhone: phone,
+        templateName: params.prepareParams.templateKey,
+        variables: params.prepareParams.variables || {},
+        recipientName,
+        clientId: params.prepareParams.clientId,
+        leadId: params.prepareParams.leadId,
+        projectId: params.prepareParams.projectId,
+        opportunityId: params.prepareParams.opportunityId,
+        preparedById: actorId,
+      });
+
+      return {
+        success: templateRes.success,
+        messageId: templateRes.providerMessageId || templateRes.messageId,
+        error: templateRes.error,
+        data: { id: templateRes.communicationLogId, messageId: templateRes.providerMessageId },
+      };
+    } else {
+      textToSend = params.prepareParams.customBody || "";
+    }
   } else {
     throw new Error("Must provide either communicationId or prepareParams");
   }
@@ -250,16 +288,21 @@ export async function sendCommunicationDirect(params: SendCommunicationDirectPar
     throw new Error("Recipient phone number is missing");
   }
 
-  const result = await evolutionGoService.sendTextMessage({
+  const sendResult = await WhatsAppPlatformService.sendMessage({
     recipientPhone: phone,
     message: textToSend,
-    instanceName: params.instanceName,
+    recipientName,
+    preparedById: actorId,
+    clientId: params.prepareParams?.clientId || communication?.clientId || undefined,
+    leadId: params.prepareParams?.leadId || communication?.leadId || undefined,
+    projectId: params.prepareParams?.projectId || communication?.projectId || undefined,
+    opportunityId: params.prepareParams?.opportunityId || communication?.opportunityId || undefined,
   });
 
-  if (result.success && communication) {
-    const actorId = params.userId || communication.preparedById;
-    await markCommunicationSent(communication.id, actorId);
-  }
-
-  return result;
+  return {
+    success: sendResult.success,
+    messageId: sendResult.providerMessageId || sendResult.messageId,
+    error: sendResult.error,
+    data: { id: sendResult.communicationLogId, messageId: sendResult.providerMessageId },
+  };
 }
