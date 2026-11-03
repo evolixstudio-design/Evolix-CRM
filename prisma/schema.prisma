@@ -275,6 +275,30 @@ enum CommunicationChannel {
 enum CommunicationStatus {
   PREPARED
   SENT_MANUAL
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum WhatsAppProviderType {
+  META_CLOUD_API
+  WEBOTAPP_GATEWAY
+  MOCK_SANDBOX
+}
+
+enum WhatsAppConsentStatus {
+  OPTED_IN
+  OPTED_OUT
+  TRANSACTIONAL_ONLY
+}
+
+enum WhatsAppDeliveryStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
 }
 
 enum JobRunStatus {
@@ -477,6 +501,7 @@ model User {
   siteMemberships       SiteMember[]              @relation("SiteUserMembers")
   responsibleComponents SiteComponent[]           @relation("ComponentResponsibleOwner")
   createdDomains        DomainRecord[]            @relation("CreatedDomains")
+  updatedWhatsAppConfigs WhatsAppConfig[]         @relation("WhatsAppConfigUpdater")
 
   @@index([role])
   @@index([isActive])
@@ -543,6 +568,7 @@ model Lead {
   meetings          Meeting[]
   quotations        Quotation[]
   communications    CommunicationLog[]
+  whatsAppConsents  WhatsAppConsent[]
   convertedClient   Client?         @relation("LeadConversion")
 
   @@index([status])
@@ -627,6 +653,7 @@ model Client {
   opportunities         Opportunity[]
   supportTickets        SupportTicket[]
   communications        CommunicationLog[]
+  whatsAppConsents      WhatsAppConsent[]
   contactLinks          ClientBusinessContact[]
   sites                 Site[]
   credentialLinks       CredentialClient[]
@@ -1118,37 +1145,131 @@ model MessageTemplate {
 }
 
 model CommunicationLog {
-  id             String               @id @default(uuid()) @db.Uuid
-  clientId       String?              @db.Uuid
-  leadId         String?              @db.Uuid
-  projectId      String?              @db.Uuid
-  opportunityId  String?              @db.Uuid
-  templateId     String?              @db.Uuid
-  channel        CommunicationChannel @default(WHATSAPP)
-  recipientName  String
-  recipientPhone String?
-  recipientEmail String?
-  renderedBody   String
-  status         CommunicationStatus  @default(PREPARED)
-  preparedById   String               @db.Uuid
-  preparedAt     DateTime             @default(now())
-  sentAt         DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  id                String               @id @default(uuid()) @db.Uuid
+  clientId          String?              @db.Uuid
+  leadId            String?              @db.Uuid
+  projectId         String?              @db.Uuid
+  opportunityId     String?              @db.Uuid
+  templateId        String?              @db.Uuid
+  channel           CommunicationChannel @default(WHATSAPP)
+  recipientName     String
+  recipientPhone    String?
+  recipientEmail    String?
+  renderedBody      String
+  status            CommunicationStatus  @default(PREPARED)
+  direction         String               @default("OUTBOUND") // "OUTBOUND" | "INBOUND"
+  providerMessageId String?
+  errorMessage      String?
+  preparedById      String               @db.Uuid
+  preparedAt        DateTime             @default(now())
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
-  client         Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  lead           Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  project        Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  opportunity    Opportunity?         @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
-  template       MessageTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  preparedBy     User                 @relation("CommunicationPreparer", fields: [preparedById], references: [id], onDelete: Restrict)
+  client            Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  lead              Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  project           Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  opportunity       Opportunity?         @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  template          MessageTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  preparedBy        User                 @relation("CommunicationPreparer", fields: [preparedById], references: [id], onDelete: Restrict)
+  attempts          WhatsAppMessageAttempt[]
 
   @@index([clientId])
   @@index([leadId])
   @@index([projectId])
   @@index([opportunityId])
   @@index([status])
+  @@index([recipientPhone])
+  @@index([providerMessageId])
   @@map("communication_logs")
+}
+
+model WhatsAppConfig {
+  id                   String               @id @default(uuid()) @db.Uuid
+  provider             WhatsAppProviderType @default(META_CLOUD_API)
+  senderPhoneNumber    String               @default("7566035253")
+  senderPhoneId        String?
+  wabaId               String?
+  apiVersion           String               @default("v19.0")
+  gatewayBaseUrl       String?
+  webhookUrl           String?
+  webhookSecretHash    String?
+  isLiveSendingEnabled Boolean              @default(false)
+  automationRules      Json?
+  lastSyncAt           DateTime?
+  updatedById          String?              @db.Uuid
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  updatedBy            User?                @relation("WhatsAppConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("whatsapp_configs")
+}
+
+model WhatsAppConsent {
+  id            String                @id @default(uuid()) @db.Uuid
+  phoneNumber   String                @unique
+  status        WhatsAppConsentStatus @default(OPTED_IN)
+  consentSource String                @default("INQUIRY_FORM")
+  optedOutAt    DateTime?
+  notes         String?
+  clientId      String?               @db.Uuid
+  leadId        String?               @db.Uuid
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  client        Client?               @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  lead          Lead?                 @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([phoneNumber])
+  @@index([status])
+  @@map("whatsapp_consents")
+}
+
+model WhatsAppWebhookEvent {
+  id           String               @id @default(uuid()) @db.Uuid
+  eventId      String               @unique
+  eventType    String
+  provider     WhatsAppProviderType
+  payload      Json
+  processedAt  DateTime             @default(now())
+  status       String               @default("PROCESSED")
+  errorMessage String?
+
+  @@index([eventId])
+  @@index([eventType])
+  @@index([processedAt])
+  @@map("whatsapp_webhook_events")
+}
+
+model WhatsAppMessageAttempt {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  idempotencyKey     String                 @unique
+  communicationLogId String?                @db.Uuid
+  providerMessageId  String?                @unique
+  provider           WhatsAppProviderType
+  status             WhatsAppDeliveryStatus @default(PENDING)
+  recipientPhone     String
+  direction          String                 @default("OUTBOUND")
+  messageBody        String
+  templateName       String?
+  attemptCount       Int                    @default(1)
+  lastError          String?
+  sentAt             DateTime?
+  deliveredAt        DateTime?
+  readAt             DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  communicationLog   CommunicationLog?      @relation(fields: [communicationLogId], references: [id], onDelete: Cascade)
+
+  @@index([idempotencyKey])
+  @@index([providerMessageId])
+  @@index([recipientPhone])
+  @@index([status])
+  @@map("whatsapp_message_attempts")
 }
 
 model ScheduledJobRun {
