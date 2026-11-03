@@ -38,10 +38,17 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    // Role-based visibility: Interns cannot access financial/client communication logs
+    // Role-based record-level scoping
     if (user.role === "INTERN") {
-      where.clientId = null; // Block client communications from interns
+      where.clientId = null; // Strictly block financial/client communications from interns
       where.preparedById = user.id; // Only their own prepared messages
+    } else if (user.role === "EMPLOYEE") {
+      // Employees: only access leads/clients assigned to them or messages they prepared
+      where.OR = [
+        { lead: { assignedToId: user.id } },
+        { client: { assignedToId: user.id } },
+        { preparedById: user.id },
+      ];
     }
 
     const [messages, totalCount] = await Promise.all([
@@ -126,6 +133,28 @@ export async function POST(req: NextRequest) {
         { success: false, error: "Either message text or templateKey is required" },
         { status: 400 }
       );
+    }
+
+    // Role-based scoping for Employees: verify assigned ownership when linking CRM records
+    if (user.role === "EMPLOYEE") {
+      if (clientId) {
+        const client = await prisma.client.findUnique({
+          where: { id: clientId },
+          select: { assignedToId: true },
+        });
+        if (!client || client.assignedToId !== user.id) {
+          throw AppError.forbidden("Access denied: You can only message clients assigned to your account.");
+        }
+      }
+      if (leadId) {
+        const lead = await prisma.lead.findUnique({
+          where: { id: leadId },
+          select: { assignedToId: true },
+        });
+        if (!lead || lead.assignedToId !== user.id) {
+          throw AppError.forbidden("Access denied: You can only message leads assigned to your account.");
+        }
+      }
     }
 
     let result;

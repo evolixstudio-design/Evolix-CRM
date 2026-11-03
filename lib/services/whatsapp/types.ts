@@ -23,6 +23,7 @@ export interface SendWhatsAppMessageParams {
   preparedById: string;
   idempotencyKey?: string;
   templateKey?: string;
+  bypassWindowCheck?: boolean;
 }
 
 export interface SendWhatsAppTemplateParams {
@@ -37,6 +38,7 @@ export interface SendWhatsAppTemplateParams {
   opportunityId?: string;
   preparedById: string;
   idempotencyKey?: string;
+  category?: "UTILITY" | "AUTHENTICATION" | "MARKETING" | "SERVICE";
 }
 
 export interface SendWhatsAppResult {

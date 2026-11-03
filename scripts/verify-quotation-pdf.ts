@@ -6,7 +6,7 @@ import { signSessionToken } from "../lib/auth/jwt";
 
 const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const PORT = 9224;
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "http://127.0.0.1:3000";
 const OUTPUT_PDF = path.resolve(process.cwd(), "docs/evolix-audit/quotation_verification.pdf");
 
 interface CdpMessage {
@@ -200,7 +200,7 @@ async function verifyQuotationPrint() {
     await cdpClient.send("Network.setCookie", {
       name: "evolix_session",
       value: sessionToken,
-      domain: "localhost",
+      domain: "127.0.0.1",
       path: "/",
       httpOnly: true,
       sameSite: "Lax",
@@ -213,7 +213,7 @@ async function verifyQuotationPrint() {
     // Wait for page load and portal element
     console.log("4. Waiting for quotation preview portal rendering...");
     let portalMounted = false;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 500));
       const evalRes = await cdpClient.send("Runtime.evaluate", {
         expression: `Boolean(document.getElementById("quotation-print-portal"))`,

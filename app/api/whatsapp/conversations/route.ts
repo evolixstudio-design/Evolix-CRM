@@ -15,8 +15,15 @@ export async function GET(req: NextRequest) {
     };
 
     if (user.role === "INTERN") {
-      where.clientId = null;
-      where.preparedById = user.id;
+      where.clientId = null; // Strictly block financial/client communications from interns
+      where.preparedById = user.id; // Only their own prepared messages
+    } else if (user.role === "EMPLOYEE") {
+      // Employees: only access conversations for leads/clients assigned to them or messages they prepared
+      where.OR = [
+        { lead: { assignedToId: user.id } },
+        { client: { assignedToId: user.id } },
+        { preparedById: user.id },
+      ];
     }
 
     // Fetch the 100 most recent WhatsApp messages

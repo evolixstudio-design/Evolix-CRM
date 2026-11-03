@@ -29,7 +29,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
       accessToken: config?.accessToken || process.env.WHATSAPP_ACCESS_TOKEN,
       appSecret: config?.appSecret || process.env.WHATSAPP_APP_SECRET,
       webhookVerifyToken: config?.webhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
-      apiVersion: config?.apiVersion || process.env.WHATSAPP_API_VERSION || "v19.0",
+      apiVersion: config?.apiVersion || process.env.WHATSAPP_API_VERSION || "v26.0",
       senderNumber: config?.senderNumber || process.env.WHATSAPP_SENDER_NUMBER || "7566035253",
       isLiveSendingEnabled: config?.isLiveSendingEnabled ?? (process.env.WHATSAPP_LIVE_ENABLED === "true"),
     };
@@ -96,11 +96,16 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
 
       if (!response.ok || data.error) {
         const errObj = data.error || {};
+        const code = errObj.code || response.status;
+        let errorMessage = errObj.message || `Meta Cloud API error (${response.status})`;
+        if (code === 131047 || errObj.error_subcode === 131047 || (typeof errorMessage === "string" && errorMessage.includes("24 hours"))) {
+          errorMessage = "Meta Business Messaging Policy (Error 131047): Free-form text messages cannot be sent outside the 24-hour customer service window. An approved WhatsApp template message is required.";
+        }
         return {
           success: false,
           status: "FAILED",
-          error: errObj.message || `Meta Cloud API error (${response.status})`,
-          errorCode: errObj.code || response.status,
+          error: errorMessage,
+          errorCode: code,
         };
       }
 

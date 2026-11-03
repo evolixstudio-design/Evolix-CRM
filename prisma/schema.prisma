@@ -1192,7 +1192,7 @@ model WhatsAppConfig {
   senderPhoneNumber    String               @default("7566035253")
   senderPhoneId        String?
   wabaId               String?
-  apiVersion           String               @default("v19.0")
+  apiVersion           String               @default("v26.0")
   gatewayBaseUrl       String?
   webhookUrl           String?
   webhookSecretHash    String?
@@ -1255,6 +1255,10 @@ model WhatsAppMessageAttempt {
   direction          String                 @default("OUTBOUND")
   messageBody        String
   templateName       String?
+  category           String?
+  costEstimate       Float?
+  currency           String?                @default("USD")
+  nextRetryAt        DateTime?
   attemptCount       Int                    @default(1)
   lastError          String?
   sentAt             DateTime?
@@ -1269,6 +1273,8 @@ model WhatsAppMessageAttempt {
   @@index([providerMessageId])
   @@index([recipientPhone])
   @@index([status])
+  @@index([category])
+  @@index([nextRetryAt])
   @@map("whatsapp_message_attempts")
 }
 

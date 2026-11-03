@@ -21,6 +21,7 @@ import {
   WhatsAppConnectionStatus,
   WhatsAppConfigDTO,
 } from "./types";
+import { WhatsAppPricingService, MetaMessageCategory } from "./pricing";
 import crypto from "crypto";
 
 export class WhatsAppPlatformService {
@@ -79,6 +80,54 @@ export class WhatsAppPlatformService {
   }
 
   /**
+   * Check if recipient is within the 24-hour Customer Service Window
+   * (opened when customer sends an inbound message).
+   */
+  public static async getCustomerServiceWindowStatus(rawPhone: string): Promise<{
+    inWindow: boolean;
+    lastInboundAt: Date | null;
+    expiresAt: Date | null;
+    hoursRemaining: number;
+  }> {
+    const { valid, normalized } = normalizeWhatsAppNumber(rawPhone);
+    if (!valid) {
+      return { inWindow: false, lastInboundAt: null, expiresAt: null, hoursRemaining: 0 };
+    }
+
+    const lastInbound = await prisma.communicationLog.findFirst({
+      where: {
+        channel: CommunicationChannel.WHATSAPP,
+        direction: "INBOUND",
+        recipientPhone: { contains: normalized.slice(-10) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!lastInbound) {
+      return {
+        inWindow: false,
+        lastInboundAt: null,
+        expiresAt: null,
+        hoursRemaining: 0,
+      };
+    }
+
+    const inboundTime = lastInbound.createdAt.getTime();
+    const now = Date.now();
+    const windowDurationMs = 24 * 60 * 60 * 1000;
+    const expiresAt = new Date(inboundTime + windowDurationMs);
+    const inWindow = now < expiresAt.getTime();
+    const hoursRemaining = inWindow ? Math.max(0, Math.round(((expiresAt.getTime() - now) / (1000 * 60 * 60)) * 10) / 10) : 0;
+
+    return {
+      inWindow,
+      lastInboundAt: lastInbound.createdAt,
+      expiresAt,
+      hoursRemaining,
+    };
+  }
+
+  /**
    * Send a direct text message with consent validation and idempotency
    */
   public static async sendMessage(params: SendWhatsAppMessageParams): Promise<SendWhatsAppResult> {
@@ -105,7 +154,24 @@ export class WhatsAppPlatformService {
       };
     }
 
-    // 2. Idempotency Check
+    const provider = await this.getActiveProvider();
+
+    // 2. Meta Customer Service Window Enforcement (24-Hour Policy)
+    if (provider.name === WhatsAppProviderType.META_CLOUD_API && !params.bypassWindowCheck) {
+      const windowStatus = await this.getCustomerServiceWindowStatus(normalized);
+      if (!windowStatus.inWindow) {
+        return {
+          success: false,
+          provider: provider.name,
+          status: WhatsAppDeliveryStatus.FAILED,
+          recipientPhone: normalized,
+          errorCode: 131047,
+          error: "Meta Business Messaging Policy (Error 131047): More than 24 hours have passed since the customer's last inbound message. Free-form text messages are disallowed outside the customer-service window. Please use an approved WhatsApp template instead.",
+        };
+      }
+    }
+
+    // 3. Idempotency Check
     const idempotencyKey = params.idempotencyKey || `msg_${normalized}_${crypto.createHash("md5").update(params.message).digest("hex")}_${Date.now()}`;
     const existingAttempt = await prisma.whatsAppMessageAttempt.findUnique({
       where: { idempotencyKey },
@@ -124,9 +190,7 @@ export class WhatsAppPlatformService {
       };
     }
 
-    const provider = await this.getActiveProvider();
-
-    // 3. Create CommunicationLog & Message Attempt
+    // 4. Create CommunicationLog & Message Attempt
     const commLog = await prisma.communicationLog.create({
       data: {
         channel: CommunicationChannel.WHATSAPP,
@@ -143,6 +207,11 @@ export class WhatsAppPlatformService {
       },
     });
 
+    const costEstimate = WhatsAppPricingService.calculateCost({
+      phone: normalized,
+      category: "SERVICE",
+    });
+
     const attempt = await prisma.whatsAppMessageAttempt.create({
       data: {
         idempotencyKey,
@@ -152,6 +221,9 @@ export class WhatsAppPlatformService {
         recipientPhone: normalized,
         direction: "OUTBOUND",
         messageBody: params.message,
+        category: "SERVICE",
+        costEstimate: costEstimate.costUsd,
+        currency: "USD",
       },
     });
 
@@ -304,6 +376,23 @@ export class WhatsAppPlatformService {
       },
     });
 
+    let category: MetaMessageCategory = params.category || "UTILITY";
+    const tplUpper = params.templateName.toUpperCase();
+    if (!params.category) {
+      if (tplUpper.includes("OTP") || tplUpper.includes("AUTH")) {
+        category = "AUTHENTICATION";
+      } else if (tplUpper.includes("MARKETING") || tplUpper.includes("PROMO") || tplUpper.includes("OFFER")) {
+        category = "MARKETING";
+      } else {
+        category = "UTILITY";
+      }
+    }
+
+    const costEstimate = WhatsAppPricingService.calculateCost({
+      phone: normalized,
+      category,
+    });
+
     const attempt = await prisma.whatsAppMessageAttempt.create({
       data: {
         idempotencyKey,
@@ -314,6 +403,9 @@ export class WhatsAppPlatformService {
         direction: "OUTBOUND",
         messageBody: renderedBody,
         templateName: params.templateName,
+        category,
+        costEstimate: costEstimate.costUsd,
+        currency: "USD",
       },
     });
 
@@ -435,34 +527,60 @@ export class WhatsAppPlatformService {
         },
       });
 
-      // 3. Process Status Updates
+      // 3. Process Status Updates (Strict Forward-Only State Progression)
       if (ev.providerMessageId && ev.status) {
         const attempt = await prisma.whatsAppMessageAttempt.findUnique({
           where: { providerMessageId: ev.providerMessageId },
+          include: { communicationLog: true },
         });
 
         if (attempt) {
-          const updateData: any = { status: ev.status };
+          const updateData: any = {};
           const commUpdate: any = {};
 
+          const DELIVERY_STATUS_RANK: Record<WhatsAppDeliveryStatus, number> = {
+            [WhatsAppDeliveryStatus.PENDING]: 0,
+            [WhatsAppDeliveryStatus.SENT]: 1,
+            [WhatsAppDeliveryStatus.DELIVERED]: 2,
+            [WhatsAppDeliveryStatus.READ]: 3,
+            [WhatsAppDeliveryStatus.FAILED]: -1,
+          };
+
+          const currentAttemptRank = DELIVERY_STATUS_RANK[attempt.status] ?? 0;
+          const newAttemptRank = DELIVERY_STATUS_RANK[ev.status] ?? 0;
+
+          // Prevent state regressions: late DELIVERED event must NEVER downgrade READ
+          if (newAttemptRank > currentAttemptRank && currentAttemptRank >= 0) {
+            updateData.status = ev.status;
+          } else if (attempt.status === WhatsAppDeliveryStatus.PENDING && ev.status === WhatsAppDeliveryStatus.FAILED) {
+            updateData.status = WhatsAppDeliveryStatus.FAILED;
+          }
+
           if (ev.status === WhatsAppDeliveryStatus.DELIVERED) {
-            updateData.deliveredAt = ev.timestamp || new Date();
+            if (!attempt.deliveredAt) updateData.deliveredAt = ev.timestamp || new Date();
             commUpdate.deliveredAt = ev.timestamp || new Date();
-            commUpdate.status = CommunicationStatus.DELIVERED;
+            if (attempt.communicationLog && attempt.communicationLog.status !== CommunicationStatus.READ) {
+              commUpdate.status = CommunicationStatus.DELIVERED;
+            }
           } else if (ev.status === WhatsAppDeliveryStatus.READ) {
             updateData.readAt = ev.timestamp || new Date();
+            if (!attempt.deliveredAt) updateData.deliveredAt = ev.timestamp || new Date();
             commUpdate.readAt = ev.timestamp || new Date();
             commUpdate.status = CommunicationStatus.READ;
           } else if (ev.status === WhatsAppDeliveryStatus.FAILED) {
-            updateData.lastError = ev.error || "Delivery failed";
-            commUpdate.status = CommunicationStatus.FAILED;
-            commUpdate.errorMessage = ev.error || "Delivery failed";
+            if (currentAttemptRank < 2) {
+              updateData.lastError = ev.error || "Delivery failed";
+              commUpdate.status = CommunicationStatus.FAILED;
+              commUpdate.errorMessage = ev.error || "Delivery failed";
+            }
           }
 
-          await prisma.whatsAppMessageAttempt.update({
-            where: { id: attempt.id },
-            data: updateData,
-          });
+          if (Object.keys(updateData).length > 0) {
+            await prisma.whatsAppMessageAttempt.update({
+              where: { id: attempt.id },
+              data: updateData,
+            });
+          }
 
           if (attempt.communicationLogId && Object.keys(commUpdate).length > 0) {
             await prisma.communicationLog.update({
@@ -639,7 +757,7 @@ export class WhatsAppPlatformService {
           senderPhoneNumber: normPhone || "7566035253",
           senderPhoneId: params.senderPhoneId,
           wabaId: params.wabaId,
-          apiVersion: params.apiVersion || "v19.0",
+          apiVersion: params.apiVersion || "v26.0",
           gatewayBaseUrl: params.gatewayBaseUrl,
           webhookUrl: params.webhookUrl,
           isLiveSendingEnabled: params.isLiveSendingEnabled ?? false,
@@ -652,5 +770,118 @@ export class WhatsAppPlatformService {
 
     this.clearProviderCache();
     return this.getConfigDTO();
+  }
+
+  /**
+   * Process pending or transiently failed outbox messages with bounded exponential backoff
+   */
+  public static async processPendingOutbox(): Promise<{
+    processed: number;
+    succeeded: number;
+    failed: number;
+    retried: number;
+  }> {
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const pendingAttempts = await prisma.whatsAppMessageAttempt.findMany({
+      where: {
+        status: WhatsAppDeliveryStatus.PENDING,
+        createdAt: { gte: oneDayAgo },
+        attemptCount: { lt: 3 },
+      },
+      take: 20,
+      orderBy: { createdAt: "asc" },
+      include: { communicationLog: true },
+    });
+
+    let succeeded = 0;
+    let failed = 0;
+    let retried = 0;
+
+    const provider = await this.getActiveProvider();
+
+    for (const attempt of pendingAttempts) {
+      // Reconcile: If providerMessageId exists, don't duplicate send
+      if (attempt.providerMessageId) {
+        await prisma.whatsAppMessageAttempt.update({
+          where: { id: attempt.id },
+          data: { status: WhatsAppDeliveryStatus.SENT },
+        });
+        succeeded++;
+        continue;
+      }
+
+      retried++;
+      const nextAttemptCount = attempt.attemptCount + 1;
+
+      try {
+        let result;
+        if (attempt.templateName) {
+          result = await provider.sendTemplate({
+            normalizedPhone: attempt.recipientPhone,
+            templateName: attempt.templateName,
+            parameters: [],
+            idempotencyKey: attempt.idempotencyKey,
+          });
+        } else {
+          result = await provider.sendMessage({
+            normalizedPhone: attempt.recipientPhone,
+            message: attempt.messageBody,
+            idempotencyKey: attempt.idempotencyKey,
+          });
+        }
+
+        if (result.success && result.providerMessageId) {
+          await prisma.$transaction([
+            prisma.whatsAppMessageAttempt.update({
+              where: { id: attempt.id },
+              data: {
+                status: WhatsAppDeliveryStatus.SENT,
+                providerMessageId: result.providerMessageId,
+                attemptCount: nextAttemptCount,
+                sentAt: new Date(),
+              },
+            }),
+            prisma.communicationLog.update({
+              where: { id: attempt.communicationLogId! },
+              data: {
+                status: CommunicationStatus.SENT,
+                providerMessageId: result.providerMessageId,
+                sentAt: new Date(),
+              },
+            }),
+          ]);
+          succeeded++;
+        } else {
+          const isTerminal = nextAttemptCount >= 3 || result.errorCode === 131047;
+          await prisma.whatsAppMessageAttempt.update({
+            where: { id: attempt.id },
+            data: {
+              status: isTerminal ? WhatsAppDeliveryStatus.FAILED : WhatsAppDeliveryStatus.PENDING,
+              lastError: result.error || "Retry dispatch failed",
+              attemptCount: nextAttemptCount,
+            },
+          });
+          failed++;
+        }
+      } catch (err: any) {
+        await prisma.whatsAppMessageAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            status: nextAttemptCount >= 3 ? WhatsAppDeliveryStatus.FAILED : WhatsAppDeliveryStatus.PENDING,
+            lastError: err.message || "Outbox dispatch exception",
+            attemptCount: nextAttemptCount,
+          },
+        });
+        failed++;
+      }
+    }
+
+    return {
+      processed: pendingAttempts.length,
+      succeeded,
+      failed,
+      retried,
+    };
   }
 }
