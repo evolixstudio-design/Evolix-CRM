@@ -108,6 +108,42 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
 
   parseWebhookPayload(payload: any): ProcessedWebhookEvent[] {
     const events: ProcessedWebhookEvent[] = [];
+
+    // Support standard Meta Cloud API entry payloads in Mock Sandbox
+    if (payload?.entry && Array.isArray(payload.entry)) {
+      for (const entry of payload.entry) {
+        const changes = entry.changes || [];
+        for (const change of changes) {
+          if (change.field !== "messages") continue;
+          const val = change.value || {};
+          if (Array.isArray(val.statuses)) {
+            for (const statusObj of val.statuses) {
+              const providerMsgId = statusObj.id;
+              const metaStatus = (statusObj.status || "").toLowerCase();
+              const recipientPhone = statusObj.recipient_id;
+              let normalizedStatus: WhatsAppDeliveryStatus = WhatsAppDeliveryStatus.SENT;
+              if (metaStatus === "delivered") normalizedStatus = WhatsAppDeliveryStatus.DELIVERED;
+              else if (metaStatus === "read") normalizedStatus = WhatsAppDeliveryStatus.READ;
+              else if (metaStatus === "failed") normalizedStatus = WhatsAppDeliveryStatus.FAILED;
+
+              events.push({
+                eventId: `mock_meta_${providerMsgId}_${metaStatus}_${statusObj.timestamp || Date.now()}`,
+                eventType: `status.${metaStatus}`,
+                provider: this.name,
+                providerMessageId: providerMsgId,
+                recipientPhone,
+                status: normalizedStatus,
+                timestamp: statusObj.timestamp ? new Date(Number(statusObj.timestamp) * 1000) : new Date(),
+                rawPayload: statusObj,
+                error: statusObj.errors?.[0]?.message,
+              });
+            }
+          }
+        }
+      }
+      return events;
+    }
+
     if (payload?.event === "mock.delivery") {
       events.push({
         eventId: payload.eventId || `mock_event_${Date.now()}`,

@@ -55,6 +55,18 @@ export async function POST(req: NextRequest) {
       ...legacyRules
     } = body;
 
+    const isProduction = process.env.NODE_ENV === "production" || process.env.APP_ENV === "production";
+    if (provider === "WEBOTAPP_GATEWAY" && isProduction) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Security Policy Violation: WebotApp WhatsGateway is quarantined and strictly forbidden in production environments (Audit Findings: Hardcoded credentials, SSRF vulnerabilities, lack of multi-tenant isolation).",
+        },
+        { status: 403 }
+      );
+    }
+
     const phoneToSet = senderPhoneNumber || senderPhone;
 
     // Synchronize legacy disk settings for backward compatibility

@@ -19,7 +19,17 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
   public readonly name = WhatsAppProviderType.WEBOTAPP_GATEWAY;
   private config: WebotAppProviderConfig;
 
+  private static assertNotProduction(): void {
+    const isProduction = process.env.NODE_ENV === "production" || process.env.APP_ENV === "production";
+    if (isProduction) {
+      throw new Error(
+        "Security Policy Violation: WebotApp WhatsGateway is strictly quarantined and forbidden in production environments (Audit Findings: Hardcoded credentials, SSRF vulnerabilities, lack of multi-tenant isolation)."
+      );
+    }
+  }
+
   constructor(config?: WebotAppProviderConfig) {
+    WebotAppWhatsAppProvider.assertNotProduction();
     this.config = {
       gatewayUrl: config?.gatewayUrl || process.env.WHATSAPP_GATEWAY_URL,
       apiKey: config?.apiKey || process.env.WHATSAPP_GATEWAY_API_KEY,
@@ -30,6 +40,7 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
   }
 
   public isConfigured(): boolean {
+    WebotAppWhatsAppProvider.assertNotProduction();
     return Boolean(this.config.gatewayUrl && this.config.apiKey);
   }
 
@@ -44,6 +55,7 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
     error?: string;
     errorCode?: string | number;
   }> {
+    WebotAppWhatsAppProvider.assertNotProduction();
     if (!this.isConfigured()) {
       return {
         success: false,
@@ -105,6 +117,7 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
     error?: string;
     errorCode?: string | number;
   }> {
+    WebotAppWhatsAppProvider.assertNotProduction();
     // WhatsGateway / Baileys does not have native Meta Cloud API template registration.
     // We compose the parameters into the text payload.
     const textLines = params.parameters.map((p) => p.text).filter(Boolean);
@@ -118,6 +131,7 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
   }
 
   async getConnectionStatus(): Promise<WhatsAppConnectionStatus> {
+    WebotAppWhatsAppProvider.assertNotProduction();
     const isConfig = this.isConfigured();
     const nowIso = new Date().toISOString();
 

@@ -295,10 +295,15 @@ enum WhatsAppConsentStatus {
 
 enum WhatsAppDeliveryStatus {
   PENDING
+  CLAIMED
+  SUBMITTING
   SENT
+  FAILED_PRE_SUBMISSION
+  UNKNOWN_OUTCOME
   DELIVERED
   READ
   FAILED
+  PERMANENTLY_FAILED
 }
 
 enum JobRunStatus {
@@ -1257,9 +1262,17 @@ model WhatsAppMessageAttempt {
   templateName       String?
   category           String?
   costEstimate       Float?
+  confirmedCost      Float?
   currency           String?                @default("USD")
   nextRetryAt        DateTime?
-  attemptCount       Int                    @default(1)
+  attemptCount       Int                    @default(0)
+  maxRetries         Int                    @default(3)
+  claimedByWorkerId  String?
+  claimedAt          DateTime?
+  leaseExpiresAt     DateTime?
+  submissionStartedAt DateTime?
+  isDeadLetter       Boolean                @default(false)
+  deadLetterReason   String?
   lastError          String?
   sentAt             DateTime?
   deliveredAt        DateTime?
@@ -1275,6 +1288,8 @@ model WhatsAppMessageAttempt {
   @@index([status])
   @@index([category])
   @@index([nextRetryAt])
+  @@index([leaseExpiresAt])
+  @@index([isDeadLetter])
   @@map("whatsapp_message_attempts")
 }
 

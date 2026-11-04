@@ -23,7 +23,6 @@ export interface SendWhatsAppMessageParams {
   preparedById: string;
   idempotencyKey?: string;
   templateKey?: string;
-  bypassWindowCheck?: boolean;
 }
 
 export interface SendWhatsAppTemplateParams {
@@ -93,5 +92,6 @@ export interface WhatsAppConfigDTO {
   hasAccessToken: boolean;
   hasWebhookSecret: boolean;
   hasGatewayApiKey: boolean;
+  isWebotAppRestricted?: boolean;
 }
 

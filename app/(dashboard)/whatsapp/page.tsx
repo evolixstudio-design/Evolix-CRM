@@ -1183,22 +1183,37 @@ export default function WhatsAppWorkspacePage() {
               </div>
 
               <div
-                onClick={() => handleSelectProvider("WEBOTAPP_GATEWAY")}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                  overview?.provider === "WEBOTAPP_GATEWAY"
-                    ? "bg-[#ffedd5]/60 border-[#ea580c] shadow-sm"
-                    : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-slate-300"
+                onClick={() => {
+                  if (overview?.isWebotAppRestricted) {
+                    alert("Security Policy: WebotApp WhatsGateway is quarantined and strictly forbidden in production environments.");
+                    return;
+                  }
+                  handleSelectProvider("WEBOTAPP_GATEWAY");
+                }}
+                className={`p-3.5 rounded-2xl border transition-all ${
+                  overview?.isWebotAppRestricted
+                    ? "opacity-60 cursor-not-allowed bg-slate-50 dark:bg-slate-900 border-rose-200 dark:border-rose-950"
+                    : overview?.provider === "WEBOTAPP_GATEWAY"
+                    ? "bg-[#ffedd5]/60 border-[#ea580c] shadow-sm cursor-pointer"
+                    : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-slate-300 cursor-pointer"
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-slate-900 dark:text-white">WhatsGateway</span>
+                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    WhatsGateway
+                    {overview?.isWebotAppRestricted && <Lock className="h-3 w-3 text-rose-500" />}
+                  </span>
                   {overview?.provider === "WEBOTAPP_GATEWAY" && (
                     <CheckCircle2 className="h-4 w-4 text-[#ea580c]" />
                   )}
                 </div>
-                <span className="text-[10px] font-bold text-amber-600 uppercase">Decoupled Candidate</span>
+                <span className={`text-[10px] font-bold uppercase ${overview?.isWebotAppRestricted ? "text-rose-600" : "text-amber-600"}`}>
+                  {overview?.isWebotAppRestricted ? "Quarantined in Prod" : "Decoupled Candidate"}
+                </span>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Decoupled standalone server. Baileys transport. Unofficial protocol.
+                  {overview?.isWebotAppRestricted
+                    ? "Forbidden in production due to security audit findings (SSRF & hardcoded secrets)."
+                    : "Decoupled standalone server. Baileys transport. Unofficial protocol."}
                 </p>
               </div>
             </div>

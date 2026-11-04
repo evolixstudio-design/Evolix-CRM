@@ -54,6 +54,12 @@ export class WhatsAppPlatformService {
       return this.cachedProvider.instance;
     }
 
+    const isProduction = process.env.NODE_ENV === "production" || process.env.APP_ENV === "production";
+    if (providerType === WhatsAppProviderType.WEBOTAPP_GATEWAY && isProduction) {
+      console.error("[CRITICAL SECURITY] WebotApp WhatsGateway requested in production. Quarantined; falling back to MockSandboxWhatsAppProvider.");
+      providerType = WhatsAppProviderType.MOCK_SANDBOX;
+    }
+
     let instance: IWhatsAppProvider;
     switch (providerType) {
       case WhatsAppProviderType.WEBOTAPP_GATEWAY:
@@ -157,7 +163,8 @@ export class WhatsAppPlatformService {
     const provider = await this.getActiveProvider();
 
     // 2. Meta Customer Service Window Enforcement (24-Hour Policy)
-    if (provider.name === WhatsAppProviderType.META_CLOUD_API && !params.bypassWindowCheck) {
+    // Free-form messages are strictly prohibited outside 24h window; no caller bypass allowed.
+    if (provider.name === WhatsAppProviderType.META_CLOUD_API) {
       const windowStatus = await this.getCustomerServiceWindowStatus(normalized);
       if (!windowStatus.inWindow) {
         return {
@@ -529,10 +536,36 @@ export class WhatsAppPlatformService {
 
       // 3. Process Status Updates (Strict Forward-Only State Progression)
       if (ev.providerMessageId && ev.status) {
-        const attempt = await prisma.whatsAppMessageAttempt.findUnique({
+        let attempt = await prisma.whatsAppMessageAttempt.findUnique({
           where: { providerMessageId: ev.providerMessageId },
           include: { communicationLog: true },
         });
+
+        // Lost Response Reconciliation: If not found by providerMessageId, check if an UNKNOWN_OUTCOME attempt exists for this recipient
+        if (!attempt && ev.recipientPhone) {
+          const { normalized } = normalizeWhatsAppNumber(ev.recipientPhone);
+          const candidate = await prisma.whatsAppMessageAttempt.findFirst({
+            where: {
+              status: WhatsAppDeliveryStatus.UNKNOWN_OUTCOME,
+              recipientPhone: { contains: normalized.slice(-10) },
+              createdAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+            },
+            orderBy: { createdAt: "desc" },
+            include: { communicationLog: true },
+          });
+
+          if (candidate) {
+            attempt = await prisma.whatsAppMessageAttempt.update({
+              where: { id: candidate.id },
+              data: {
+                providerMessageId: ev.providerMessageId,
+                status: WhatsAppDeliveryStatus.SENT,
+                sentAt: candidate.submissionStartedAt || new Date(),
+              },
+              include: { communicationLog: true },
+            });
+          }
+        }
 
         if (attempt) {
           const updateData: any = {};
@@ -540,10 +573,15 @@ export class WhatsAppPlatformService {
 
           const DELIVERY_STATUS_RANK: Record<WhatsAppDeliveryStatus, number> = {
             [WhatsAppDeliveryStatus.PENDING]: 0,
+            [WhatsAppDeliveryStatus.CLAIMED]: 0,
+            [WhatsAppDeliveryStatus.SUBMITTING]: 0,
+            [WhatsAppDeliveryStatus.FAILED_PRE_SUBMISSION]: 0,
+            [WhatsAppDeliveryStatus.UNKNOWN_OUTCOME]: 0,
             [WhatsAppDeliveryStatus.SENT]: 1,
             [WhatsAppDeliveryStatus.DELIVERED]: 2,
             [WhatsAppDeliveryStatus.READ]: 3,
             [WhatsAppDeliveryStatus.FAILED]: -1,
+            [WhatsAppDeliveryStatus.PERMANENTLY_FAILED]: -2,
           };
 
           const currentAttemptRank = DELIVERY_STATUS_RANK[attempt.status] ?? 0;
@@ -552,7 +590,11 @@ export class WhatsAppPlatformService {
           // Prevent state regressions: late DELIVERED event must NEVER downgrade READ
           if (newAttemptRank > currentAttemptRank && currentAttemptRank >= 0) {
             updateData.status = ev.status;
-          } else if (attempt.status === WhatsAppDeliveryStatus.PENDING && ev.status === WhatsAppDeliveryStatus.FAILED) {
+          } else if (
+            (attempt.status === WhatsAppDeliveryStatus.PENDING ||
+              attempt.status === WhatsAppDeliveryStatus.UNKNOWN_OUTCOME) &&
+            ev.status === WhatsAppDeliveryStatus.FAILED
+          ) {
             updateData.status = WhatsAppDeliveryStatus.FAILED;
           }
 
@@ -692,6 +734,8 @@ export class WhatsAppPlatformService {
       rules = { ...defaultRules, ...(config.automationRules as any) };
     }
 
+    const isProduction = process.env.NODE_ENV === "production" || process.env.APP_ENV === "production";
+
     return {
       provider: activeProvider,
       senderPhoneNumber: config?.senderPhoneNumber || process.env.WHATSAPP_SENDER_NUMBER || "7566035253",
@@ -705,6 +749,7 @@ export class WhatsAppPlatformService {
       hasAccessToken: Boolean(process.env.WHATSAPP_ACCESS_TOKEN),
       hasWebhookSecret: Boolean(process.env.WHATSAPP_APP_SECRET || config?.webhookSecretHash),
       hasGatewayApiKey: Boolean(process.env.WHATSAPP_GATEWAY_API_KEY),
+      isWebotAppRestricted: isProduction,
     };
   }
 
@@ -723,6 +768,10 @@ export class WhatsAppPlatformService {
     automationRules?: Record<string, boolean>;
     userId: string;
   }): Promise<WhatsAppConfigDTO> {
+    const isProduction = process.env.NODE_ENV === "production" || process.env.APP_ENV === "production";
+    if (params.provider === WhatsAppProviderType.WEBOTAPP_GATEWAY && isProduction) {
+      throw new Error("Security Policy Violation: WebotApp WhatsGateway is quarantined and strictly forbidden in production environments.");
+    }
     const existing = await prisma.whatsAppConfig.findFirst({
       orderBy: { updatedAt: "desc" },
     });
@@ -773,115 +822,463 @@ export class WhatsAppPlatformService {
   }
 
   /**
-   * Process pending or transiently failed outbox messages with bounded exponential backoff
+   * Atomically claim a batch of outbox message attempts using PostgreSQL FOR UPDATE SKIP LOCKED.
+   * Enforces worker lease timeouts to prevent concurrent double-processing and deadlocks.
    */
-  public static async processPendingOutbox(): Promise<{
-    processed: number;
-    succeeded: number;
-    failed: number;
-    retried: number;
-  }> {
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  public static async claimOutboxBatch(params?: {
+    workerId?: string;
+    batchSize?: number;
+    leaseSeconds?: number;
+  }): Promise<any[]> {
+    const workerId =
+      params?.workerId || `worker_${process.pid}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const batchSize = Math.min(Math.max(params?.batchSize || 10, 1), 50);
+    const leaseSeconds = Math.max(params?.leaseSeconds || 60, 10);
 
-    const pendingAttempts = await prisma.whatsAppMessageAttempt.findMany({
-      where: {
-        status: WhatsAppDeliveryStatus.PENDING,
-        createdAt: { gte: oneDayAgo },
-        attemptCount: { lt: 3 },
+    // 1. Crash recovery: Recover any orphaned SUBMITTING attempts whose leases expired
+    // Instead of resending and causing duplicates, transition them to UNKNOWN_OUTCOME
+    await prisma.$executeRaw`
+      UPDATE "whatsapp_message_attempts"
+      SET status = 'UNKNOWN_OUTCOME'::"WhatsAppDeliveryStatus",
+          "claimedByWorkerId" = NULL,
+          "leaseExpiresAt" = NULL,
+          "lastError" = 'Worker crashed or network dropped during submission. Outcome unknown; pending reconciliation.',
+          "updatedAt" = NOW()
+      WHERE status = 'SUBMITTING'::"WhatsAppDeliveryStatus"
+        AND "leaseExpiresAt" <= NOW()
+    `;
+
+    // 2. Claim available records with SKIP LOCKED
+    const claimedAttempts = await prisma.$queryRaw<any[]>`
+      WITH candidates AS (
+        SELECT id
+        FROM "whatsapp_message_attempts"
+        WHERE (
+          (status = 'PENDING'::"WhatsAppDeliveryStatus" AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= NOW()))
+          OR (status = 'CLAIMED'::"WhatsAppDeliveryStatus" AND "leaseExpiresAt" <= NOW())
+          OR (status = 'FAILED'::"WhatsAppDeliveryStatus" AND "attemptCount" < "maxRetries" AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= NOW()) AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= NOW()))
+        )
+        AND "isDeadLetter" = false
+        ORDER BY "createdAt" ASC
+        LIMIT ${batchSize}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE "whatsapp_message_attempts" w
+      SET status = 'CLAIMED'::"WhatsAppDeliveryStatus",
+          "claimedByWorkerId" = ${workerId},
+          "claimedAt" = NOW(),
+          "leaseExpiresAt" = NOW() + (${leaseSeconds} || ' seconds')::INTERVAL,
+          "updatedAt" = NOW()
+      FROM candidates c
+      WHERE w.id = c.id
+      RETURNING w.*;
+    `;
+
+    return claimedAttempts;
+  }
+
+  /**
+   * Process a single claimed attempt with strict 24h window enforcement,
+   * lost response protection (UNKNOWN_OUTCOME), and dead-letter queuing.
+   */
+  public static async processClaimedAttempt(
+    attempt: any,
+    provider: IWhatsAppProvider
+  ): Promise<{
+    attemptId: string;
+    outcome: "SENT" | "FAILED" | "UNKNOWN_OUTCOME" | "DEAD_LETTER" | "ALREADY_SENT";
+    error?: string;
+  }> {
+    // 1. Reconcile: If providerMessageId exists already, do not re-dispatch
+    if (attempt.providerMessageId) {
+      await prisma.whatsAppMessageAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          status: WhatsAppDeliveryStatus.SENT,
+          claimedByWorkerId: null,
+          leaseExpiresAt: null,
+        },
+      });
+      return { attemptId: attempt.id, outcome: "ALREADY_SENT" };
+    }
+
+    // 2. Window Policy in Outbox:
+    // If an outbox message is a free-form message (not template) and the 24-hour Customer Service Window
+    // has expired between queue time and process time, the outbox worker MUST NOT send it.
+    if (!attempt.templateName && provider.name === WhatsAppProviderType.META_CLOUD_API) {
+      const windowStatus = await this.getCustomerServiceWindowStatus(attempt.recipientPhone);
+      if (!windowStatus.inWindow) {
+        await prisma.$transaction([
+          prisma.whatsAppMessageAttempt.update({
+            where: { id: attempt.id },
+            data: {
+              status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED,
+              isDeadLetter: true,
+              deadLetterReason: "CUSTOMER_SERVICE_WINDOW_EXPIRED",
+              claimedByWorkerId: null,
+              leaseExpiresAt: null,
+              lastError: "Meta Business Messaging Policy (Error 131047): 24-hour customer service window expired before outbox delivery.",
+            },
+          }),
+          ...(attempt.communicationLogId
+            ? [
+                prisma.communicationLog.update({
+                  where: { id: attempt.communicationLogId },
+                  data: {
+                    status: CommunicationStatus.FAILED,
+                    errorMessage: "24-hour customer service window expired before outbox delivery.",
+                  },
+                }),
+              ]
+            : []),
+        ]);
+        return {
+          attemptId: attempt.id,
+          outcome: "DEAD_LETTER",
+          error: "CUSTOMER_SERVICE_WINDOW_EXPIRED",
+        };
+      }
+    }
+
+    // 3. Mark SUBMITTING before outbound network call
+    await prisma.whatsAppMessageAttempt.update({
+      where: { id: attempt.id },
+      data: {
+        status: WhatsAppDeliveryStatus.SUBMITTING,
+        submissionStartedAt: new Date(),
       },
-      take: 20,
-      orderBy: { createdAt: "asc" },
-      include: { communicationLog: true },
     });
 
-    let succeeded = 0;
-    let failed = 0;
-    let retried = 0;
+    const nextAttemptCount = (attempt.attemptCount || 0) + 1;
 
-    const provider = await this.getActiveProvider();
-
-    for (const attempt of pendingAttempts) {
-      // Reconcile: If providerMessageId exists, don't duplicate send
-      if (attempt.providerMessageId) {
-        await prisma.whatsAppMessageAttempt.update({
-          where: { id: attempt.id },
-          data: { status: WhatsAppDeliveryStatus.SENT },
+    try {
+      let result;
+      if (attempt.templateName) {
+        result = await provider.sendTemplate({
+          normalizedPhone: attempt.recipientPhone,
+          templateName: attempt.templateName,
+          parameters: [],
+          idempotencyKey: attempt.idempotencyKey,
         });
-        succeeded++;
-        continue;
+      } else {
+        result = await provider.sendMessage({
+          normalizedPhone: attempt.recipientPhone,
+          message: attempt.messageBody,
+          idempotencyKey: attempt.idempotencyKey,
+        });
       }
 
-      retried++;
-      const nextAttemptCount = attempt.attemptCount + 1;
+      if (result.success && result.providerMessageId) {
+        await prisma.$transaction([
+          prisma.whatsAppMessageAttempt.update({
+            where: { id: attempt.id },
+            data: {
+              status: WhatsAppDeliveryStatus.SENT,
+              providerMessageId: result.providerMessageId,
+              attemptCount: nextAttemptCount,
+              sentAt: new Date(),
+              claimedByWorkerId: null,
+              leaseExpiresAt: null,
+              lastError: null,
+            },
+          }),
+          ...(attempt.communicationLogId
+            ? [
+                prisma.communicationLog.update({
+                  where: { id: attempt.communicationLogId },
+                  data: {
+                    status: CommunicationStatus.SENT,
+                    providerMessageId: result.providerMessageId,
+                    sentAt: new Date(),
+                  },
+                }),
+              ]
+            : []),
+        ]);
+        return { attemptId: attempt.id, outcome: "SENT" };
+      } else {
+        // Provider returned an explicit rejection
+        const isTerminal =
+          nextAttemptCount >= (attempt.maxRetries || 3) ||
+          result.errorCode === 131047 ||
+          result.errorCode === 400 ||
+          result.errorCode === "131047" ||
+          (result.error &&
+            (result.error.includes("24 hours") ||
+              result.error.includes("Invalid recipient") ||
+              result.error.includes("disallowed")));
 
-      try {
-        let result;
-        if (attempt.templateName) {
-          result = await provider.sendTemplate({
-            normalizedPhone: attempt.recipientPhone,
-            templateName: attempt.templateName,
-            parameters: [],
-            idempotencyKey: attempt.idempotencyKey,
-          });
-        } else {
-          result = await provider.sendMessage({
-            normalizedPhone: attempt.recipientPhone,
-            message: attempt.messageBody,
-            idempotencyKey: attempt.idempotencyKey,
-          });
-        }
+        if (isTerminal) {
+          const reason =
+            result.errorCode === 131047 || result.error?.includes("24 hours")
+              ? "CUSTOMER_SERVICE_WINDOW_EXPIRED"
+              : nextAttemptCount >= (attempt.maxRetries || 3)
+              ? "MAX_RETRIES_EXCEEDED"
+              : `TERMINAL_ERROR: ${result.errorCode || "REJECTED"} - ${result.error}`;
 
-        if (result.success && result.providerMessageId) {
           await prisma.$transaction([
             prisma.whatsAppMessageAttempt.update({
               where: { id: attempt.id },
               data: {
-                status: WhatsAppDeliveryStatus.SENT,
-                providerMessageId: result.providerMessageId,
+                status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED,
+                isDeadLetter: true,
+                deadLetterReason: reason,
                 attemptCount: nextAttemptCount,
-                sentAt: new Date(),
+                claimedByWorkerId: null,
+                leaseExpiresAt: null,
+                lastError: result.error || "Terminal provider error",
               },
             }),
-            prisma.communicationLog.update({
-              where: { id: attempt.communicationLogId! },
-              data: {
-                status: CommunicationStatus.SENT,
-                providerMessageId: result.providerMessageId,
-                sentAt: new Date(),
-              },
-            }),
+            ...(attempt.communicationLogId
+              ? [
+                  prisma.communicationLog.update({
+                    where: { id: attempt.communicationLogId },
+                    data: {
+                      status: CommunicationStatus.FAILED,
+                      errorMessage: result.error || "Terminal provider error",
+                    },
+                  }),
+                ]
+              : []),
           ]);
-          succeeded++;
+          return { attemptId: attempt.id, outcome: "DEAD_LETTER", error: reason };
         } else {
-          const isTerminal = nextAttemptCount >= 3 || result.errorCode === 131047;
+          // Transient error: exponential backoff with jitter
+          const backoffSec = Math.min(
+            300,
+            Math.pow(2, nextAttemptCount) * 15 + Math.floor(Math.random() * 5)
+          );
+          const nextRetryAt = new Date(Date.now() + backoffSec * 1000);
+
           await prisma.whatsAppMessageAttempt.update({
             where: { id: attempt.id },
             data: {
-              status: isTerminal ? WhatsAppDeliveryStatus.FAILED : WhatsAppDeliveryStatus.PENDING,
-              lastError: result.error || "Retry dispatch failed",
+              status: WhatsAppDeliveryStatus.FAILED,
               attemptCount: nextAttemptCount,
+              nextRetryAt,
+              claimedByWorkerId: null,
+              leaseExpiresAt: null,
+              lastError: result.error || "Transient dispatch failure",
             },
           });
-          failed++;
+          return { attemptId: attempt.id, outcome: "FAILED", error: result.error };
         }
-      } catch (err: any) {
+      }
+    } catch (err: any) {
+      // Handle the "Lost Response" problem cleanly:
+      // When Meta/provider accepts a message but HTTP connection drops or times out before Evolix OS
+      // receives the 200 OK + wamid, do NOT assume failure and do NOT blindly retry.
+      const isTimeout =
+        err.name === "AbortError" ||
+        err.code === "UND_ERR_CONNECT_TIMEOUT" ||
+        /timeout|timed out|aborted|ETIMEDOUT|ECONNRESET/i.test(err.message || "");
+
+      if (isTimeout) {
         await prisma.whatsAppMessageAttempt.update({
           where: { id: attempt.id },
           data: {
-            status: nextAttemptCount >= 3 ? WhatsAppDeliveryStatus.FAILED : WhatsAppDeliveryStatus.PENDING,
-            lastError: err.message || "Outbox dispatch exception",
-            attemptCount: nextAttemptCount,
+            status: WhatsAppDeliveryStatus.UNKNOWN_OUTCOME,
+            claimedByWorkerId: null,
+            leaseExpiresAt: null,
+            lastError: `HTTP request timed out / connection dropped during submission (${err.message}). Outcome unknown; awaiting webhook reconciliation.`,
           },
         });
-        failed++;
+        return { attemptId: attempt.id, outcome: "UNKNOWN_OUTCOME", error: err.message };
+      }
+
+      // Other unexpected runtime exceptions
+      const isTerminal = nextAttemptCount >= (attempt.maxRetries || 3);
+      if (isTerminal) {
+        await prisma.whatsAppMessageAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED,
+            isDeadLetter: true,
+            deadLetterReason: "MAX_RETRIES_EXCEEDED",
+            attemptCount: nextAttemptCount,
+            claimedByWorkerId: null,
+            leaseExpiresAt: null,
+            lastError: err.message || "Outbox dispatch exception",
+          },
+        });
+        return { attemptId: attempt.id, outcome: "DEAD_LETTER", error: err.message };
+      } else {
+        const backoffSec = Math.min(
+          300,
+          Math.pow(2, nextAttemptCount) * 15 + Math.floor(Math.random() * 5)
+        );
+        const nextRetryAt = new Date(Date.now() + backoffSec * 1000);
+
+        await prisma.whatsAppMessageAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            status: WhatsAppDeliveryStatus.FAILED,
+            attemptCount: nextAttemptCount,
+            nextRetryAt,
+            claimedByWorkerId: null,
+            leaseExpiresAt: null,
+            lastError: err.message || "Outbox dispatch exception",
+          },
+        });
+        return { attemptId: attempt.id, outcome: "FAILED", error: err.message };
+      }
+    }
+  }
+
+  /**
+   * Process pending or transiently failed outbox messages with atomic worker leases,
+   * deadlock-free concurrency, and bounded exponential backoff.
+   */
+  public static async processPendingOutbox(options?: {
+    workerId?: string;
+    batchSize?: number;
+    leaseSeconds?: number;
+  }): Promise<{
+    workerId: string;
+    processed: number;
+    succeeded: number;
+    failed: number;
+    unknownOutcome: number;
+    deadLettered: number;
+  }> {
+    const workerId =
+      options?.workerId || `worker_${process.pid}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const claimedAttempts = await this.claimOutboxBatch({
+      workerId,
+      batchSize: options?.batchSize || 10,
+      leaseSeconds: options?.leaseSeconds || 60,
+    });
+
+    let succeeded = 0;
+    let failed = 0;
+    let unknownOutcome = 0;
+    let deadLettered = 0;
+
+    if (claimedAttempts.length === 0) {
+      return {
+        workerId,
+        processed: 0,
+        succeeded: 0,
+        failed: 0,
+        unknownOutcome: 0,
+        deadLettered: 0,
+      };
+    }
+
+    const provider = await this.getActiveProvider();
+
+    for (const attempt of claimedAttempts) {
+      const res = await this.processClaimedAttempt(attempt, provider);
+      switch (res.outcome) {
+        case "SENT":
+        case "ALREADY_SENT":
+          succeeded++;
+          break;
+        case "UNKNOWN_OUTCOME":
+          unknownOutcome++;
+          break;
+        case "DEAD_LETTER":
+          deadLettered++;
+          break;
+        case "FAILED":
+        default:
+          failed++;
+          break;
       }
     }
 
     return {
-      processed: pendingAttempts.length,
+      workerId,
+      processed: claimedAttempts.length,
       succeeded,
       failed,
-      retried,
+      unknownOutcome,
+      deadLettered,
     };
+  }
+
+  /**
+   * Query Dead-Letter Queue for founder inspection
+   */
+  public static async getDeadLetterQueue(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    items: any[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    const page = Math.max(1, params?.page || 1);
+    const limit = Math.min(50, Math.max(1, params?.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where = {
+      OR: [
+        { isDeadLetter: true },
+        { status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED },
+      ],
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.whatsAppMessageAttempt.findMany({
+        where,
+        orderBy: { updatedAt: "desc" },
+        skip,
+        take: limit,
+        include: {
+          communicationLog: {
+            select: { id: true, recipientName: true, recipientPhone: true, status: true },
+          },
+        },
+      }),
+      prisma.whatsAppMessageAttempt.count({ where }),
+    ]);
+
+    return { items, total, page, limit };
+  }
+
+  /**
+   * Requeue a job from the dead-letter queue for retry (Founder action)
+   */
+  public static async requeueDeadLetterJob(attemptId: string): Promise<any> {
+    const attempt = await prisma.whatsAppMessageAttempt.findUnique({
+      where: { id: attemptId },
+    });
+
+    if (!attempt) {
+      throw new Error(`WhatsApp message attempt with ID ${attemptId} not found.`);
+    }
+
+    const updated = await prisma.$transaction([
+      prisma.whatsAppMessageAttempt.update({
+        where: { id: attemptId },
+        data: {
+          status: WhatsAppDeliveryStatus.PENDING,
+          isDeadLetter: false,
+          deadLetterReason: null,
+          attemptCount: 0,
+          nextRetryAt: new Date(),
+          claimedByWorkerId: null,
+          claimedAt: null,
+          leaseExpiresAt: null,
+          submissionStartedAt: null,
+          lastError: null,
+        },
+      }),
+      ...(attempt.communicationLogId
+        ? [
+            prisma.communicationLog.update({
+              where: { id: attempt.communicationLogId },
+              data: {
+                status: CommunicationStatus.PREPARED,
+                errorMessage: null,
+              },
+            }),
+          ]
+        : []),
+    ]);
+
+    return updated[0];
   }
 }

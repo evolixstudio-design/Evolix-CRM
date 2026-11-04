@@ -88,25 +88,24 @@ export const COUNTRY_RATE_CARDS: Record<string, CountryRateCard> = {
   },
 };
 
-export const DEFAULT_RATE_CARD: CountryRateCard = {
-  countryCode: "0",
-  countryName: "Rest of World",
-  currency: "USD",
-  rates: {
-    UTILITY: 0.0200,
-    AUTHENTICATION: 0.0200,
-    MARKETING: 0.0400,
-    SERVICE: 0.0150,
-  },
-};
-
 export const FREE_SERVICE_MESSAGES_PER_MONTH = 1000;
+
+export interface MessageCostCalculationResult {
+  category: MetaMessageCategory;
+  rateCard: CountryRateCard | null;
+  costUsd: number | null;
+  costInr: number | null;
+  isFreeTier: boolean;
+  status: "AVAILABLE" | "UNAVAILABLE";
+  message?: string;
+}
 
 export class WhatsAppPricingService {
   /**
-   * Determine country rate card from normalized phone digits
+   * Determine country rate card from normalized phone digits.
+   * Returns null if destination country does not have an official rate card in the verified table.
    */
-  public static getRateCard(normalizedPhone: string): CountryRateCard {
+  public static getRateCard(normalizedPhone: string): CountryRateCard | null {
     const digits = normalizedPhone.replace(/\D/g, "");
     if (digits.startsWith("965")) return COUNTRY_RATE_CARDS["965"];
     if (digits.startsWith("971")) return COUNTRY_RATE_CARDS["971"];
@@ -114,27 +113,33 @@ export class WhatsAppPricingService {
     if (digits.startsWith("91")) return COUNTRY_RATE_CARDS["91"];
     if (digits.startsWith("44")) return COUNTRY_RATE_CARDS["44"];
     if (digits.startsWith("1")) return COUNTRY_RATE_CARDS["1"];
-    return DEFAULT_RATE_CARD;
+    return null;
   }
 
   /**
-   * Calculate message cost for a given phone and category,
-   * accounting for the monthly 1,000 free service messages tier.
+   * Calculate message cost for a given phone and category.
+   * For destinations without a verified rate card, returns costUsd: null and status: "UNAVAILABLE".
    */
   public static calculateCost(params: {
     phone: string;
     category?: MetaMessageCategory;
     isFreeServiceTierEligible?: boolean;
-  }): {
-    category: MetaMessageCategory;
-    rateCard: CountryRateCard;
-    costUsd: number;
-    costInr: number;
-    isFreeTier: boolean;
-  } {
+  }): MessageCostCalculationResult {
     const { normalized } = normalizeWhatsAppNumber(params.phone);
     const rateCard = this.getRateCard(normalized);
     const category: MetaMessageCategory = params.category || "SERVICE";
+
+    if (!rateCard) {
+      return {
+        category,
+        rateCard: null,
+        costUsd: null,
+        costInr: null,
+        isFreeTier: false,
+        status: "UNAVAILABLE",
+        message: "Destination country does not have a verified Meta Cloud API rate card in the active table. Cost estimation unavailable.",
+      };
+    }
 
     let isFreeTier = false;
     let costUsd = rateCard.rates[category] ?? rateCard.rates.SERVICE;
@@ -152,6 +157,7 @@ export class WhatsAppPricingService {
       costUsd: Math.round(costUsd * 10000) / 10000,
       costInr,
       isFreeTier,
+      status: "AVAILABLE",
     };
   }
 
@@ -221,17 +227,21 @@ export class WhatsAppPricingService {
       });
 
       categoryBreakdown[category].count++;
-      categoryBreakdown[category].costUsd += cost.costUsd;
-      categoryBreakdown[category].costInr += cost.costInr;
+      if (cost.costUsd !== null && cost.costInr !== null) {
+        categoryBreakdown[category].costUsd += cost.costUsd;
+        categoryBreakdown[category].costInr += cost.costInr;
+        totalCostUsd += cost.costUsd;
+      }
 
-      totalCostUsd += cost.costUsd;
-
-      const cKey = cost.rateCard.countryCode;
+      const cKey = cost.rateCard ? cost.rateCard.countryCode : "UNKNOWN";
+      const cName = cost.rateCard ? cost.rateCard.countryName : "Other / Unpriced Destination";
       if (!countryBreakdown[cKey]) {
-        countryBreakdown[cKey] = { country: cost.rateCard.countryName, count: 0, costUsd: 0 };
+        countryBreakdown[cKey] = { country: cName, count: 0, costUsd: 0 };
       }
       countryBreakdown[cKey].count++;
-      countryBreakdown[cKey].costUsd += cost.costUsd;
+      if (cost.costUsd !== null) {
+        countryBreakdown[cKey].costUsd += cost.costUsd;
+      }
     }
 
     const freeServiceMessagesUsed = Math.min(serviceCount, FREE_SERVICE_MESSAGES_PER_MONTH);

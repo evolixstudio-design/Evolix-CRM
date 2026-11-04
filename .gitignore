@@ -11,4 +11,5 @@ temp_edge_*
 .whatsapp_auth
 backups/*.gz
 backups/*.tar
+backups/*.dump
 *.zip
