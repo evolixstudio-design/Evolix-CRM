@@ -21,6 +21,8 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
     normalizedPhone: string;
     message: string;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -28,6 +30,12 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
     error?: string;
     errorCode?: string | number;
   }> {
+    if (params.signal?.aborted) {
+      const abortErr = new Error("Operation aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
     // Simulated failure for test numbers ending in '0000'
     if (params.normalizedPhone.endsWith("0000")) {
       return {
@@ -52,6 +60,8 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
     languageCode?: string;
     parameters: Array<{ type: string; text?: string; [key: string]: any }>;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -59,6 +69,11 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
     error?: string;
     errorCode?: string | number;
   }> {
+    if (params.signal?.aborted) {
+      const abortErr = new Error("Operation aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
     if (params.normalizedPhone.endsWith("0000")) {
       return {
         success: false,
@@ -126,12 +141,15 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
               else if (metaStatus === "read") normalizedStatus = WhatsAppDeliveryStatus.READ;
               else if (metaStatus === "failed") normalizedStatus = WhatsAppDeliveryStatus.FAILED;
 
+              const bizOpaqueCallbackData = statusObj.biz_opaque_callback_data || undefined;
+
               events.push({
                 eventId: `mock_meta_${providerMsgId}_${metaStatus}_${statusObj.timestamp || Date.now()}`,
                 eventType: `status.${metaStatus}`,
                 provider: this.name,
                 providerMessageId: providerMsgId,
                 recipientPhone,
+                bizOpaqueCallbackData,
                 status: normalizedStatus,
                 timestamp: statusObj.timestamp ? new Date(Number(statusObj.timestamp) * 1000) : new Date(),
                 rawPayload: statusObj,
@@ -151,6 +169,7 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
         provider: this.name,
         providerMessageId: payload.providerMessageId,
         recipientPhone: payload.recipientPhone,
+        bizOpaqueCallbackData: payload.bizOpaqueCallbackData,
         status: WhatsAppDeliveryStatus.DELIVERED,
         timestamp: new Date(),
         rawPayload: payload,
@@ -162,6 +181,7 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
         provider: this.name,
         providerMessageId: payload.providerMessageId,
         recipientPhone: payload.recipientPhone,
+        bizOpaqueCallbackData: payload.bizOpaqueCallbackData,
         status: WhatsAppDeliveryStatus.READ,
         timestamp: new Date(),
         rawPayload: payload,

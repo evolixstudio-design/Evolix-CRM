@@ -47,6 +47,8 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
     normalizedPhone: string;
     message: string;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -71,7 +73,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
       };
     }
 
-    const payload = {
+    const payload: any = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
       to: params.normalizedPhone,
@@ -82,6 +84,10 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
       },
     };
 
+    if (params.bizOpaqueCallbackData) {
+      payload.biz_opaque_callback_data = params.bizOpaqueCallbackData;
+    }
+
     try {
       const response = await fetch(`${this.baseUrl}/messages`, {
         method: "POST",
@@ -90,6 +96,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
+        signal: params.signal,
       });
 
       const data = await response.json();
@@ -130,6 +137,8 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
     languageCode?: string;
     parameters: Array<{ type: string; text?: string; [key: string]: any }>;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -172,6 +181,10 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
       },
     };
 
+    if (params.bizOpaqueCallbackData) {
+      payload.biz_opaque_callback_data = params.bizOpaqueCallbackData;
+    }
+
     try {
       const response = await fetch(`${this.baseUrl}/messages`, {
         method: "POST",
@@ -180,6 +193,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
+        signal: params.signal,
       });
 
       const data = await response.json();
@@ -326,6 +340,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
             else if (metaStatus === "failed") normalizedStatus = WhatsAppDeliveryStatus.FAILED;
 
             const eventId = `meta_status_${providerMsgId}_${metaStatus}_${statusObj.timestamp || Date.now()}`;
+            const bizOpaqueCallbackData = statusObj.biz_opaque_callback_data || undefined;
 
             events.push({
               eventId,
@@ -333,6 +348,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
               provider: this.name,
               providerMessageId: providerMsgId,
               recipientPhone,
+              bizOpaqueCallbackData,
               status: normalizedStatus,
               timestamp,
               rawPayload: statusObj,

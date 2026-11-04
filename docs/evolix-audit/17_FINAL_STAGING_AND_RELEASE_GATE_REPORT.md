@@ -374,3 +374,4 @@ Before any production deployment authorization can be granted, the staging envir
 4. **Meta Sandbox Verification:** Test dispatch of approved Meta templates to designated internal QA test numbers.
 5. **Circuit Breaker Drill:** Verify that turning circuit breaker OFF in staging UI immediately halts outbox worker sends.
 6. **Disaster Recovery Drill:** Verify full staging database restore from automated snapshot in under 15 minutes.
+

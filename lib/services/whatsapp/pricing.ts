@@ -89,6 +89,20 @@ export const COUNTRY_RATE_CARDS: Record<string, CountryRateCard> = {
 };
 
 export const FREE_SERVICE_MESSAGES_PER_MONTH = 1000;
+export const RATE_CARD_EFFECTIVE_DATE = "2025-02-01";
+
+/**
+ * Meta Cloud API Pricing Model Architecture Note:
+ * 1. Effective Date: 2025-02-01 (Meta's updated business messaging rate schedule).
+ * 2. Per-message pricing in India transitioned from legacy conversation sessions to template-based category tiers:
+ *    - Marketing: Premium rate for commercial and promotional outbound messages.
+ *    - Utility: Lower transactional rate for order confirmations, reminders, invoices.
+ *    - Authentication: Specialized rate with strict OTP security policies.
+ *    - Service: Free-form user-initiated customer care within the 24-hour window.
+ * 3. Free Tier: The 1,000 free service conversations per month apply at the Meta WABA
+ *    (WhatsApp Business Account) level, shared across all connected phone numbers, NOT per individual phone number.
+ * 4. All cost values calculated by Evolix OS are estimates (isEstimate: true) until reconciled with Meta billing invoices.
+ */
 
 export interface MessageCostCalculationResult {
   category: MetaMessageCategory;
@@ -96,6 +110,8 @@ export interface MessageCostCalculationResult {
   costUsd: number | null;
   costInr: number | null;
   isFreeTier: boolean;
+  isEstimate: boolean;
+  rateCardEffectiveDate: string;
   status: "AVAILABLE" | "UNAVAILABLE";
   message?: string;
 }
@@ -136,6 +152,8 @@ export class WhatsAppPricingService {
         costUsd: null,
         costInr: null,
         isFreeTier: false,
+        isEstimate: false,
+        rateCardEffectiveDate: RATE_CARD_EFFECTIVE_DATE,
         status: "UNAVAILABLE",
         message: "Destination country does not have a verified Meta Cloud API rate card in the active table. Cost estimation unavailable.",
       };
@@ -157,6 +175,8 @@ export class WhatsAppPricingService {
       costUsd: Math.round(costUsd * 10000) / 10000,
       costInr,
       isFreeTier,
+      isEstimate: true,
+      rateCardEffectiveDate: RATE_CARD_EFFECTIVE_DATE,
       status: "AVAILABLE",
     };
   }

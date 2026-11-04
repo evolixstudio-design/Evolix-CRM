@@ -71,6 +71,7 @@ export interface ProcessedWebhookEvent {
   provider: WhatsAppProviderType;
   providerMessageId?: string;
   recipientPhone?: string;
+  bizOpaqueCallbackData?: string;
   status?: WhatsAppDeliveryStatus;
   timestamp?: Date;
   inboundText?: string;

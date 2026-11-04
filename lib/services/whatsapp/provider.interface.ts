@@ -17,6 +17,8 @@ export interface IWhatsAppProvider {
     normalizedPhone: string;
     message: string;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -34,6 +36,8 @@ export interface IWhatsAppProvider {
     languageCode?: string;
     parameters: Array<{ type: string; text?: string; [key: string]: any }>;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;

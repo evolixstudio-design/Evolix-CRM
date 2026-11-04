@@ -4,17 +4,19 @@ import { WhatsAppPlatformService } from "@/lib/services/whatsapp";
 import { getCurrentUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // 60 seconds max on serverless
+export const maxDuration = 30; // 30 seconds max execution (Netlify / container safe)
 
-const ADVISORY_LOCK_KEY = 8829104; // Unique 32-bit lock key for WhatsApp Outbox Worker
+const WORKER_TIMEOUT_MS = 24000; // 24s execution limit before clean abort
+const COARSE_LOCK_WINDOW_MS = 25000; // 25s window for overlapping cron trigger guard
 
 /**
  * POST /api/cron/whatsapp-outbox
  * Scheduled Outbox Delivery Worker with:
  * 1. Bearer CRON_SECRET or CoFounder session authentication
- * 2. PostgreSQL advisory lock (pg_try_advisory_lock) for single-worker mutual exclusion
- * 3. 50-second timeout guard
- * 4. Audit execution logging in ScheduledJobRun
+ * 2. Database table-backed coarse-grained run check in ScheduledJobRun
+ * 3. Atomic PostgreSQL FOR UPDATE SKIP LOCKED batch claiming (no unsafe session advisory locks)
+ * 4. AbortController cancellation signal (24s limit for Netlify / container compatibility)
+ * 5. Bounded batch execution with lease-fencing
  */
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
@@ -29,10 +31,8 @@ export async function POST(req: NextRequest) {
     if (token === cronSecret) {
       isAuthorized = true;
     }
-  } else if (cronKeyHeader && cronKeyHeader === cronKeyHeader) {
-    if (cronKeyHeader === cronSecret) {
-      isAuthorized = true;
-    }
+  } else if (cronKeyHeader && cronKeyHeader === cronSecret) {
+    isAuthorized = true;
   }
 
   // Fallback: Check if active user is Co-Founder
@@ -54,29 +54,44 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 1. Acquire PostgreSQL Advisory Lock
-  let lockAcquired = false;
+  // 1. Coarse-grained concurrency guard via ScheduledJobRun
+  // Clean up any stale orphaned runs older than COARSE_LOCK_WINDOW_MS
   try {
-    const lockResult = await prisma.$queryRaw<Array<{ acquired: boolean }>>`
-      SELECT pg_try_advisory_lock(${ADVISORY_LOCK_KEY}) AS acquired;
-    `;
-    lockAcquired = Boolean(lockResult?.[0]?.acquired);
-  } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: `Failed to acquire advisory lock: ${err.message}` },
-      { status: 500 }
-    );
-  }
-
-  if (!lockAcquired) {
-    return NextResponse.json(
-      {
-        success: true,
-        message: "Another WhatsApp Outbox worker is currently executing. Advisory lock prevented overlapping execution.",
-        lockAcquired: false,
+    await prisma.scheduledJobRun.updateMany({
+      where: {
+        jobName: "WHATSAPP_OUTBOX_WORKER",
+        status: "RUNNING",
+        startedAt: { lte: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
       },
-      { status: 200 }
-    );
+      data: {
+        status: "FAILED",
+        errorDetails: "Timed out or terminated unexpectedly (exceeded 25s execution window).",
+        completedAt: new Date(),
+      },
+    });
+
+    const activeRun = await prisma.scheduledJobRun.findFirst({
+      where: {
+        jobName: "WHATSAPP_OUTBOX_WORKER",
+        status: "RUNNING",
+        startedAt: { gt: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
+      },
+      orderBy: { startedAt: "desc" },
+    });
+
+    if (activeRun) {
+      return NextResponse.json(
+        {
+          success: true,
+          message: "Another WhatsApp Outbox worker is currently executing. Coarse-grained guard prevented overlapping execution.",
+          activeRunId: activeRun.id,
+          skipped: true,
+        },
+        { status: 200 }
+      );
+    }
+  } catch (err: any) {
+    console.error("[CRON] Warning checking coarse-grained concurrency guard:", err.message);
   }
 
   // 2. Create ScheduledJobRun entry
@@ -94,83 +109,53 @@ export async function POST(req: NextRequest) {
     console.error("[CRON] Failed to initialize ScheduledJobRun record:", e.message);
   }
 
+  // 3. Execution with AbortController for clean serverless timeout
+  const abortController = new AbortController();
+  const timeoutTimer = setTimeout(() => {
+    abortController.abort();
+  }, WORKER_TIMEOUT_MS);
+
   try {
-    // 3. Execution with 50-second timeout guard
-    const timeoutPromise = new Promise<{ isTimeout: true }>((resolve) => {
-      setTimeout(() => resolve({ isTimeout: true }), 50000);
-    });
+    let totalProcessed = 0;
+    let totalSucceeded = 0;
+    let totalFailed = 0;
+    let totalUnknown = 0;
+    let totalDeadLettered = 0;
 
-    const executionPromise = (async () => {
-      // Process batches of outbox messages until time limit or empty
-      let totalProcessed = 0;
-      let totalSucceeded = 0;
-      let totalFailed = 0;
-      let totalUnknown = 0;
-      let totalDeadLettered = 0;
+    const workerId = `cron_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
-      const workerId = `cron_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-
-      // Run up to 5 batches (up to 50 messages) per cron tick
-      for (let batch = 0; batch < 5; batch++) {
-        if (Date.now() - startTime > 45000) break; // Safeguard 45s
-
-        const result = await WhatsAppPlatformService.processPendingOutbox({
-          workerId,
-          batchSize: 10,
-          leaseSeconds: 60,
-        });
-
-        totalProcessed += result.processed;
-        totalSucceeded += result.succeeded;
-        totalFailed += result.failed;
-        totalUnknown += result.unknownOutcome;
-        totalDeadLettered += result.deadLettered;
-
-        if (result.processed === 0) {
-          break; // Queue is currently empty
-        }
+    // Run up to 5 batches (up to 50 messages) per cron tick
+    for (let batch = 0; batch < 5; batch++) {
+      if (Date.now() - startTime > 20000 || abortController.signal.aborted) {
+        break; // Leave headroom for response finalization
       }
 
-      return {
-        isTimeout: false,
-        totalProcessed,
-        totalSucceeded,
-        totalFailed,
-        totalUnknown,
-        totalDeadLettered,
-      };
-    })();
+      const result = await WhatsAppPlatformService.processPendingOutbox({
+        workerId,
+        batchSize: 10,
+        leaseSeconds: 60,
+        signal: abortController.signal,
+      });
 
-    const outcome = await Promise.race([executionPromise, timeoutPromise]);
+      totalProcessed += result.processed;
+      totalSucceeded += result.succeeded;
+      totalFailed += result.failed;
+      totalUnknown += result.unknownOutcome;
+      totalDeadLettered += result.deadLettered;
 
-    const durationMs = Date.now() - startTime;
-
-    if (outcome.isTimeout) {
-      if (jobRunId) {
-        await prisma.scheduledJobRun.update({
-          where: { id: jobRunId },
-          data: {
-            status: "FAILED",
-            errorDetails: "Execution timed out after 50 seconds.",
-            completedAt: new Date(),
-          },
-        });
+      if (result.processed === 0) {
+        break; // Queue is currently empty
       }
-
-      return NextResponse.json({
-        success: false,
-        error: "Outbox processing timed out after 50 seconds.",
-        durationMs,
-      }, { status: 504 });
     }
 
-    const { totalProcessed, totalSucceeded, totalFailed, totalUnknown, totalDeadLettered } = outcome as any;
+    const durationMs = Date.now() - startTime;
+    const timedOut = abortController.signal.aborted;
 
     if (jobRunId) {
       await prisma.scheduledJobRun.update({
         where: { id: jobRunId },
         data: {
-          status: "SUCCESS",
+          status: timedOut ? "FAILED" : "SUCCESS",
           resultCounts: {
             processed: totalProcessed,
             succeeded: totalSucceeded,
@@ -178,14 +163,16 @@ export async function POST(req: NextRequest) {
             unknownOutcome: totalUnknown,
             deadLettered: totalDeadLettered,
             durationMs,
+            timedOut,
           },
+          errorDetails: timedOut ? "Execution aborted cleanly by timeout guard after 24s." : null,
           completedAt: new Date(),
         },
       });
     }
 
     return NextResponse.json({
-      success: true,
+      success: !timedOut,
       data: {
         totalProcessed,
         totalSucceeded,
@@ -193,6 +180,7 @@ export async function POST(req: NextRequest) {
         totalUnknown,
         totalDeadLettered,
         durationMs,
+        timedOut,
       },
     });
   } catch (err: any) {
@@ -212,14 +200,7 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   } finally {
-    // 4. Release PostgreSQL Advisory Lock
-    try {
-      await prisma.$executeRaw`
-        SELECT pg_advisory_unlock(${ADVISORY_LOCK_KEY});
-      `;
-    } catch (e: any) {
-      console.error("[CRON] Failed to release advisory lock:", e.message);
-    }
+    clearTimeout(timeoutTimer);
   }
 }
 

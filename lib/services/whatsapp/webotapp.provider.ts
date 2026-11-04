@@ -48,6 +48,8 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
     normalizedPhone: string;
     message: string;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -76,7 +78,9 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
         },
         body: JSON.stringify({
           message: params.message,
+          bizOpaqueCallbackData: params.bizOpaqueCallbackData,
         }),
+        signal: params.signal,
       });
 
       const data = await response.json();
@@ -110,6 +114,8 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
     languageCode?: string;
     parameters: Array<{ type: string; text?: string; [key: string]: any }>;
     idempotencyKey?: string;
+    bizOpaqueCallbackData?: string;
+    signal?: AbortSignal;
   }): Promise<{
     success: boolean;
     providerMessageId?: string;
@@ -127,6 +133,8 @@ export class WebotAppWhatsAppProvider implements IWhatsAppProvider {
       normalizedPhone: params.normalizedPhone,
       message: simulatedBody,
       idempotencyKey: params.idempotencyKey,
+      bizOpaqueCallbackData: params.bizOpaqueCallbackData,
+      signal: params.signal,
     });
   }
 
