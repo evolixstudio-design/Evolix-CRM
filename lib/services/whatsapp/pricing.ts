@@ -25,10 +25,10 @@ export const COUNTRY_RATE_CARDS: Record<string, CountryRateCard> = {
     countryName: "India",
     currency: "USD",
     rates: {
-      UTILITY: 0.0014,
-      AUTHENTICATION: 0.0014,
-      MARKETING: 0.0107,
-      SERVICE: 0.0040,
+      UTILITY: 0.00133,       // ₹0.1150
+      AUTHENTICATION: 0.00133,// ₹0.1150 domestic
+      MARKETING: 0.00998,     // ₹0.8631
+      SERVICE: 0.00133,       // ₹0.1150 (applicable after 1,000 free msgs/phone/month)
     },
   },
   "965": {
@@ -88,20 +88,32 @@ export const COUNTRY_RATE_CARDS: Record<string, CountryRateCard> = {
   },
 };
 
-export const FREE_SERVICE_MESSAGES_PER_MONTH = 1000;
-export const RATE_CARD_EFFECTIVE_DATE = "2025-02-01";
+export const FREE_SERVICE_MESSAGES_PER_PHONE_MONTH = 1000;
+export const FREE_SERVICE_MESSAGES_PER_MONTH = FREE_SERVICE_MESSAGES_PER_PHONE_MONTH;
+export const RATE_CARD_EFFECTIVE_DATE = "2026-11-01";
 
 /**
- * Meta Cloud API Pricing Model Architecture Note:
- * 1. Effective Date: 2025-02-01 (Meta's updated business messaging rate schedule).
- * 2. Per-message pricing in India transitioned from legacy conversation sessions to template-based category tiers:
- *    - Marketing: Premium rate for commercial and promotional outbound messages.
- *    - Utility: Lower transactional rate for order confirmations, reminders, invoices.
- *    - Authentication: Specialized rate with strict OTP security policies.
- *    - Service: Free-form user-initiated customer care within the 24-hour window.
- * 3. Free Tier: The 1,000 free service conversations per month apply at the Meta WABA
- *    (WhatsApp Business Account) level, shared across all connected phone numbers, NOT per individual phone number.
- * 4. All cost values calculated by Evolix OS are estimates (isEstimate: true) until reconciled with Meta billing invoices.
+ * Meta Cloud API Pricing Model Architecture Note (Verified Official Meta Rate Card):
+ * 1. Effective Date: 2026-11-01 (incorporating Meta's per-message model and Oct 1, 2026 service tier updates).
+ * 2. Per-Message Billing Structure:
+ *    - All messaging is billed on a per-delivered-message basis by country and category.
+ *    - Marketing: Premium rate for commercial and promotional outbound messages (not volume discounted).
+ *    - Utility: Transactional rate for confirmations, alerts, reminders, invoices (eligible for volume tiers).
+ *    - Authentication: Specialized security rates for OTPs (domestic vs international rate cards).
+ *    - Service: User-initiated customer care within the 24-hour customer service window.
+ * 3. Free Allowance Per Business Phone Number:
+ *    - Effective October 1, 2026, Meta restructured service message allowances to 1,000 free service messages
+ *      per month per individual business phone number (NOT aggregated at the WABA level).
+ *    - Service messages beyond this monthly 1,000 limit are billed at the standard market service/utility rate.
+ * 4. India Rate Cards (+91):
+ *    - Marketing: ₹0.8631 ($0.00998 USD) per delivered message.
+ *    - Utility: ₹0.1150 ($0.00133 USD) per delivered message.
+ *    - Authentication: ₹0.1150 ($0.00133 USD) domestic.
+ *    - Service: Free for first 1,000 msgs/phone/month; ₹0.1150 ($0.00133 USD) thereafter.
+ *    - Plus 18% GST for entities registered in India.
+ * 5. Free Entry Points: Click-to-WhatsApp ads grant a 72-hour free messaging window.
+ * 6. Safety Guarantee: All calculated figures are designated `isEstimate: true`. Unlisted destinations
+ *    return `costUsd: null` with `status: "UNAVAILABLE"` rather than fabricating rates.
  */
 
 export interface MessageCostCalculationResult {

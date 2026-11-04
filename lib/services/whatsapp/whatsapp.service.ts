@@ -955,9 +955,14 @@ export class WhatsAppPlatformService {
       }
     }
 
-    // 3. Mark SUBMITTING with worker fencing
+    // 3. Mark SUBMITTING with strict worker fencing (owner, state, and active lease validation)
     const markedSubmitting = await prisma.whatsAppMessageAttempt.updateMany({
-      where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
+      where: {
+        id: attempt.id,
+        claimedByWorkerId: attempt.claimedByWorkerId,
+        status: WhatsAppDeliveryStatus.CLAIMED,
+        leaseExpiresAt: { gt: new Date() },
+      },
       data: {
         status: WhatsAppDeliveryStatus.SUBMITTING,
         submissionStartedAt: new Date(),
@@ -965,7 +970,7 @@ export class WhatsAppPlatformService {
     });
 
     if (markedSubmitting.count === 0) {
-      console.warn(`[WORKER FENCING] Attempt ${attempt.id} was claimed by another worker or lease expired. Halting submission.`);
+      console.warn(`[WORKER FENCING] Attempt ${attempt.id} was claimed by another worker, lease expired, or invalid state. Halting submission.`);
       return { attemptId: attempt.id, outcome: "LEASE_EXPIRED" };
     }
 
@@ -994,7 +999,12 @@ export class WhatsAppPlatformService {
 
       if (result.success && result.providerMessageId) {
         const updateSent = await prisma.whatsAppMessageAttempt.updateMany({
-          where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
+          where: {
+            id: attempt.id,
+            claimedByWorkerId: attempt.claimedByWorkerId,
+            status: WhatsAppDeliveryStatus.SUBMITTING,
+            leaseExpiresAt: { gt: new Date() },
+          },
           data: {
             status: WhatsAppDeliveryStatus.SENT,
             providerMessageId: result.providerMessageId,
@@ -1078,7 +1088,11 @@ export class WhatsAppPlatformService {
           const nextRetryAt = new Date(Date.now() + backoffSec * 1000);
 
           await prisma.whatsAppMessageAttempt.updateMany({
-            where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
+            where: {
+              id: attempt.id,
+              claimedByWorkerId: attempt.claimedByWorkerId,
+              status: WhatsAppDeliveryStatus.SUBMITTING,
+            },
             data: {
               status: WhatsAppDeliveryStatus.FAILED,
               attemptCount: nextAttemptCount,

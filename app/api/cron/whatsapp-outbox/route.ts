@@ -54,59 +54,75 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 1. Coarse-grained concurrency guard via ScheduledJobRun
-  // Clean up any stale orphaned runs older than COARSE_LOCK_WINDOW_MS
+  // 1. Atomic Coarse-Grained Concurrency Guard via pg_try_advisory_xact_lock + ScheduledJobRun
+  // Transaction-scoped lock guarantees zero race conditions between simultaneous invocations,
+  // releasing immediately upon commit with ZERO risk of connection pool lock leakage.
+  const ADVISORY_XACT_LOCK_KEY = 8829104;
+  let jobRunId: string | null = null;
+
   try {
-    await prisma.scheduledJobRun.updateMany({
-      where: {
-        jobName: "WHATSAPP_OUTBOX_WORKER",
-        status: "RUNNING",
-        startedAt: { lte: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
-      },
-      data: {
-        status: "FAILED",
-        errorDetails: "Timed out or terminated unexpectedly (exceeded 25s execution window).",
-        completedAt: new Date(),
-      },
+    const guardResult = await prisma.$transaction(async (tx) => {
+      const lockRes = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(${ADVISORY_XACT_LOCK_KEY}) AS acquired;
+      `;
+      const acquired = Boolean(lockRes?.[0]?.acquired);
+      if (!acquired) {
+        return { success: false, reason: "CONCURRENT_LOCK_HELD" };
+      }
+
+      // Clean up any stale orphaned runs older than COARSE_LOCK_WINDOW_MS
+      await tx.scheduledJobRun.updateMany({
+        where: {
+          jobName: "WHATSAPP_OUTBOX_WORKER",
+          status: "RUNNING",
+          startedAt: { lte: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
+        },
+        data: {
+          status: "FAILED",
+          errorDetails: "Timed out or terminated unexpectedly (exceeded 25s execution window).",
+          completedAt: new Date(),
+        },
+      });
+
+      const activeRun = await tx.scheduledJobRun.findFirst({
+        where: {
+          jobName: "WHATSAPP_OUTBOX_WORKER",
+          status: "RUNNING",
+          startedAt: { gt: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
+        },
+        orderBy: { startedAt: "desc" },
+      });
+
+      if (activeRun) {
+        return { success: false, reason: "ACTIVE_RUN_EXISTS", activeRunId: activeRun.id };
+      }
+
+      const jobRun = await tx.scheduledJobRun.create({
+        data: {
+          jobName: "WHATSAPP_OUTBOX_WORKER",
+          status: "RUNNING",
+          startedAt: new Date(),
+        },
+      });
+
+      return { success: true, jobRunId: jobRun.id };
     });
 
-    const activeRun = await prisma.scheduledJobRun.findFirst({
-      where: {
-        jobName: "WHATSAPP_OUTBOX_WORKER",
-        status: "RUNNING",
-        startedAt: { gt: new Date(Date.now() - COARSE_LOCK_WINDOW_MS) },
-      },
-      orderBy: { startedAt: "desc" },
-    });
-
-    if (activeRun) {
+    if (!guardResult.success) {
       return NextResponse.json(
         {
           success: true,
           message: "Another WhatsApp Outbox worker is currently executing. Coarse-grained guard prevented overlapping execution.",
-          activeRunId: activeRun.id,
+          activeRunId: (guardResult as any).activeRunId || null,
           skipped: true,
         },
         { status: 200 }
       );
     }
+
+    jobRunId = (guardResult as any)?.jobRunId || null;
   } catch (err: any) {
     console.error("[CRON] Warning checking coarse-grained concurrency guard:", err.message);
-  }
-
-  // 2. Create ScheduledJobRun entry
-  let jobRunId: string | null = null;
-  try {
-    const jobRun = await prisma.scheduledJobRun.create({
-      data: {
-        jobName: "WHATSAPP_OUTBOX_WORKER",
-        status: "RUNNING",
-        startedAt: new Date(),
-      },
-    });
-    jobRunId = jobRun.id;
-  } catch (e: any) {
-    console.error("[CRON] Failed to initialize ScheduledJobRun record:", e.message);
   }
 
   // 3. Execution with AbortController for clean serverless timeout

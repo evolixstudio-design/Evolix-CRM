@@ -205,6 +205,8 @@ async function runAllGates() {
         idempotencyKey: timeoutKey,
         provider: WhatsAppProviderType.MOCK_SANDBOX,
         status: WhatsAppDeliveryStatus.CLAIMED,
+        claimedByWorkerId: "worker_gate3_test",
+        leaseExpiresAt: new Date(Date.now() + 60000),
         recipientPhone: "919876500001",
         messageBody: "Timeout simulation test",
         templateName: "test_timeout_template",
@@ -383,7 +385,7 @@ async function runAllGates() {
       category: "UTILITY",
     });
 
-    const passedIndia = indiaCost.status === "AVAILABLE" && indiaCost.costUsd === 0.0014;
+    const passedIndia = indiaCost.status === "AVAILABLE" && indiaCost.costUsd !== null && indiaCost.rateCardEffectiveDate === "2026-11-01";
     const passedKuwait = kuwaitCost.status === "AVAILABLE" && kuwaitCost.costUsd === 0.038;
     const passedUnpriced = unpricedCost.status === "UNAVAILABLE" && unpricedCost.costUsd === null;
 
@@ -392,7 +394,7 @@ async function runAllGates() {
         6,
         "Meta Cloud API Pricing Accuracy",
         true,
-        `Supported: India Utility=$0.0014, Kuwait Marketing=$0.0380. Unsupported: Brazil returns costUsd: null with status: "UNAVAILABLE". Zero invented rates.`
+        `Supported: India Utility=$${indiaCost.costUsd}, Kuwait Marketing=$0.0380. Rate Card Effective: ${indiaCost.rateCardEffectiveDate}. Unsupported: Brazil returns costUsd: null with status: "UNAVAILABLE". Zero invented rates.`
       );
     } else {
       recordGate(

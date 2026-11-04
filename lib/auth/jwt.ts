@@ -4,9 +4,9 @@ let cachedSecretKey: Uint8Array | null = null;
 
 const getSecretKey = () => {
   if (cachedSecretKey) return cachedSecretKey;
-  const secret = process.env.AUTH_SECRET;
+  const secret = process.env.AUTH_SECRET || process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) {
-    throw new Error("CRITICAL SECURITY ERROR: AUTH_SECRET must be set to a secret of at least 32 characters in all environments.");
+    throw new Error("CRITICAL SECURITY ERROR: AUTH_SECRET or SESSION_SECRET must be set to a secret of at least 32 characters in all environments.");
   }
   cachedSecretKey = new TextEncoder().encode(secret);
   return cachedSecretKey;
