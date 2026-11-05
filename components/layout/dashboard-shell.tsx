@@ -36,7 +36,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       <div className="fixed top-1/3 -right-40 w-96 h-96 rounded-full bg-amber-100/25 dark:bg-amber-950/15 blur-3xl pointer-events-none -z-10" />
 
       {/* Desktop & Tablet Sidebar */}
-      <div className="fixed left-0 top-0 z-40 hidden lg:block h-screen">
+      <div className="fixed left-0 top-0 z-40 hidden lg:block h-screen overflow-hidden">
         <Sidebar
           userRole={user?.role}
           isCollapsed={isCollapsed}
@@ -49,7 +49,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         isOpen={isMobileOpen}
         onClose={() => setIsMobileOpen(false)}
         side="left"
-        className="p-0 border-r border-[#ede8df] dark:border-stone-800 bg-[#faf9f5] dark:bg-[#0c0a09] w-72 max-w-[288px]"
+        className="p-0 border-r border-[#ede8df] dark:border-stone-800 bg-[#faf9f5] dark:bg-[#0c0a09] w-72 max-w-[288px] overflow-hidden"
       >
         <Sidebar
           userRole={user?.role}

@@ -35,20 +35,25 @@ export function Drawer({
           className
         )}
       >
-        <div className="flex h-full w-full flex-col p-6">
-          <div className="flex items-center justify-between pb-4 border-b border-[#ede8df] dark:border-stone-800">
-            <div>
-              {title && <h3 className="text-lg font-bold tracking-tight text-stone-900 dark:text-white">{title}</h3>}
-              {description && <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">{description}</p>}
+        <div className="flex h-full w-full flex-col">
+          {(title || description) && (
+            <div className="flex items-center justify-between p-6 pb-4 border-b border-[#ede8df] dark:border-stone-800 shrink-0">
+              <div>
+                {title && <h3 className="text-lg font-bold tracking-tight text-stone-900 dark:text-white">{title}</h3>}
+                {description && <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">{description}</p>}
+              </div>
+              <button
+                onClick={onClose}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
+                aria-label="Close Drawer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          )}
+          <div className={cn("flex-1 min-h-0 overflow-y-auto", (title || description) && "p-6 pt-4")}>
+            {children}
           </div>
-          <div className="flex-1 overflow-y-auto pt-4">{children}</div>
         </div>
       </div>
     </div>

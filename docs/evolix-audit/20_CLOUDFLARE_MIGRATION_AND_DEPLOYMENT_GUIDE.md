@@ -167,3 +167,4 @@ curl -X POST https://crm.yourcompany.com/api/cron/whatsapp-outbox \
 2. Archival branch `archive/sprint-2-baseline` securely stores the original commit `3f1826c`.
 3. `wrangler.toml` is committed and ready for Cloudflare deployment.
 4. Git working tree is completely clean (`git status` reports clean).
+
