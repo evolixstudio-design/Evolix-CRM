@@ -1,0 +1,25 @@
+# ==============================================================================
+# EVOLIX OS — CLOUDFLARE PAGES / WORKERS RUNTIME CONFIGURATION
+# ==============================================================================
+name = "evolix-crm"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".vercel/output/static"
+
+# ------------------------------------------------------------------------------
+# 1. Scheduled Cron Triggers (Native Cloudflare Cron)
+# Replaces Netlify Scheduled Functions. Fires every minute with zero egress cost.
+# ------------------------------------------------------------------------------
+[triggers]
+crons = ["* * * * *"]
+
+# ------------------------------------------------------------------------------
+# 2. Environment Variables & Bindings
+# Sensitive secrets (DATABASE_URL, AUTH_SECRET, CRON_SECRET) must be set in the
+# Cloudflare Dashboard under Settings > Variables and Secrets.
+# ------------------------------------------------------------------------------
+[vars]
+NODE_ENV = "production"
+APP_ENV = "production"
+WHATSAPP_PROVIDER = "META_CLOUD_API"
+WHATSAPP_LIVE_ENABLED = "false"
