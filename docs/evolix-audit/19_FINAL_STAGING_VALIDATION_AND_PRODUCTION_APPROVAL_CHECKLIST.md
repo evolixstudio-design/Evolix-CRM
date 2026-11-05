@@ -387,3 +387,4 @@ Content-Type: application/json
    - **Reason 3:** Production database migrations must be applied under supervised maintenance using `npx prisma migrate deploy`.
 
 Once the account owner executes the linked device logout and provides the cloud hosting credentials, Evolix OS will be 100% prepared for production cutover.
+
