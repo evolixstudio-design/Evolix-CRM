@@ -16,6 +16,8 @@
     "seed": "npx tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@emnapi/core": "^1.11.3",
+    "@emnapi/runtime": "^1.11.3",
     "@prisma/client": "^5.14.0",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.0",
