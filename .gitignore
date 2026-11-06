@@ -17,3 +17,5 @@ backups/*.tar
 backups/*.dump
 backups/*.bundle
 *.zip
+.vercel
+.env*
