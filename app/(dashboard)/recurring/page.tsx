@@ -65,7 +65,14 @@ export default function RecurringPage() {
         remindersRes.json(),
       ]);
 
-      if (contractsJson.success) setContracts(contractsJson.data);
+      if (contractsJson.success) {
+        const contractList = Array.isArray(contractsJson.data?.contracts)
+          ? contractsJson.data.contracts
+          : Array.isArray(contractsJson.data)
+          ? contractsJson.data
+          : [];
+        setContracts(contractList);
+      }
       if (clientsJson.success) setClients(clientsJson.data?.clients || []);
       if (projectsJson.success) setProjects(projectsJson.data?.projects || []);
       if (remindersJson.success) setReminders(remindersJson.data);
@@ -102,11 +109,12 @@ export default function RecurringPage() {
   }
 
   // Summary Metrics
-  const totalMonthlyVal = contracts
+  const contractList = Array.isArray(contracts) ? contracts : [];
+  const totalMonthlyVal = contractList
     .filter((c) => c.status === "ACTIVE")
-    .reduce((acc, c) => acc + c.monthlyAmount, 0);
+    .reduce((acc, c) => acc + (c.monthlyAmount || 0), 0);
 
-  const totalInvoicesGen = contracts.reduce((acc, c) => acc + c.generatedInvoicesCount, 0);
+  const totalInvoicesGen = contractList.reduce((acc, c) => acc + (c.generatedInvoicesCount || 0), 0);
   const overdueCount = reminders?.summary?.overdueCount || 0;
 
   return (
@@ -139,7 +147,7 @@ export default function RecurringPage() {
         <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
           <span className="text-xs text-stone-400 font-semibold uppercase block">Active Deals</span>
           <span className="text-2xl font-black text-stone-900 block">
-            {contracts.filter((c) => c.status === "ACTIVE").length}
+            {contractList.filter((c) => c.status === "ACTIVE").length}
           </span>
         </div>
 
@@ -214,7 +222,7 @@ export default function RecurringPage() {
       {/* Table View */}
       {isLoading ? (
         <LoadingState label="Loading recurring brand deals..." />
-      ) : contracts.length === 0 ? (
+      ) : contractList.length === 0 ? (
         <EmptyState
           title="No Recurring Brand Deals Found"
           description="Create your first 12-month brand deal retainer to automate monthly schedule invoices."
@@ -237,7 +245,7 @@ export default function RecurringPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#ede8df]">
-              {contracts.map((c) => (
+              {contractList.map((c) => (
                 <tr key={c.id} className="hover:bg-[#faf8f5] transition-colors">
                   <td className="py-3.5 px-4">
                     <span className="font-bold text-stone-900 block">{c.title}</span>
