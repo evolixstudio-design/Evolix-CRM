@@ -183,7 +183,7 @@ export async function getPayments(
   await requireCoFounder(user);
 
   const page = options.page || 1;
-  const limit = options.limit || 10;
+  const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
   const where: Prisma.PaymentWhereInput = {};
@@ -405,7 +405,7 @@ export async function getExpenses(
   await requireCoFounder(user);
 
   const page = options.page || 1;
-  const limit = options.limit || 10;
+  const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
   const where: Prisma.ExpenseWhereInput = {};

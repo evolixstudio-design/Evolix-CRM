@@ -34,7 +34,7 @@ export const expenseCategoryCreateSchema = z.object({
 
 export const paymentQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(10),
+  limit: z.coerce.number().min(1).max(500).default(50),
   search: z.string().optional(),
   status: z.nativeEnum(PaymentStatus).optional(),
   method: z.nativeEnum(PaymentMethod).optional(),
@@ -44,7 +44,7 @@ export const paymentQuerySchema = z.object({
 
 export const expenseQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(10),
+  limit: z.coerce.number().min(1).max(500).default(50),
   search: z.string().optional(),
   category: z.string().optional(),
   paymentMethod: z.nativeEnum(PaymentMethod).optional(),

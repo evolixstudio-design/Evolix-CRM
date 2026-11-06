@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
-import { DollarSign, CreditCard, RefreshCw, Layers } from "lucide-react";
+import { DollarSign, CreditCard, RefreshCw, Layers, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -32,6 +32,20 @@ export default function FinancePage() {
   const [chartData, setChartData] = React.useState<FinanceChartPoint[]>([]);
   const [payments, setPayments] = React.useState<PaymentItem[]>([]);
   const [expenses, setExpenses] = React.useState<ExpenseItem[]>([]);
+
+  // Pagination & Search for Payments
+  const [paymentsPage, setPaymentsPage] = React.useState(1);
+  const [paymentsLimit, setPaymentsLimit] = React.useState(50);
+  const [paymentsTotal, setPaymentsTotal] = React.useState(0);
+  const [paymentsTotalPages, setPaymentsTotalPages] = React.useState(1);
+  const [paymentsSearch, setPaymentsSearch] = React.useState("");
+
+  // Pagination & Search for Expenses
+  const [expensesPage, setExpensesPage] = React.useState(1);
+  const [expensesLimit, setExpensesLimit] = React.useState(50);
+  const [expensesTotal, setExpensesTotal] = React.useState(0);
+  const [expensesTotalPages, setExpensesTotalPages] = React.useState(1);
+  const [expensesSearch, setExpensesSearch] = React.useState("");
 
   // Relation context
   const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
@@ -75,11 +89,23 @@ export default function FinancePage() {
     setIsLoading(true);
     setErrorMsg(null);
     try {
+      const payParams = new URLSearchParams({
+        page: String(paymentsPage),
+        limit: String(paymentsLimit),
+      });
+      if (paymentsSearch.trim()) payParams.set("search", paymentsSearch.trim());
+
+      const expParams = new URLSearchParams({
+        page: String(expensesPage),
+        limit: String(expensesLimit),
+      });
+      if (expensesSearch.trim()) expParams.set("search", expensesSearch.trim());
+
       const [sumRes, chartRes, payRes, expRes] = await Promise.all([
         fetch("/api/finance/summary"),
         fetch("/api/finance/chart"),
-        fetch("/api/finance/payments"),
-        fetch("/api/finance/expenses"),
+        fetch(`/api/finance/payments?${payParams.toString()}`),
+        fetch(`/api/finance/expenses?${expParams.toString()}`),
       ]);
 
       const [sumJson, chartJson, payJson, expJson] = await Promise.all([
@@ -108,13 +134,18 @@ export default function FinancePage() {
         ? expJson.data
         : [];
       setPayments(paymentList);
+      setPaymentsTotal(payJson.data?.total ?? paymentList.length);
+      setPaymentsTotalPages(payJson.data?.totalPages ?? 1);
+
       setExpenses(expenseList);
+      setExpensesTotal(expJson.data?.total ?? expenseList.length);
+      setExpensesTotalPages(expJson.data?.totalPages ?? 1);
     } catch {
       setErrorMsg("Network error loading financial data.");
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [paymentsPage, paymentsLimit, paymentsSearch, expensesPage, expensesLimit, expensesSearch]);
 
   React.useEffect(() => {
     fetchContext();
@@ -313,7 +344,7 @@ export default function FinancePage() {
               }`}
             >
               <DollarSign className="h-4 w-4 text-emerald-600" />
-              <span>Payments Ledger ({Array.isArray(payments) ? payments.length : 0})</span>
+              <span>Payments Ledger ({paymentsTotal || (Array.isArray(payments) ? payments.length : 0)})</span>
             </button>
 
             <button
@@ -325,7 +356,7 @@ export default function FinancePage() {
               }`}
             >
               <CreditCard className="h-4 w-4 text-rose-600" />
-              <span>Expenses Ledger ({Array.isArray(expenses) ? expenses.length : 0})</span>
+              <span>Expenses Ledger ({expensesTotal || (Array.isArray(expenses) ? expenses.length : 0)})</span>
             </button>
           </div>
 
@@ -340,7 +371,7 @@ export default function FinancePage() {
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-bold text-stone-900">Recent Payments</h3>
                     <Button variant="ghost" size="sm" onClick={() => setActiveTab("payments")} className="text-xs text-[#c2410c] hover:bg-[#fff7ed] rounded-xl">
-                      View All
+                      View All ({paymentsTotal})
                     </Button>
                   </div>
                   <PaymentListTable
@@ -358,7 +389,7 @@ export default function FinancePage() {
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-bold text-stone-900">Recent Expenses</h3>
                     <Button variant="ghost" size="sm" onClick={() => setActiveTab("expenses")} className="text-xs text-rose-600 hover:bg-rose-50 rounded-xl">
-                      View All
+                      View All ({expensesTotal})
                     </Button>
                   </div>
                   <ExpenseListTable
@@ -377,26 +408,97 @@ export default function FinancePage() {
           {/* Tab 2: Payments Ledger */}
           {activeTab === "payments" && (
             <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
+              {/* Filter and Limit Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-[#ede8df] bg-[#faf8f5]/60">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400" />
+                  <input
+                    type="text"
+                    placeholder="Search payments by client, reference..."
+                    value={paymentsSearch}
+                    onChange={(e) => {
+                      setPaymentsSearch(e.target.value);
+                      setPaymentsPage(1);
+                    }}
+                    className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[#ede8df] bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#c2410c]/20"
+                  />
+                </div>
+                <div className="flex items-center space-x-2 text-xs text-stone-500 font-medium">
+                  <span>Show per page:</span>
+                  <select
+                    value={paymentsLimit}
+                    onChange={(e) => {
+                      setPaymentsLimit(Number(e.target.value));
+                      setPaymentsPage(1);
+                    }}
+                    className="rounded-xl border border-[#ede8df] bg-white px-2.5 py-1 text-xs text-stone-900 font-semibold focus:outline-none"
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value={200}>200</option>
+                  </select>
+                </div>
+              </div>
+
               {!Array.isArray(payments) || payments.length === 0 ? (
                 <EmptyState
                   title="No Payments Recorded"
-                  description="No client payments have been logged into the revenue ledger yet."
-                  actionLabel="Record Payment"
+                  description={
+                    paymentsSearch
+                      ? "No payment records match your active search term."
+                      : "No client payments have been logged into the revenue ledger yet."
+                  }
+                  actionLabel={paymentsSearch ? "Clear Search" : "Record Payment"}
                   onAction={() => {
-                    setEditingPayment(null);
-                    setIsPaymentModalOpen(true);
+                    if (paymentsSearch) {
+                      setPaymentsSearch("");
+                      setPaymentsPage(1);
+                    } else {
+                      setEditingPayment(null);
+                      setIsPaymentModalOpen(true);
+                    }
                   }}
                   icon={<DollarSign className="h-6 w-6" />}
                 />
               ) : (
-                <PaymentListTable
-                  payments={payments}
-                  onEditPayment={(p) => {
-                    setEditingPayment(p);
-                    setIsPaymentModalOpen(true);
-                  }}
-                  onDeletePayment={setDeletingPayment}
-                />
+                <>
+                  <PaymentListTable
+                    payments={payments}
+                    onEditPayment={(p) => {
+                      setEditingPayment(p);
+                      setIsPaymentModalOpen(true);
+                    }}
+                    onDeletePayment={setDeletingPayment}
+                  />
+
+                  {/* Pagination Controls */}
+                  <div className="flex items-center justify-between border-t border-[#ede8df] p-4 bg-[#faf8f5] text-xs">
+                    <span className="text-stone-500 font-medium">
+                      Showing Page {paymentsPage} of {paymentsTotalPages} ({paymentsTotal} total payments)
+                    </span>
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={paymentsPage <= 1}
+                        onClick={() => setPaymentsPage((p) => Math.max(1, p - 1))}
+                        className="rounded-xl border-[#ede8df]"
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={paymentsPage >= paymentsTotalPages}
+                        onClick={() => setPaymentsPage((p) => p + 1)}
+                        className="rounded-xl border-[#ede8df]"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -404,26 +506,97 @@ export default function FinancePage() {
           {/* Tab 3: Expenses Ledger */}
           {activeTab === "expenses" && (
             <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
+              {/* Filter and Limit Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-[#ede8df] bg-[#faf8f5]/60">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400" />
+                  <input
+                    type="text"
+                    placeholder="Search expenses by description, vendor, category..."
+                    value={expensesSearch}
+                    onChange={(e) => {
+                      setExpensesSearch(e.target.value);
+                      setExpensesPage(1);
+                    }}
+                    className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[#ede8df] bg-white text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#c2410c]/20"
+                  />
+                </div>
+                <div className="flex items-center space-x-2 text-xs text-stone-500 font-medium">
+                  <span>Show per page:</span>
+                  <select
+                    value={expensesLimit}
+                    onChange={(e) => {
+                      setExpensesLimit(Number(e.target.value));
+                      setExpensesPage(1);
+                    }}
+                    className="rounded-xl border border-[#ede8df] bg-white px-2.5 py-1 text-xs text-stone-900 font-semibold focus:outline-none"
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value={200}>200</option>
+                  </select>
+                </div>
+              </div>
+
               {!Array.isArray(expenses) || expenses.length === 0 ? (
                 <EmptyState
                   title="No Expenses Recorded"
-                  description="No operational or project expenses have been logged yet."
-                  actionLabel="Record Expense"
+                  description={
+                    expensesSearch
+                      ? "No expense records match your active search term."
+                      : "No operational or project expenses have been logged yet."
+                  }
+                  actionLabel={expensesSearch ? "Clear Search" : "Record Expense"}
                   onAction={() => {
-                    setEditingExpense(null);
-                    setIsExpenseModalOpen(true);
+                    if (expensesSearch) {
+                      setExpensesSearch("");
+                      setExpensesPage(1);
+                    } else {
+                      setEditingExpense(null);
+                      setIsExpenseModalOpen(true);
+                    }
                   }}
                   icon={<CreditCard className="h-6 w-6" />}
                 />
               ) : (
-                <ExpenseListTable
-                  expenses={expenses}
-                  onEditExpense={(e) => {
-                    setEditingExpense(e);
-                    setIsExpenseModalOpen(true);
-                  }}
-                  onDeleteExpense={setDeletingExpense}
-                />
+                <>
+                  <ExpenseListTable
+                    expenses={expenses}
+                    onEditExpense={(e) => {
+                      setEditingExpense(e);
+                      setIsExpenseModalOpen(true);
+                    }}
+                    onDeleteExpense={setDeletingExpense}
+                  />
+
+                  {/* Pagination Controls */}
+                  <div className="flex items-center justify-between border-t border-[#ede8df] p-4 bg-[#faf8f5] text-xs">
+                    <span className="text-stone-500 font-medium">
+                      Showing Page {expensesPage} of {expensesTotalPages} ({expensesTotal} total expenses)
+                    </span>
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={expensesPage <= 1}
+                        onClick={() => setExpensesPage((p) => Math.max(1, p - 1))}
+                        className="rounded-xl border-[#ede8df]"
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={expensesPage >= expensesTotalPages}
+                        onClick={() => setExpensesPage((p) => p + 1)}
+                        className="rounded-xl border-[#ede8df]"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           )}
