@@ -355,14 +355,14 @@ export default function WhatsAppWorkspacePage() {
     }
   };
 
-  const activeConv = conversations.find((c) => c.phone === activePhone);
-  const filteredConversations = conversations.filter((c) => {
+  const activeConv = Array.isArray(conversations) ? conversations.find((c) => c.phone === activePhone) : undefined;
+  const filteredConversations = (Array.isArray(conversations) ? conversations : []).filter((c) => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return (
-      c.contactName.toLowerCase().includes(q) ||
-      c.phone.includes(q) ||
-      c.lastMessage?.body?.toLowerCase().includes(q)
+      (c.contactName || "").toLowerCase().includes(q) ||
+      (c.phone || "").includes(q) ||
+      (c.lastMessage?.body || "").toLowerCase().includes(q)
     );
   });
 
@@ -546,12 +546,12 @@ export default function WhatsAppWorkspacePage() {
                       }`}
                     >
                       <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold flex items-center justify-center text-xs shrink-0">
-                        {c.contactName.slice(0, 2).toUpperCase()}
+                        {(c.contactName || c.phone || "WA").slice(0, 2).toUpperCase()}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
                           <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {c.contactName}
+                            {c.contactName || c.phone || "Contact"}
                           </h4>
                           <span className="text-[10px] text-slate-400">
                             {c.lastMessage?.createdAt
@@ -601,11 +601,11 @@ export default function WhatsAppWorkspacePage() {
                 <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-[#111827]">
                   <div className="flex items-center space-x-3">
                     <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-[#ea580c] to-[#f97316] text-white flex items-center justify-center font-bold text-xs shadow-sm">
-                      {activeConv.contactName.slice(0, 2).toUpperCase()}
+                      {(activeConv.contactName || activeConv.phone || "WA").slice(0, 2).toUpperCase()}
                     </div>
                     <div>
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                        {activeConv.contactName}
+                        {activeConv.contactName || activeConv.phone || "Contact"}
                       </h3>
                       <p className="text-[10px] font-mono text-slate-500">
                         +{activeConv.phone}
@@ -738,7 +738,7 @@ export default function WhatsAppWorkspacePage() {
                   <div className="p-3 rounded-2xl bg-[#faf9f6] dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-2">
                     <div>
                       <span className="text-[10px] text-slate-400">Name</span>
-                      <p className="font-bold text-slate-800 dark:text-slate-200">{activeConv.contactName}</p>
+                      <p className="font-bold text-slate-800 dark:text-slate-200">{activeConv.contactName || "Direct Contact"}</p>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400">WhatsApp Phone</span>

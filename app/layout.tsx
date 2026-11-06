@@ -4,6 +4,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Evolix — Digital Agency & Operating System",
   description: "Digital Services & Operating System for Evolix Agency",
+  icons: {
+    icon: "/evolix-logo.png",
+    shortcut: "/evolix-logo.png",
+    apple: "/evolix-logo.png",
+  },
 };
 
 export default function RootLayout({

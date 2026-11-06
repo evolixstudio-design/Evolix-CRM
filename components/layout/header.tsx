@@ -79,9 +79,14 @@ export function Header({
   };
 
   // Fetch notifications
-  const fetchNotifications = React.useCallback(async () => {
+  const fetchNotifications = React.useCallback(async (isInitial = false) => {
+    // Skip polling if the browser tab is hidden/minimized
+    if (!isInitial && typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+
     try {
-      setIsLoadingNotifications(true);
+      if (isInitial) setIsLoadingNotifications(true);
       const res = await fetch("/api/notifications");
       if (res.ok) {
         const json = await res.json();
@@ -93,14 +98,26 @@ export function Header({
     } catch (err) {
       console.error("Failed to load notifications:", err);
     } finally {
-      setIsLoadingNotifications(false);
+      if (isInitial) setIsLoadingNotifications(false);
     }
   }, []);
 
   React.useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 15000); // refresh every 15s
-    return () => clearInterval(interval);
+    fetchNotifications(true);
+    // Poll every 60s when active
+    const interval = setInterval(() => fetchNotifications(false), 60000);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [fetchNotifications]);
 
   React.useEffect(() => {
