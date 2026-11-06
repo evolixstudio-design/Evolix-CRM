@@ -29,7 +29,7 @@ export const invoiceStatusUpdateSchema = z.object({
 
 export const invoiceQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(10),
+  limit: z.coerce.number().min(1).max(500).default(50),
   search: z.string().optional(),
   status: z.nativeEnum(InvoiceStatus).optional(),
   projectId: z.string().optional(),

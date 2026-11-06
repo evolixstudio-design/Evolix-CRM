@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import { InvoiceFilterOptions, PaginatedInvoicesResponse, InvoiceItem } from "@/types/invoice";
-import { InvoiceStatus, Prisma } from "@prisma/client";
+import { InvoiceStatus, PaymentStatus, Prisma } from "@prisma/client";
 import { allocateNextSequence } from "@/lib/db/sequence";
 
 /**
@@ -82,7 +82,7 @@ export async function getInvoices(
   await requireCoFounder(user);
 
   const page = options.page || 1;
-  const limit = options.limit || 10;
+  const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
   const where: Prisma.InvoiceWhereInput = {};
@@ -100,7 +100,7 @@ export async function getInvoices(
   if (options.projectId) where.projectId = options.projectId;
   if (options.clientId) where.clientId = options.clientId;
 
-  const [total, rawInvoices] = await Promise.all([
+  const [total, rawInvoices, paidAgg, pendingInvoicesForStats, draftCount] = await Promise.all([
     prisma.invoice.count({ where }),
     prisma.invoice.findMany({
       where,
@@ -134,7 +134,29 @@ export async function getInvoices(
         },
       },
     }),
+    prisma.invoice.aggregate({
+      _sum: { totalAmount: true },
+      where: { status: InvoiceStatus.PAID },
+    }),
+    prisma.invoice.findMany({
+      where: { status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID] } },
+      select: {
+        totalAmount: true,
+        payments: {
+          where: { status: PaymentStatus.PAID },
+          select: { amount: true },
+        },
+      },
+    }),
+    prisma.invoice.count({ where: { status: InvoiceStatus.DRAFT } }),
   ]);
+
+  const paidAmount = Number(paidAgg._sum.totalAmount || 0);
+  const pendingAmount = pendingInvoicesForStats.reduce((acc, inv) => {
+    const totalAmt = inv.totalAmount ? Number(inv.totalAmount) : 0;
+    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
+    return acc + Math.max(0, totalAmt - paid);
+  }, 0);
 
   const invoices = rawInvoices.map(formatInvoice);
   const totalPages = Math.ceil(total / limit) || 1;
@@ -145,6 +167,12 @@ export async function getInvoices(
     page,
     limit,
     totalPages,
+    stats: {
+      totalCount: total,
+      draftCount,
+      pendingAmount,
+      paidAmount,
+    },
   };
 }
 

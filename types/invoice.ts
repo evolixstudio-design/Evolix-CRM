@@ -72,4 +72,10 @@ export interface PaginatedInvoicesResponse {
   page: number;
   limit: number;
   totalPages: number;
+  stats?: {
+    totalCount: number;
+    draftCount: number;
+    pendingAmount: number;
+    paidAmount: number;
+  };
 }

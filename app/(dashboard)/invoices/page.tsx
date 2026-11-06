@@ -38,8 +38,15 @@ export default function InvoicesPage() {
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [page, setPage] = React.useState(1);
+  const [limit, setLimit] = React.useState(50);
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalCount, setTotalCount] = React.useState(0);
+  const [stats, setStats] = React.useState<{
+    totalCount: number;
+    draftCount: number;
+    pendingAmount: number;
+    paidAmount: number;
+  } | null>(null);
 
   // Modals
   const [isFormOpen, setIsFormOpen] = React.useState(false);
@@ -81,7 +88,7 @@ export default function InvoicesPage() {
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
-      params.set("limit", "10");
+      params.set("limit", String(limit));
       if (search) params.set("search", search);
       if (statusFilter) params.set("status", statusFilter);
 
@@ -102,12 +109,15 @@ export default function InvoicesPage() {
       setInvoices(json.data.invoices || []);
       setTotalPages(json.data.totalPages || 1);
       setTotalCount(json.data.total || 0);
+      if (json.data.stats) {
+        setStats(json.data.stats);
+      }
     } catch {
       setErrorMsg("Network error fetching invoices.");
     } finally {
       setIsLoading(false);
     }
-  }, [page, search, statusFilter]);
+  }, [page, limit, search, statusFilter]);
 
   React.useEffect(() => {
     fetchContext();
@@ -198,13 +208,14 @@ export default function InvoicesPage() {
     );
   }
 
-  // Metrics
-  const paidVal = invoices.filter((i) => i.status === InvoiceStatus.PAID).reduce((acc, i) => acc + i.totalAmount, 0);
-  const pendingVal = invoices
+  // Metrics: use server-wide aggregate stats if available, fallback to loaded items
+  const paidVal = stats ? stats.paidAmount : invoices.filter((i) => i.status === InvoiceStatus.PAID).reduce((acc, i) => acc + i.totalAmount, 0);
+  const pendingVal = stats ? stats.pendingAmount : invoices
     .filter((i) => i.status === InvoiceStatus.SENT || i.status === InvoiceStatus.PARTIALLY_PAID || i.status === InvoiceStatus.OVERDUE)
     .reduce((acc, i) => acc + i.totalAmount, 0);
 
-  const draftCount = invoices.filter((i) => i.status === InvoiceStatus.DRAFT).length;
+  const draftCount = stats ? stats.draftCount : invoices.filter((i) => i.status === InvoiceStatus.DRAFT).length;
+  const displayTotalCount = stats ? stats.totalCount : totalCount;
 
   return (
     <div className="space-y-6">
@@ -257,7 +268,7 @@ export default function InvoicesPage() {
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div className="p-4 bg-white border border-[#ede8df] rounded-2xl space-y-1 shadow-xs">
           <span className="text-xs font-bold text-stone-400 uppercase tracking-wider block">Total Invoices</span>
-          <span className="text-2xl font-black text-stone-900 block">{totalCount}</span>
+          <span className="text-2xl font-black text-stone-900 block">{displayTotalCount}</span>
         </div>
 
         <div className="p-4 bg-[#faf8f5] border border-[#ede8df] rounded-2xl space-y-1 shadow-xs">
@@ -445,11 +456,28 @@ export default function InvoicesPage() {
             </tbody>
           </table>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#ede8df] p-4 bg-[#faf8f5] text-xs">
-              <span className="text-stone-500 font-medium">
-                Showing Page {page} of {totalPages} ({totalCount} total invoices)
+          <div className="flex flex-col sm:flex-row items-center justify-between border-t border-[#ede8df] p-4 bg-[#faf8f5] text-xs gap-3">
+            <div className="flex items-center space-x-3 text-stone-500 font-medium">
+              <span>
+                Showing {invoices.length} of {totalCount} total invoices (Page {page} of {totalPages})
               </span>
+              <div className="flex items-center space-x-1">
+                <span className="text-[11px] text-stone-400">Rows:</span>
+                <select
+                  value={limit}
+                  onChange={(e) => {
+                    setLimit(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="rounded-lg border border-[#ede8df] bg-white px-2 py-1 text-xs text-stone-700 outline-none focus:ring-1 focus:ring-[#c2410c]"
+                >
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+            </div>
+            {totalPages > 1 && (
               <div className="flex items-center space-x-2">
                 <Button
                   variant="outline"
@@ -470,8 +498,8 @@ export default function InvoicesPage() {
                   Next
                 </Button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
