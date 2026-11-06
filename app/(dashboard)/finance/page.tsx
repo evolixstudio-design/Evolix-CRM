@@ -96,9 +96,19 @@ export default function FinancePage() {
       }
 
       setSummary(sumJson.data);
-      setChartData(chartJson.data || []);
-      setPayments(payJson.data || []);
-      setExpenses(expJson.data || []);
+      setChartData(Array.isArray(chartJson.data) ? chartJson.data : []);
+      const paymentList = Array.isArray(payJson.data?.payments)
+        ? payJson.data.payments
+        : Array.isArray(payJson.data)
+        ? payJson.data
+        : [];
+      const expenseList = Array.isArray(expJson.data?.expenses)
+        ? expJson.data.expenses
+        : Array.isArray(expJson.data)
+        ? expJson.data
+        : [];
+      setPayments(paymentList);
+      setExpenses(expenseList);
     } catch {
       setErrorMsg("Network error loading financial data.");
     } finally {
@@ -303,7 +313,7 @@ export default function FinancePage() {
               }`}
             >
               <DollarSign className="h-4 w-4 text-emerald-600" />
-              <span>Payments Ledger ({payments.length})</span>
+              <span>Payments Ledger ({Array.isArray(payments) ? payments.length : 0})</span>
             </button>
 
             <button
@@ -315,7 +325,7 @@ export default function FinancePage() {
               }`}
             >
               <CreditCard className="h-4 w-4 text-rose-600" />
-              <span>Expenses Ledger ({expenses.length})</span>
+              <span>Expenses Ledger ({Array.isArray(expenses) ? expenses.length : 0})</span>
             </button>
           </div>
 
@@ -334,7 +344,7 @@ export default function FinancePage() {
                     </Button>
                   </div>
                   <PaymentListTable
-                    payments={payments.slice(0, 5)}
+                    payments={(Array.isArray(payments) ? payments : []).slice(0, 5)}
                     onEditPayment={(p) => {
                       setEditingPayment(p);
                       setIsPaymentModalOpen(true);
@@ -352,7 +362,7 @@ export default function FinancePage() {
                     </Button>
                   </div>
                   <ExpenseListTable
-                    expenses={expenses.slice(0, 5)}
+                    expenses={(Array.isArray(expenses) ? expenses : []).slice(0, 5)}
                     onEditExpense={(e) => {
                       setEditingExpense(e);
                       setIsExpenseModalOpen(true);
@@ -367,7 +377,7 @@ export default function FinancePage() {
           {/* Tab 2: Payments Ledger */}
           {activeTab === "payments" && (
             <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
-              {payments.length === 0 ? (
+              {!Array.isArray(payments) || payments.length === 0 ? (
                 <EmptyState
                   title="No Payments Recorded"
                   description="No client payments have been logged into the revenue ledger yet."
@@ -394,7 +404,7 @@ export default function FinancePage() {
           {/* Tab 3: Expenses Ledger */}
           {activeTab === "expenses" && (
             <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
-              {expenses.length === 0 ? (
+              {!Array.isArray(expenses) || expenses.length === 0 ? (
                 <EmptyState
                   title="No Expenses Recorded"
                   description="No operational or project expenses have been logged yet."
