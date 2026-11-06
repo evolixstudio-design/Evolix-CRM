@@ -48,7 +48,7 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
     pendingTasks,
     overdueTasks,
     paidPaymentsAgg,
-    pendingPaymentsAgg,
+    pendingInvoices,
     expensesAgg,
     monthlyPaidPaymentsAgg,
     monthlyExpensesAgg,
@@ -82,10 +82,18 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
       _sum: { amount: true },
       where: { status: "PAID" },
     }),
-    // 9. Pending Payments (SUM Payment where status = PENDING)
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { status: "PENDING" },
+    // 9. Outstanding Pending Invoices (unpaid balance on SENT, OVERDUE, PARTIALLY_PAID bills)
+    prisma.invoice.findMany({
+      where: {
+        status: { in: ["SENT", "OVERDUE", "PARTIALLY_PAID"] },
+      },
+      select: {
+        totalAmount: true,
+        payments: {
+          where: { status: "PAID" },
+          select: { amount: true },
+        },
+      },
     }),
     // 10. Expenses (SUM Expense amount)
     prisma.expense.aggregate({
@@ -140,16 +148,21 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
 
   // Financial Calculations using Prisma Decimal
   const revenueDecimal = paidPaymentsAgg._sum.amount ?? new Prisma.Decimal(0);
-  const pendingPaymentsDecimal = pendingPaymentsAgg._sum.amount ?? new Prisma.Decimal(0);
   const expensesDecimal = expensesAgg._sum.amount ?? new Prisma.Decimal(0);
   const profitDecimal = revenueDecimal.minus(expensesDecimal);
+
+  // Unpaid balance of pending invoices (SENT, OVERDUE, PARTIALLY_PAID)
+  const pendingPayments = pendingInvoices.reduce((acc, inv) => {
+    const total = inv.totalAmount ? Number(inv.totalAmount) : 0;
+    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
+    return acc + Math.max(0, total - paid);
+  }, 0);
 
   const monthlyRevenueDecimal = monthlyPaidPaymentsAgg._sum.amount ?? new Prisma.Decimal(0);
   const monthlyExpensesDecimal = monthlyExpensesAgg._sum.amount ?? new Prisma.Decimal(0);
   const monthlyProfitDecimal = monthlyRevenueDecimal.minus(monthlyExpensesDecimal);
 
   const revenue = revenueDecimal.toNumber();
-  const pendingPayments = pendingPaymentsDecimal.toNumber();
   const expenses = expensesDecimal.toNumber();
   const profit = profitDecimal.toNumber();
 

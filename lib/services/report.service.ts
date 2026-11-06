@@ -138,7 +138,7 @@ async function getCoFounderReportsData(): Promise<CoFounderReportsData> {
     tasksByPriorityGroup,
     teamUsers,
     paidPaymentsAgg,
-    pendingPaymentsAgg,
+    pendingInvoices,
     expensesAgg,
   ] = await Promise.all([
     // Sales / Leads
@@ -215,9 +215,17 @@ async function getCoFounderReportsData(): Promise<CoFounderReportsData> {
       _sum: { amount: true },
       where: { status: "PAID" },
     }),
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { status: "PENDING" },
+    prisma.invoice.findMany({
+      where: {
+        status: { in: ["SENT", "OVERDUE", "PARTIALLY_PAID"] },
+      },
+      select: {
+        totalAmount: true,
+        payments: {
+          where: { status: "PAID" },
+          select: { amount: true },
+        },
+      },
     }),
     prisma.expense.aggregate({
       _sum: { amount: true },
@@ -296,7 +304,11 @@ async function getCoFounderReportsData(): Promise<CoFounderReportsData> {
   });
 
   const revenue = Number(paidPaymentsAgg._sum.amount || 0);
-  const pendingPayments = Number(pendingPaymentsAgg._sum.amount || 0);
+  const pendingPayments = pendingInvoices.reduce((acc, inv) => {
+    const total = inv.totalAmount ? Number(inv.totalAmount) : 0;
+    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
+    return acc + Math.max(0, total - paid);
+  }, 0);
   const expenses = Number(expensesAgg._sum.amount || 0);
   const profit = revenue - expenses;
   const profitMargin = revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : 0;

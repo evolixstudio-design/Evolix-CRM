@@ -12,7 +12,7 @@ import {
   PaginatedPaymentsResponse,
   PaginatedExpensesResponse,
 } from "@/types/finance";
-import { ActivityAction, EntityType, PaymentStatus, NotificationType, Prisma } from "@prisma/client";
+import { ActivityAction, EntityType, PaymentStatus, InvoiceStatus, NotificationType, Prisma } from "@prisma/client";
 
 /**
  * Format raw Prisma Payment object to frontend PaymentItem
@@ -97,14 +97,22 @@ function formatExpense(expense: any): ExpenseItem {
 export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary> {
   await requireCoFounder(user);
 
-  const [paidAggregate, pendingAggregate, expenseAggregate] = await Promise.all([
+  const [paidAggregate, pendingInvoices, expenseAggregate] = await Promise.all([
     prisma.payment.aggregate({
       _sum: { amount: true },
       where: { status: PaymentStatus.PAID },
     }),
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { status: PaymentStatus.PENDING },
+    prisma.invoice.findMany({
+      where: {
+        status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID] },
+      },
+      select: {
+        totalAmount: true,
+        payments: {
+          where: { status: PaymentStatus.PAID },
+          select: { amount: true },
+        },
+      },
     }),
     prisma.expense.aggregate({
       _sum: { amount: true },
@@ -112,8 +120,14 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
   ]);
 
   const totalPaidRevenue = paidAggregate._sum.amount ? Number(paidAggregate._sum.amount) : 0;
-  const totalPendingPayments = pendingAggregate._sum.amount ? Number(pendingAggregate._sum.amount) : 0;
   const totalExpenses = expenseAggregate._sum.amount ? Number(expenseAggregate._sum.amount) : 0;
+
+  // Outstanding unpaid balance of pending invoices awaiting clearance
+  const totalPendingInvoices = pendingInvoices.reduce((acc, inv) => {
+    const total = inv.totalAmount ? Number(inv.totalAmount) : 0;
+    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
+    return acc + Math.max(0, total - paid);
+  }, 0);
 
   // PROFIT = PAID REVENUE - EXPENSES
   const netProfit = totalPaidRevenue - totalExpenses;
@@ -122,7 +136,7 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
     totalPaidRevenue,
     totalExpenses,
     netProfit,
-    totalPendingPayments,
+    totalPendingPayments: totalPendingInvoices,
   };
 }
 

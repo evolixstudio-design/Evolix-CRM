@@ -140,7 +140,9 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
           </div>
 
           <div className="pt-3 border-t border-[#ede8df] dark:border-stone-800 flex items-center justify-between">
-            <span className="text-xs text-stone-500 dark:text-stone-400 font-medium">Ready for follow-up</span>
+            <span className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+              {finance.pendingPayments > 0 ? "Ready for follow-up" : "All invoices settled"}
+            </span>
             <Link href="/invoices">
               <Button variant="ghost" size="sm" className="text-xs text-[#c2410c] dark:text-orange-400 font-bold p-0 h-auto">
                 Open Invoices →
