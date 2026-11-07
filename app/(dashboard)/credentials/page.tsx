@@ -71,15 +71,30 @@ export default function CredentialsPage() {
 
         if (cRes.ok) {
           const cData = await cRes.json();
-          setClients(cData.data?.map((c: any) => ({ id: c.id, name: c.name })) || []);
+          const clientList = Array.isArray(cData.data?.clients)
+            ? cData.data.clients
+            : Array.isArray(cData.data)
+            ? cData.data
+            : [];
+          setClients(clientList.map((c: any) => ({ id: c.id, name: c.name })));
         }
         if (sRes.ok) {
           const sData = await sRes.json();
-          setSites(sData.data?.map((s: any) => ({ id: s.id, name: s.name })) || []);
+          const siteList = Array.isArray(sData.data?.sites)
+            ? sData.data.sites
+            : Array.isArray(sData.data)
+            ? sData.data
+            : [];
+          setSites(siteList.map((s: any) => ({ id: s.id, name: s.name })));
         }
         if (tRes.ok) {
           const tData = await tRes.json();
-          setTeamMembers(tData.data || []);
+          const teamList = Array.isArray(tData.data?.users)
+            ? tData.data.users
+            : Array.isArray(tData.data)
+            ? tData.data
+            : [];
+          setTeamMembers(teamList);
         }
       } catch (e) {
         console.error("Failed to load credential form references:", e);

@@ -74,6 +74,47 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
+  // Handle known Prisma errors cleanly without exposing raw queries or stack traces
+  const prismaErr = error as { code?: string; meta?: Record<string, unknown>; message?: string };
+  if (prismaErr && typeof prismaErr.code === "string") {
+    if (prismaErr.code === "P2002") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: "CONFLICT",
+            message: "A record with these unique details already exists.",
+          },
+        },
+        { status: 409 }
+      );
+    }
+    if (prismaErr.code === "P2003") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: "BAD_REQUEST",
+            message: "A referenced record (client, project, site, or user) does not exist.",
+          },
+        },
+        { status: 400 }
+      );
+    }
+    if (prismaErr.code === "P2025") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: "NOT_FOUND",
+            message: "The requested record could not be found.",
+          },
+        },
+        { status: 404 }
+      );
+    }
+  }
+
   // Catch database / Prisma or unknown unexpected errors
   // Do NOT expose raw database queries, stack traces, or internal error objects to users
   console.error("Unhandled Server Error:", error);

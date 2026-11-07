@@ -76,9 +76,9 @@ export function RecurringDetailsModal({
               {getStatusBadge(contract.status)}
             </div>
             <p className="text-xs text-slate-500 font-medium mt-1">
-              Client: <strong className="text-slate-800">{contract.client.name}</strong>{" "}
-              {contract.client.companyName && `(${contract.client.companyName})`}
-              {contract.project && ` • Project: ${contract.project.name}`}
+              Client: <strong className="text-slate-800">{contract.client?.name ?? "Unknown Client"}</strong>{" "}
+              {contract.client?.companyName && `(${contract.client.companyName})`}
+              {contract.project?.name && ` • Project: ${contract.project.name}`}
             </p>
           </div>
 
@@ -99,7 +99,7 @@ export function RecurringDetailsModal({
           <div>
             <span className="text-[10px] text-slate-400 font-semibold uppercase block">Monthly Amount</span>
             <span className="text-base font-bold text-white mt-0.5 block">
-              ₹{contract.monthlyAmount.toLocaleString("en-IN")}
+              ₹{Number(contract.monthlyAmount || 0).toLocaleString("en-IN")}
             </span>
           </div>
 
@@ -113,7 +113,7 @@ export function RecurringDetailsModal({
           <div>
             <span className="text-[10px] text-emerald-400 font-semibold uppercase block">Total Contract Value</span>
             <span className="text-base font-bold text-emerald-400 mt-0.5 block">
-              ₹{contract.totalContractValue.toLocaleString("en-IN")}
+              ₹{Number(contract.totalContractValue || 0).toLocaleString("en-IN")}
             </span>
           </div>
 
@@ -143,7 +143,7 @@ export function RecurringDetailsModal({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {contract.billingPeriods.map((p) => (
+                {(contract.billingPeriods || []).map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="py-2.5 px-3 font-bold text-slate-800">
                       Period #{p.periodNumber}
@@ -155,7 +155,7 @@ export function RecurringDetailsModal({
                       {formatDate(p.dueDate)}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-slate-900">
-                      ₹{p.amount.toLocaleString("en-IN")}
+                      ₹{Number(p.amount || 0).toLocaleString("en-IN")}
                     </td>
                     <td className="py-2.5 px-3">
                       {getPeriodStatusBadge(p.status, p.invoiceNumber)}

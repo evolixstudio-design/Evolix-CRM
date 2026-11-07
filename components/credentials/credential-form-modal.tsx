@@ -133,11 +133,11 @@ export function CredentialFormModal({
     }
 
     const payload: any = {
-      accountTitle,
-      providerName,
+      accountTitle: accountTitle.trim(),
+      providerName: providerName.trim(),
       category,
       loginUrl: loginUrl.trim() || null,
-      loginUsernameOrEmail,
+      loginUsernameOrEmail: loginUsernameOrEmail.trim(),
       vaultProvider,
       vaultItemReference: vaultItemReference.trim() || null,
       vaultItemUrl: vaultItemUrl.trim() || null,
@@ -145,11 +145,11 @@ export function CredentialFormModal({
       accountOwner: accountOwner.trim() || null,
       isSharedAgencyAccount,
       verificationStatus,
-      rotationScheduleDays: rotationScheduleDays ? Number(rotationScheduleDays) : null,
+      rotationScheduleDays: rotationScheduleDays && !isNaN(Number(rotationScheduleDays)) && Number(rotationScheduleDays) > 0 ? Number(rotationScheduleDays) : null,
       notes: notes.trim() || null,
-      clientIds: selectedClientIds,
-      projectIds: selectedProjectIds,
-      siteIds: selectedSiteIds,
+      clientIds: (selectedClientIds || []).filter(Boolean),
+      projectIds: (selectedProjectIds || []).filter(Boolean),
+      siteIds: (selectedSiteIds || []).filter(Boolean),
     };
 
     await onSubmit(payload);

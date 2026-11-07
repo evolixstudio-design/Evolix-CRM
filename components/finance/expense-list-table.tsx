@@ -41,7 +41,7 @@ export function ExpenseListTable({ expenses, onEditExpense, onDeleteExpense }: E
             </TableCell>
 
             <TableCell>
-              <Badge variant="outline">{exp.category.replace("_", " ")}</Badge>
+              <Badge variant="outline">{(exp.category || "General").replace(/_/g, " ")}</Badge>
             </TableCell>
 
             <TableCell className="font-extrabold text-rose-600">
@@ -51,7 +51,7 @@ export function ExpenseListTable({ expenses, onEditExpense, onDeleteExpense }: E
             <TableCell>
               {exp.paymentMethod ? (
                 <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700">
-                  {exp.paymentMethod.replace("_", " ")}
+                  {exp.paymentMethod.replace(/_/g, " ")}
                 </span>
               ) : (
                 <span className="text-xs text-slate-400 italic">—</span>
@@ -59,12 +59,12 @@ export function ExpenseListTable({ expenses, onEditExpense, onDeleteExpense }: E
             </TableCell>
 
             <TableCell>
-              {exp.project ? (
+              {exp.project?.name ? (
                 <span className="text-xs font-semibold text-slate-700 flex items-center">
                   <FolderKanban className="h-3 w-3 mr-1 text-slate-400" />
                   {exp.project.name}
                 </span>
-              ) : exp.client ? (
+              ) : exp.client?.name ? (
                 <span className="text-xs font-semibold text-slate-700 flex items-center">
                   <Building className="h-3 w-3 mr-1 text-slate-400" />
                   {exp.client.name}

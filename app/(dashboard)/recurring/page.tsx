@@ -73,9 +73,25 @@ export default function RecurringPage() {
           : [];
         setContracts(contractList);
       }
-      if (clientsJson.success) setClients(clientsJson.data?.clients || []);
-      if (projectsJson.success) setProjects(projectsJson.data?.projects || []);
-      if (remindersJson.success) setReminders(remindersJson.data);
+      if (clientsJson.success) {
+        setClients(
+          Array.isArray(clientsJson.data?.clients)
+            ? clientsJson.data.clients
+            : Array.isArray(clientsJson.data)
+            ? clientsJson.data
+            : []
+        );
+      }
+      if (projectsJson.success) {
+        setProjects(
+          Array.isArray(projectsJson.data?.projects)
+            ? projectsJson.data.projects
+            : Array.isArray(projectsJson.data)
+            ? projectsJson.data
+            : []
+        );
+      }
+      if (remindersJson.success) setReminders(remindersJson.data || null);
     } catch (e) {
       console.error("Error loading recurring billing data:", e);
     } finally {
@@ -154,7 +170,7 @@ export default function RecurringPage() {
         <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
           <span className="text-xs text-stone-400 font-semibold uppercase block">Monthly Retainer Revenue</span>
           <span className="text-2xl font-black text-emerald-600 block">
-            ₹{totalMonthlyVal.toLocaleString("en-IN")}
+            ₹{Number(totalMonthlyVal || 0).toLocaleString("en-IN")}
           </span>
         </div>
 
@@ -255,12 +271,12 @@ export default function RecurringPage() {
                   </td>
 
                   <td className="py-3.5 px-4">
-                    <span className="font-semibold text-stone-800 block">{c.client.name}</span>
-                    {c.project && <span className="text-[10px] text-stone-400">Proj: {c.project.name}</span>}
+                    <span className="font-semibold text-stone-800 block">{c.client?.name ?? "Unknown Client"}</span>
+                    {c.project?.name && <span className="text-[10px] text-stone-400">Proj: {c.project.name}</span>}
                   </td>
 
                   <td className="py-3.5 px-4 font-bold text-emerald-700">
-                    ₹{c.monthlyAmount.toLocaleString("en-IN")}/mo
+                    ₹{Number(c.monthlyAmount || 0).toLocaleString("en-IN")}/mo
                   </td>
 
                   <td className="py-3.5 px-4 font-medium text-stone-700">

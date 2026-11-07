@@ -71,14 +71,24 @@ export default function FinancePage() {
     try {
       const clientsRes = await fetch("/api/clients?limit=100");
       const clientsJson = await clientsRes.json();
-      if (clientsJson.success && clientsJson.data?.clients) {
-        setClients(clientsJson.data.clients.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })));
+      if (clientsJson.success) {
+        const cList = Array.isArray(clientsJson.data?.clients)
+          ? clientsJson.data.clients
+          : Array.isArray(clientsJson.data)
+          ? clientsJson.data
+          : [];
+        setClients(cList.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })));
       }
 
       const projectsRes = await fetch("/api/projects?limit=100");
       const projectsJson = await projectsRes.json();
-      if (projectsJson.success && projectsJson.data?.projects) {
-        setProjects(projectsJson.data.projects.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })));
+      if (projectsJson.success) {
+        const pList = Array.isArray(projectsJson.data?.projects)
+          ? projectsJson.data.projects
+          : Array.isArray(projectsJson.data)
+          ? projectsJson.data
+          : [];
+        setProjects(pList.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })));
       }
     } catch {
       console.error("Failed loading relation context");

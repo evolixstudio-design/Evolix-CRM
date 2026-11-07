@@ -47,7 +47,7 @@ export function PaymentListTable({ payments, onEditPayment, onDeletePayment }: P
           <TableRow key={p.id} className="hover:bg-slate-50/80">
             <TableCell>
               <div>
-                <span className="font-bold text-slate-900 block">{p.client.name}</span>
+                <span className="font-bold text-slate-900 block">{p.client?.name || "Unknown Client"}</span>
                 {p.reference && (
                   <span className="text-xs text-slate-400 font-mono">Ref: {p.reference}</span>
                 )}
@@ -62,7 +62,7 @@ export function PaymentListTable({ payments, onEditPayment, onDeletePayment }: P
 
             <TableCell>
               <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700">
-                {p.method.replace("_", " ")}
+                {(p.method || "").replace(/_/g, " ") || "OTHER"}
               </span>
             </TableCell>
 
