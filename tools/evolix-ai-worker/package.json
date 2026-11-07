@@ -1,0 +1,13 @@
+{
+  "name": "evolix-ai-worker",
+  "version": "1.0.0",
+  "description": "Local Windows Ollama AI Worker daemon for Evolix OS",
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "health": "tsx src/health.ts"
+  },
+  "author": "Evolix OS",
+  "license": "Private"
+}

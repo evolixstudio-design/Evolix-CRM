@@ -15,6 +15,12 @@ import {
   PhoneCall,
   Clock,
   CheckCircle2,
+  Sparkles,
+  Bot,
+  RefreshCw,
+  Check,
+  AlertCircle,
+  FileText,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -61,6 +67,87 @@ export function LeadDetailsModal({
   const [activityType, setActivityType] = React.useState<LeadActivityType>(LeadActivityType.NOTE);
   const [activityContent, setActivityContent] = React.useState("");
   const [isSubmittingActivity, setIsSubmittingActivity] = React.useState(false);
+
+  // AI Summary State
+  const [aiStatus, setAiStatus] = React.useState<"IDLE" | "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED">("IDLE");
+  const [aiResult, setAiResult] = React.useState<any>(null);
+  const [aiError, setAiError] = React.useState<string | null>(null);
+  const [isSavingToNotes, setIsSavingToNotes] = React.useState(false);
+  const [savedToNotes, setSavedToNotes] = React.useState(false);
+
+  // Reset AI state when lead changes
+  React.useEffect(() => {
+    setAiStatus("IDLE");
+    setAiResult(null);
+    setAiError(null);
+    setSavedToNotes(false);
+  }, [lead?.id]);
+
+  const handleGenerateAiSummary = async () => {
+    if (!lead) return;
+    setAiError(null);
+    setAiStatus("QUEUED");
+    setSavedToNotes(false);
+
+    try {
+      const res = await fetch("/api/ai/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "LEAD_SUMMARY",
+          payload: { leadId: lead.id },
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error?.message || "Failed to create AI summary job.");
+      }
+
+      const jobId = data.data.id;
+
+      // Poll until completed or failed
+      const interval = setInterval(async () => {
+        try {
+          const pollRes = await fetch(`/api/ai/jobs/${jobId}`);
+          const pollData = await pollRes.json();
+          if (pollRes.ok && pollData.success) {
+            const currentJob = pollData.data;
+            setAiStatus(currentJob.status);
+
+            if (currentJob.status === "COMPLETED") {
+              clearInterval(interval);
+              setAiResult(currentJob.result);
+            } else if (currentJob.status === "FAILED") {
+              clearInterval(interval);
+              setAiError(currentJob.errorMessage || "Local AI worker failed to generate summary.");
+            }
+          }
+        } catch {
+          // Ignore transient poll errors
+        }
+      }, 3000);
+    } catch (err: any) {
+      setAiStatus("FAILED");
+      setAiError(err.message || "Could not queue AI summary.");
+    }
+  };
+
+  const handleSaveSummaryToNotes = async () => {
+    if (!lead || !aiResult) return;
+    const confirmed = window.confirm("Save this AI-generated lead summary into the Lead's interaction history as a verified note?");
+    if (!confirmed) return;
+
+    setIsSavingToNotes(true);
+    try {
+      const formattedNote = `[AI LEAD DOSSIER]\n${aiResult.summary}\n\n• Requirements: ${(aiResult.customerRequirements || []).join(", ") || "None stated"}\n• Services: ${(aiResult.servicesRequested || []).join(", ") || "General"}\n• Budget: ${aiResult.budget || "Not explicitly specified"}\n• Suggested Follow-up: ${aiResult.suggestedFollowUp}\n• Action Items: ${(aiResult.actionItems || []).join("; ") || "None"}`;
+
+      await onAddActivity(lead.id, LeadActivityType.NOTE, formattedNote);
+      setSavedToNotes(true);
+    } finally {
+      setIsSavingToNotes(false);
+    }
+  };
 
   if (!lead) return null;
 
@@ -161,6 +248,26 @@ export function LeadDetailsModal({
               </Button>
             )}
 
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleGenerateAiSummary}
+              disabled={aiStatus === "QUEUED" || aiStatus === "PROCESSING"}
+              className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-100"
+            >
+              {aiStatus === "QUEUED" || aiStatus === "PROCESSING" ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin text-indigo-600 dark:text-indigo-400" />
+                  {aiStatus === "QUEUED" ? "Queued in Local AI..." : "Running Ollama..."}
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5 mr-1.5 text-indigo-600 dark:text-indigo-400" />
+                  Generate AI Summary
+                </>
+              )}
+            </Button>
+
             {lead.convertedClient ? (
               <Badge variant="success" className="px-3 py-1 text-xs">
                 ✓ Converted to Client
@@ -216,6 +323,203 @@ export function LeadDetailsModal({
             </span>
           </div>
         </div>
+
+        {/* AI Lead Summary Dossier */}
+        {aiStatus !== "IDLE" && (
+          <div className="rounded-2xl border border-indigo-100 dark:border-indigo-900/60 bg-gradient-to-br from-indigo-50/70 via-white to-slate-50 dark:from-indigo-950/20 dark:via-[#171412] dark:to-slate-900/20 p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100/70 dark:border-indigo-900/40 pb-3">
+              <div className="flex items-center space-x-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+                  <Bot className="h-4 w-4" />
+                </span>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    Executive AI Lead Summary
+                    <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                      Local Ollama
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Confidential on-premise inference • Draft mode
+                  </p>
+                </div>
+              </div>
+
+              {aiStatus === "COMPLETED" && (
+                <div className="flex items-center space-x-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleGenerateAiSummary}
+                    className="h-8 text-[11px] text-slate-600 border-slate-200 hover:bg-slate-50"
+                  >
+                    <RefreshCw className="h-3 w-3 mr-1" />
+                    Re-run
+                  </Button>
+
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleSaveSummaryToNotes}
+                    disabled={isSavingToNotes || savedToNotes}
+                    className="h-8 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
+                  >
+                    {savedToNotes ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 mr-1 text-emerald-300" />
+                        Saved to Notes
+                      </>
+                    ) : (
+                      <>
+                        <FileText className="h-3.5 w-3.5 mr-1" />
+                        {isSavingToNotes ? "Saving..." : "Save to Notes"}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* In-Flight Status Feedback */}
+            {(aiStatus === "QUEUED" || aiStatus === "PROCESSING") && (
+              <div className="flex items-center space-x-3 py-3 px-4 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/60 text-xs text-indigo-900 dark:text-indigo-200">
+                <RefreshCw className="h-4 w-4 animate-spin text-indigo-600 flex-shrink-0" />
+                <div>
+                  <p className="font-semibold">
+                    {aiStatus === "QUEUED"
+                      ? "Job Queued in Local AI Pipeline"
+                      : "Local Ollama Worker Processing Inference..."}
+                  </p>
+                  <p className="text-[11px] text-indigo-600/80 dark:text-indigo-300/80 mt-0.5">
+                    Analyzing contact requirements, scope, timeline, and interaction history on local machine.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Error Feedback */}
+            {aiStatus === "FAILED" && (
+              <div className="flex items-start space-x-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 text-xs text-rose-800 dark:text-rose-200">
+                <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-bold">AI Generation Failed</p>
+                  <p className="text-[11px] text-rose-600 dark:text-rose-300 mt-0.5">
+                    {aiError || "Local AI worker was unreachable or timed out."}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGenerateAiSummary}
+                  className="h-7 text-[10px] border-rose-300 text-rose-700 hover:bg-rose-100"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {/* Completed Result Dossier */}
+            {aiStatus === "COMPLETED" && aiResult && (
+              <div className="space-y-3.5 text-xs">
+                {/* Executive Summary */}
+                <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-indigo-50 dark:border-slate-800 shadow-2xs">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 dark:text-indigo-400 block mb-1">
+                    Executive Overview
+                  </span>
+                  <p className="text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
+                    {aiResult.summary}
+                  </p>
+                </div>
+
+                {/* Requirements & Services Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Customer Requirements
+                    </span>
+                    <ul className="space-y-1">
+                      {aiResult.customerRequirements && aiResult.customerRequirements.length > 0 ? (
+                        aiResult.customerRequirements.map((req: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 mr-2 mt-1.5 flex-shrink-0" />
+                            <span>{req}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">No explicit requirements logged.</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Services & Stated Budget
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {aiResult.servicesRequested && aiResult.servicesRequested.length > 0 ? (
+                        aiResult.servicesRequested.map((srv: string, i: number) => (
+                          <Badge key={i} variant="outline" className="text-[10px] bg-slate-50">
+                            {srv}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-slate-400 italic">None</span>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-medium block">Extracted Budget:</span>
+                      <span className={`font-bold mt-0.5 block ${aiResult.budget ? "text-emerald-700 dark:text-emerald-400" : "text-slate-500 italic font-normal"}`}>
+                        {aiResult.budget || "Not explicitly specified in records"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Follow-up & Action Items */}
+                <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-teal-700 dark:text-teal-400 block">
+                    Suggested Next Follow-up
+                  </span>
+                  <p className="text-slate-700 dark:text-slate-300 font-medium">
+                    {aiResult.suggestedFollowUp}
+                  </p>
+
+                  {aiResult.actionItems && aiResult.actionItems.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 mt-2">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-1">
+                        Recommended Action Items
+                      </span>
+                      <ul className="space-y-1">
+                        {aiResult.actionItems.map((act: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300 text-[11px]">
+                            <span className="text-teal-600 font-bold mr-1.5">•</span>
+                            <span>{act}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {aiResult.unansweredQuestions && aiResult.unansweredQuestions.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 mt-2">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-amber-700 dark:text-amber-400 block mb-1">
+                        Open Questions to Clarify
+                      </span>
+                      <ul className="space-y-1">
+                        {aiResult.unansweredQuestions.map((q: string, i: number) => (
+                          <li key={i} className="flex items-start text-amber-900 dark:text-amber-300 text-[11px]">
+                            <span className="text-amber-600 font-bold mr-1.5">?</span>
+                            <span>{q}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Contact Info & Assignment Bar */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100 pb-4">

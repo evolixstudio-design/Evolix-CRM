@@ -507,6 +507,7 @@ model User {
   responsibleComponents SiteComponent[]           @relation("ComponentResponsibleOwner")
   createdDomains        DomainRecord[]            @relation("CreatedDomains")
   updatedWhatsAppConfigs WhatsAppConfig[]         @relation("WhatsAppConfigUpdater")
+  createdAiJobs         AiJob[]                   @relation("CreatedAiJobs")
 
   @@index([role])
   @@index([isActive])
@@ -1927,4 +1928,49 @@ model SiteDomain {
   @@unique([domainId, siteId])
   @@index([siteId])
   @@map("site_domains")
+}
+
+enum AiJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AiTaskType {
+  LEAD_SUMMARY
+  MEETING_SUMMARY
+  PROPOSAL_DRAFT
+}
+
+model AiJob {
+  id              String       @id @default(uuid()) @db.Uuid
+  taskType        AiTaskType
+  status          AiJobStatus  @default(QUEUED)
+  payload         Json
+  result          Json?
+  errorCode       String?
+  errorMessage    String?
+  attempts        Int          @default(0)
+  maxAttempts     Int          @default(3)
+  createdById     String       @db.Uuid
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  availableAt     DateTime     @default(now())
+  startedAt       DateTime?
+  completedAt     DateTime?
+  leaseOwner      String?
+  leaseToken      String?
+  leaseExpiresAt  DateTime?
+  lastHeartbeatAt DateTime?
+  idempotencyKey  String?      @unique
+
+  createdBy       User         @relation("CreatedAiJobs", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([status, availableAt])
+  @@index([leaseExpiresAt])
+  @@index([taskType, status])
+  @@index([createdById])
+  @@map("ai_jobs")
 }

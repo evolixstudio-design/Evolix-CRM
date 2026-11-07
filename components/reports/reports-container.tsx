@@ -7,6 +7,7 @@ import { FounderReportsView } from "./founder-reports-view";
 import { OperationalReportsView } from "./operational-reports-view";
 import { InternReportsView } from "./intern-reports-view";
 import { ActivityLogView } from "./activity-log-view";
+import { AiWorkerStatusView } from "./ai-worker-status-view";
 import { CoFounderReportsData, InternReportsData } from "@/lib/services/report.service";
 import { FileText, RefreshCw, BarChart2, Activity, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ export function ReportsContainer({ userRole }: ReportsContainerProps) {
           { id: "business", label: "Business Analytics" },
           { id: "operational", label: "Operational Performance" },
           { id: "activity", label: "Global Activity Log" },
+          { id: "ai_worker", label: "Local AI Worker" },
         ]
       : [];
 
@@ -102,6 +104,7 @@ export function ReportsContainer({ userRole }: ReportsContainerProps) {
           {activeTab === "business" && <FounderReportsView data={reportsData as CoFounderReportsData} />}
           {activeTab === "operational" && <OperationalReportsView data={reportsData as CoFounderReportsData} />}
           {activeTab === "activity" && <ActivityLogView />}
+          {activeTab === "ai_worker" && <AiWorkerStatusView />}
         </>
       ) : (
         <InternReportsView data={reportsData as InternReportsData} />
