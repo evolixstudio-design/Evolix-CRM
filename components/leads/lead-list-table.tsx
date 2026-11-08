@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Eye, Edit2, ArrowRightLeft, Calendar, Trash2 } from "lucide-react";
+import { Eye, Edit2, ArrowRightLeft, Calendar, Trash2, Sparkles } from "lucide-react";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -137,6 +137,16 @@ export function LeadListTable({
 
             <TableCell className="text-right">
               <div className="flex items-center justify-end space-x-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onViewDetails(lead)}
+                  className="text-[11px] h-8 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 font-semibold"
+                  title="Generate or View AI Summary"
+                >
+                  <Sparkles className="h-3 w-3 mr-1 text-indigo-600 dark:text-indigo-400" />
+                  AI Summary
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon"

@@ -60,6 +60,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/api/whatsapp/webhook") ||
     pathname.startsWith("/api/attendance/nfc/tap") ||
     pathname.startsWith("/api/attendance/qr-scan") ||
+    pathname.startsWith("/api/ai/worker/") ||
     pathname === "/api/health";
   const isProtectedApi = pathname.startsWith("/api/") && !isPublicApi;
 
