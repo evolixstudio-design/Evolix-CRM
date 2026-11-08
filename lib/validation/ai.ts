@@ -60,3 +60,4 @@ export const leadSummaryResultSchema = z.object({
 });
 
 export type LeadSummaryResult = z.infer<typeof leadSummaryResultSchema>;
+

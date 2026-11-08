@@ -100,3 +100,4 @@ Generate the structured JSON summary now.`;
 
   return { success: true, result: normalized };
 }
+

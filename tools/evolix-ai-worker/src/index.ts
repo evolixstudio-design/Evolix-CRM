@@ -149,3 +149,4 @@ main().catch((err) => {
   console.error("[Worker] Fatal daemon failure:", err);
   process.exit(1);
 });
+

@@ -27,3 +27,4 @@ export function verifyWorkerAuth(req: Request): { authenticated: boolean; worker
 
   return { authenticated: true, workerToken: token };
 }
+

@@ -253,3 +253,4 @@ Reports task execution failure and triggers backoff schedule.
 
 ### 4.7 `GET /api/ai/worker/health`
 Returns live telemetry and queue counts for founder oversight.
+

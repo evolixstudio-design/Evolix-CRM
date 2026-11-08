@@ -53,3 +53,4 @@ Implemented a secure, confidential hybrid bridge that connects the cloud CRM on 
 ## 4. Current Blockers & Next Actions
 1. **Critical Security Blocker:** Historical commits `5b17ac4fa` and `629d2fd1` contain exposed legacy `.env` credentials in Git tree history. Remote push and production deployment remain BLOCKED until owner approves `git-filter-repo` scrubbing.
 2. **Next Sprint Opportunities:** Extend worker to support `MEETING_SUMMARY` and `PROPOSAL_DRAFT` tasks; prepare optional dedicated AI workstation migration.
+

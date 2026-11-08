@@ -57,3 +57,4 @@ Before deploying Sprint 7 code to production (`crm.evolix-studio.in`):
 - [ ] Apply database migration `20261107000000_sprint7_ai_job_queue` to Neon production database via Neon MCP or console.
 - [ ] Verify production health endpoint `/api/ai/worker/health`.
 - [ ] Start production worker daemon on dedicated workstation.
+

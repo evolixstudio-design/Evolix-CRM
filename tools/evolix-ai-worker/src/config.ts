@@ -33,3 +33,4 @@ export const config: WorkerConfig = {
   requestTimeoutSeconds: parseInt(process.env.AI_REQUEST_TIMEOUT_SECONDS || "120", 10),
   leaseSeconds: parseInt(process.env.AI_LEASE_SECONDS || "60", 10),
 };
+

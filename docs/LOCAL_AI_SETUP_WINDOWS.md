@@ -164,3 +164,4 @@ $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c cd /d D:\evol
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 Register-ScheduledTask -TaskName "EvolixLocalAiWorker" -Action $action -Trigger $trigger -Description "Evolix OS Local Ollama AI Worker Daemon"
 ```
+
