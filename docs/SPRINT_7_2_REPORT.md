@@ -164,3 +164,4 @@ Before deploying or altering financial records, founder approval is required for
 ### Approval Request 3: Production Rollout
 * [ ] **Approve configuring `AI_WORKER_SECRET` in Vercel Production:** Required for secure bearer authentication of the remote AI worker in production.
 * [ ] **Approve applying `20261107000000_sprint7_ai_job_queue` migration to Neon staging and production branches.**
+
