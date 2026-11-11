@@ -187,3 +187,4 @@ npm run ai:worker
 * **Frontend:** In Vercel Dashboard -> Deployments -> redeploy previous stable deployment (`https://evolix-dczyerjv8-evolix-studio.vercel.app`) in under 5 seconds.
 * **Worker:** Stop via `Ctrl+C`.
 * **Database:** `DROP TABLE IF EXISTS "ai_jobs" CASCADE;`
+
