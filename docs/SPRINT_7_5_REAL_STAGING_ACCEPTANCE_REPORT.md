@@ -52,7 +52,7 @@ The user observed two issues while testing Sprint 7:
 | Variable | Scope | Value / Target | Safety Status |
 | :--- | :--- | :--- | :--- |
 | `DATABASE_URL` | Preview | `postgresql://neondb_owner:***@ep-snowy-cell-azkg7vg0-pooler.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require` | Points strictly to Neon `staging` branch (`br-rapid-star-az8ajg9p`) |
-| `AI_WORKER_SECRET` | Preview | `evolix-staging-worker-secret-2026-v1` | Isolated staging worker token |
+| `AI_WORKER_SECRET` | Preview | `[REDACTED_STAGING_WORKER_SECRET]` | Isolated staging worker token |
 | `WHATSAPP_LIVE_ENABLED`| Preview | `"false"` | Outbound messages blocked |
 | `WHATSAPP_PROVIDER` | Preview | `MOCK_SANDBOX` | Strict sandbox circuit breaker |
 
@@ -175,7 +175,7 @@ Worker Status: ONLINE (Last Heartbeat: 2026-11-11T11:06:49.907Z)
    *(It is now pre-configured to automatically connect to Cloud Staging via `tools/evolix-ai-worker/.env`)*.
 3. **Open Staging in Browser:**
    Visit: **`https://evolix-ls5dmrf6v-evolix-studio.vercel.app/leads`**
-   - Log in with Co-Founder credentials (e.g. `taikhum@evolix.io` or `founder@staging.evolix.io` / `StagingPass123!`).
+   - Log in with Co-Founder credentials (e.g. `taikhum@evolix.io` or `founder@staging.evolix.io` / `[REDACTED_STAGING_PASSWORD]`).
    - Click on any lead in the table (e.g. "amman foda" or "nirshit shah").
    - Click **"Generate AI Summary"** (sparkle icon button).
    - Watch the spinner transition from "Queued in Local AI..." to "Running Ollama..." to the complete structured AI Dossier!

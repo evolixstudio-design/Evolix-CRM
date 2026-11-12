@@ -13,7 +13,8 @@ async function main() {
   console.log("🌱 Starting Evolix OS staging seed execution...");
 
   // 1. Password Hashing
-  const defaultPasswordHash = await bcrypt.hash("StagingPass123!", 10);
+  const seedPass = process.env.STAGING_SEED_PASSWORD || "StagingSecretTemp";
+  const defaultPasswordHash = await bcrypt.hash(seedPass, 10);
 
   // 2. Users
   const founder = await prisma.user.upsert({

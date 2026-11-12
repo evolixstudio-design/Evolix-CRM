@@ -1,7 +1,8 @@
-const STAGING_URL = "https://evolix-ls5dmrf6v-evolix-studio.vercel.app";
-const WORKER_SECRET = "evolix-staging-worker-secret-2026-v1";
-const OLLAMA_URL = "http://127.0.0.1:11434";
-const MODEL_NAME = "qwen3.5:4b";
+const STAGING_URL = process.env.EVOLIX_API_URL || "https://evolix-ls5dmrf6v-evolix-studio.vercel.app";
+const WORKER_SECRET = process.env.AI_WORKER_SECRET || "";
+const STAGING_PASSWORD = process.env.STAGING_USER_PASSWORD || "";
+const OLLAMA_URL = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
+const MODEL_NAME = process.env.OLLAMA_TEXT_MODEL || "qwen3.5:4b";
 
 async function runAcceptance() {
   console.log("================================================================================");
@@ -20,7 +21,7 @@ async function runAcceptance() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "founder@staging.evolix.io",
-      password: "StagingPass123!"
+      password: STAGING_PASSWORD
     })
   });
 

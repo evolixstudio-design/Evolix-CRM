@@ -4,7 +4,7 @@ async function testLogin() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "founder@staging.evolix.io",
-      password: "StagingPass123!"
+      password: process.env.STAGING_USER_PASSWORD || ""
     })
   });
   console.log("Login status:", res.status);
