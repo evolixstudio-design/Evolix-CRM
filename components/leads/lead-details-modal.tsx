@@ -21,6 +21,9 @@ import {
   Check,
   AlertCircle,
   FileText,
+  Volume2,
+  ShieldCheck,
+  Headphones,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -75,12 +78,27 @@ export function LeadDetailsModal({
   const [isSavingToNotes, setIsSavingToNotes] = React.useState(false);
   const [savedToNotes, setSavedToNotes] = React.useState(false);
 
+  // AI Call Intelligence State
+  const [showCallAiSection, setShowCallAiSection] = React.useState(false);
+  const [callAiStatus, setCallAiStatus] = React.useState<"IDLE" | "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED">("IDLE");
+  const [callAiResult, setCallAiResult] = React.useState<any>(null);
+  const [callAiError, setCallAiError] = React.useState<string | null>(null);
+  const [callAudioUrl, setCallAudioUrl] = React.useState("fixture:hinglish-call-1");
+  const [callConsentObtained, setCallConsentObtained] = React.useState(true);
+  const [isSavingCallNotes, setIsSavingCallNotes] = React.useState(false);
+  const [savedCallNotes, setSavedCallNotes] = React.useState(false);
+  const [showFullTranscript, setShowFullTranscript] = React.useState(false);
+
   // Reset AI state when lead changes
   React.useEffect(() => {
     setAiStatus("IDLE");
     setAiResult(null);
     setAiError(null);
     setSavedToNotes(false);
+    setCallAiStatus("IDLE");
+    setCallAiResult(null);
+    setCallAiError(null);
+    setSavedCallNotes(false);
   }, [lead?.id]);
 
   const handleGenerateAiSummary = async () => {
@@ -146,6 +164,94 @@ export function LeadDetailsModal({
       setSavedToNotes(true);
     } finally {
       setIsSavingToNotes(false);
+    }
+  };
+
+  const handleGenerateCallIntelligence = async () => {
+    if (!lead) return;
+    if (!callConsentObtained) {
+      alert("Call intelligence requires affirmative participant consent before processing.");
+      return;
+    }
+
+    setCallAiError(null);
+    setCallAiStatus("QUEUED");
+    setSavedCallNotes(false);
+    setShowCallAiSection(true);
+
+    try {
+      const res = await fetch("/api/ai/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "CALL_SUMMARY",
+          payload: {
+            leadId: lead.id,
+            audioUrl: callAudioUrl,
+            consentObtained: true,
+          },
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error?.message || "Failed to create call intelligence job.");
+      }
+
+      const jobId = data.data.id;
+
+      // Poll until completed or failed
+      const interval = setInterval(async () => {
+        try {
+          const pollRes = await fetch(`/api/ai/jobs/${jobId}`);
+          const pollData = await pollRes.json();
+          if (pollRes.ok && pollData.success) {
+            const currentJob = pollData.data;
+            setCallAiStatus(currentJob.status);
+
+            if (currentJob.status === "COMPLETED") {
+              clearInterval(interval);
+              setCallAiResult(currentJob.result);
+            } else if (currentJob.status === "FAILED") {
+              clearInterval(interval);
+              setCallAiError(currentJob.errorMessage || "Local AI worker failed to analyze call recording.");
+            }
+          }
+        } catch {
+          // Ignore transient poll errors
+        }
+      }, 3000);
+    } catch (err: any) {
+      setCallAiStatus("FAILED");
+      setCallAiError(err.message || "Could not queue call intelligence job.");
+    }
+  };
+
+  const handleSaveCallIntelligenceToNotes = async () => {
+    if (!lead || !callAiResult) return;
+    const confirmed = window.confirm(
+      "Approve and save this verified AI Call Intelligence summary into the lead's interaction timeline as a note? (Financial records and lead status will remain unchanged)"
+    );
+    if (!confirmed) return;
+
+    setIsSavingCallNotes(true);
+    try {
+      const formattedNote = `[AI CALL INTELLIGENCE — VERIFIED DRAFT]
+Executive Summary:
+${callAiResult.executiveSummary}
+
+• Stated Budget: ${callAiResult.statedBudget || "Not stated"}
+• Sentiment: ${callAiResult.sentiment}
+• Services Discussed: ${(callAiResult.servicesDiscussed || []).join(", ") || "General"}
+• Requirements: ${(callAiResult.customerRequirements || []).join("; ") || "None"}
+• Agreed Decisions: ${(callAiResult.agreedDecisions || []).join("; ") || "None"}
+• Follow-up Commitments: ${(callAiResult.followUpCommitments || []).join("; ") || "None"}
+• Action Items: ${(callAiResult.actionItems || []).join("; ") || "None"}${callAiResult.uncertaintyFlags && callAiResult.uncertaintyFlags.length > 0 ? `\n\n⚠️ Acoustic / Dialogue Flags:\n• ${callAiResult.uncertaintyFlags.join("\n• ")}` : ""}`;
+
+      await onAddActivity(lead.id, LeadActivityType.NOTE, formattedNote);
+      setSavedCallNotes(true);
+    } finally {
+      setIsSavingCallNotes(false);
     }
   };
 
@@ -264,6 +370,26 @@ export function LeadDetailsModal({
                 <>
                   <Sparkles className="h-3.5 w-3.5 mr-1.5 text-indigo-600 dark:text-indigo-400" />
                   Generate AI Summary
+                </>
+              )}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowCallAiSection(!showCallAiSection)}
+              disabled={callAiStatus === "QUEUED" || callAiStatus === "PROCESSING"}
+              className="text-xs font-semibold text-teal-800 dark:text-teal-300 border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100"
+            >
+              {callAiStatus === "QUEUED" || callAiStatus === "PROCESSING" ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin text-teal-600 dark:text-teal-400" />
+                  {callAiStatus === "QUEUED" ? "Queued in Local ASR..." : "Analyzing Speech..."}
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-3.5 w-3.5 mr-1.5 text-teal-600 dark:text-teal-400" />
+                  AI Call Intelligence
                 </>
               )}
             </Button>
@@ -513,6 +639,337 @@ export function LeadDetailsModal({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* AI Call Intelligence & Speech ASR Dossier */}
+        {(showCallAiSection || callAiStatus !== "IDLE") && (
+          <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-gradient-to-br from-teal-50/60 via-white to-slate-50 dark:from-teal-950/20 dark:via-[#171412] dark:to-slate-900/20 p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 dark:border-teal-900/40 pb-3">
+              <div className="flex items-center space-x-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-white shadow-xs">
+                  <Headphones className="h-4 w-4" />
+                </span>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    AI Call Intelligence & Speech ASR
+                    <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300">
+                      Local Whisper + Ollama
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                    <ShieldCheck className="h-3 w-3 text-teal-600" />
+                    Zero-retention privacy • Audio deleted after transcription • Draft review mode
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                {callAiStatus === "COMPLETED" && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleGenerateCallIntelligence}
+                      className="h-8 text-[11px] text-slate-600 border-slate-200 hover:bg-slate-50"
+                    >
+                      <RefreshCw className="h-3 w-3 mr-1" />
+                      Re-run
+                    </Button>
+
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleSaveCallIntelligenceToNotes}
+                      disabled={isSavingCallNotes || savedCallNotes}
+                      className="h-8 text-[11px] bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+                    >
+                      {savedCallNotes ? (
+                        <>
+                          <Check className="h-3 w-3 mr-1" />
+                          Saved to CRM
+                        </>
+                      ) : isSavingCallNotes ? (
+                        "Saving..."
+                      ) : (
+                        <>
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Approve & Save Notes to CRM
+                        </>
+                      )}
+                    </Button>
+                  </>
+                )}
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowCallAiSection(false)}
+                  className="h-7 text-[10px] text-slate-400 hover:text-slate-600 border-transparent hover:border-slate-200"
+                >
+                  Hide
+                </Button>
+              </div>
+            </div>
+
+            {/* Audio Recording Selection & Consent Controls */}
+            {callAiStatus === "IDLE" && (
+              <div className="bg-white dark:bg-slate-900/60 p-4 rounded-xl border border-teal-100 dark:border-slate-800 space-y-3">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
+                  Select Consented Call Recording for Local Analysis
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                      Audio Source / Test Fixture:
+                    </label>
+                    <select
+                      value={callAudioUrl}
+                      onChange={(e) => setCallAudioUrl(e.target.value)}
+                      className="w-full text-xs rounded-lg border border-slate-200 bg-white p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    >
+                      <option value="fixture:hinglish-call-1">Consented Hinglish Call (Real-Estate UI - Vikram)</option>
+                      <option value="fixture:hindi-call-1">Consented Hindi Discovery Call (Garments B2B - Rahul)</option>
+                      <option value="fixture:english-call-1">Consented English Discovery Call (Dental Clinic - Dr. Mehta)</option>
+                      <option value="fixture:poor-audio-1">Consented Noisy / Low Confidence Call (Stress Test)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col justify-end">
+                    <label className="flex items-start space-x-2 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={callConsentObtained}
+                        onChange={(e) => setCallConsentObtained(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      <span className="text-[11px] leading-tight">
+                        <strong>Mandatory Consent:</strong> All call participants have given affirmative consent for recording and AI speech transcription.
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleGenerateCallIntelligence}
+                    disabled={!callConsentObtained}
+                    className="bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 mr-1.5" />
+                    Transcribe & Extract Call Intelligence
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* In-Flight Spinner State */}
+            {(callAiStatus === "QUEUED" || callAiStatus === "PROCESSING") && (
+              <div className="flex items-center space-x-3 py-6 px-4 bg-white dark:bg-slate-900/60 rounded-xl border border-teal-100 dark:border-slate-800">
+                <RefreshCw className="h-5 w-5 animate-spin text-teal-600" />
+                <div className="flex-1">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    {callAiStatus === "QUEUED"
+                      ? "Call transcription job queued in Evolix AI pipeline..."
+                      : "Transcribing speech with local Whisper & generating intelligence via Ollama (qwen3.5:4b)..."}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Audio is processed entirely on the local Windows laptop. Temporary buffers are wiped immediately.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Error State */}
+            {callAiStatus === "FAILED" && (
+              <div className="flex items-start space-x-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-400">
+                <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-bold">Call Intelligence Failed</p>
+                  <p className="text-[11px] text-rose-600 dark:text-rose-300 mt-0.5">
+                    {callAiError || "Local speech worker encountered an error."}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGenerateCallIntelligence}
+                  className="h-7 text-[10px] border-rose-300 text-rose-700 hover:bg-rose-100"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {/* Completed Call Intelligence Dossier */}
+            {callAiStatus === "COMPLETED" && callAiResult && (
+              <div className="space-y-3.5 text-xs">
+                {/* Metrics Badges */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-teal-100 dark:bg-teal-900/50 text-teal-800 dark:text-teal-200 font-semibold text-[11px]">
+                    🌐 Language: {callAiResult.detectedLanguage?.toUpperCase() || "AUTO"}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-[11px]">
+                    ⏱ Duration: {callAiResult.durationSeconds}s
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-full font-semibold text-[11px] ${
+                    callAiResult.averageConfidence >= 0.8
+                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+                      : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                  }`}>
+                    🎯 {(callAiResult.averageConfidence * 100).toFixed(1)}% ASR Confidence
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300 font-semibold text-[11px]">
+                    💬 Sentiment: {callAiResult.sentiment}
+                  </span>
+                </div>
+
+                {/* Acoustic & Low Confidence Uncertainty Flags */}
+                {callAiResult.uncertaintyFlags && callAiResult.uncertaintyFlags.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 space-y-1">
+                    <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                      Acoustic & Dialogue Flags (Human Review Advised):
+                    </span>
+                    <ul className="list-disc pl-5 text-[11px] text-amber-800 dark:text-amber-300 space-y-0.5">
+                      {callAiResult.uncertaintyFlags.map((flag: string, idx: number) => (
+                        <li key={idx}>{flag}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Executive Call Summary */}
+                <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-teal-50 dark:border-slate-800 shadow-2xs">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-teal-700 dark:text-teal-400 block mb-1">
+                    Executive Call Summary
+                  </span>
+                  <p className="text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
+                    {callAiResult.executiveSummary}
+                  </p>
+                </div>
+
+                {/* Requirements & Budget Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Customer Requirements
+                    </span>
+                    <ul className="space-y-1">
+                      {callAiResult.customerRequirements && callAiResult.customerRequirements.length > 0 ? (
+                        callAiResult.customerRequirements.map((req: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-teal-500 mr-2 mt-1.5 flex-shrink-0" />
+                            <span>{req}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">None stated</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Services & Stated Budget
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {callAiResult.servicesDiscussed && callAiResult.servicesDiscussed.length > 0 ? (
+                        callAiResult.servicesDiscussed.map((srv: string, i: number) => (
+                          <Badge key={i} variant="outline" className="text-[10px] bg-slate-50">
+                            {srv}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-slate-400 italic">None</span>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-medium block">Stated Budget:</span>
+                      <span className={`font-bold mt-0.5 block ${callAiResult.statedBudget ? "text-emerald-700 dark:text-emerald-400 text-sm" : "text-slate-500 italic font-normal"}`}>
+                        {callAiResult.statedBudget || "Not explicitly mentioned"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Decisions & Follow-up Commitments */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Agreed Decisions
+                    </span>
+                    <ul className="space-y-1">
+                      {callAiResult.agreedDecisions && callAiResult.agreedDecisions.length > 0 ? (
+                        callAiResult.agreedDecisions.map((dec: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
+                            <span className="text-emerald-600 font-bold mr-1.5">✓</span>
+                            <span>{dec}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">No formal decisions finalized.</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Follow-up Commitments
+                    </span>
+                    <ul className="space-y-1">
+                      {callAiResult.followUpCommitments && callAiResult.followUpCommitments.length > 0 ? (
+                        callAiResult.followUpCommitments.map((com: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
+                            <span className="text-teal-600 font-bold mr-1.5">→</span>
+                            <span>{com}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">None logged.</li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Collapsible Timestamped Dialogue Transcript */}
+                <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500">
+                      Multi-Speaker Audio Transcript ({callAiResult.transcript?.segments?.length || 0} segments)
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowFullTranscript(!showFullTranscript)}
+                      className="h-6 text-[10px] px-2"
+                    >
+                      {showFullTranscript ? "Collapse Transcript" : "View Full Transcript"}
+                    </Button>
+                  </div>
+
+                  {showFullTranscript && (
+                    <div className="max-h-60 overflow-y-auto space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800 font-mono text-[11px]">
+                      {callAiResult.transcript?.segments?.map((seg: any, idx: number) => (
+                        <div key={idx} className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 space-y-0.5">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <span className="font-bold text-teal-700 dark:text-teal-300">{seg.speaker}</span>
+                            <span>
+                              {Math.floor(seg.startSecond / 60)}:{(seg.startSecond % 60).toString().padStart(2, "0")} -{" "}
+                              {Math.floor(seg.endSecond / 60)}:{(seg.endSecond % 60).toString().padStart(2, "0")} ({(seg.confidence * 100).toFixed(0)}% conf)
+                            </span>
+                          </div>
+                          <p className="text-slate-800 dark:text-slate-200">{seg.text}</p>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

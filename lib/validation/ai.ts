@@ -61,3 +61,52 @@ export const leadSummaryResultSchema = z.object({
 
 export type LeadSummaryResult = z.infer<typeof leadSummaryResultSchema>;
 
+export const callTranscriptSegmentSchema = z.object({
+  speaker: z.string(),
+  text: z.string(),
+  startSecond: z.number().nonnegative(),
+  endSecond: z.number().nonnegative(),
+  confidence: z.number().min(0).max(1),
+  language: z.string(),
+});
+
+export type CallTranscriptSegment = z.infer<typeof callTranscriptSegmentSchema>;
+
+export const callSummaryResultSchema = z.object({
+  executiveSummary: z.string().min(1),
+  detectedLanguage: z.string(),
+  averageConfidence: z.number().min(0).max(1),
+  durationSeconds: z.number().nonnegative(),
+  customerRequirements: z.array(z.string()).default([]),
+  servicesDiscussed: z.array(z.string()).default([]),
+  statedBudget: z.string().nullable().default(null),
+  agreedDecisions: z.array(z.string()).default([]),
+  followUpCommitments: z.array(z.string()).default([]),
+  actionItems: z.array(z.string()).default([]),
+  unansweredQuestions: z.array(z.string()).default([]),
+  sentiment: z.enum(["POSITIVE", "NEUTRAL", "HESITANT", "NEGATIVE"]).default("NEUTRAL"),
+  uncertaintyFlags: z.array(z.string()).default([]),
+  transcript: z.object({
+    rawText: z.string(),
+    segments: z.array(callTranscriptSegmentSchema).default([]),
+  }),
+  humanReviewRequired: z.literal(true).default(true),
+  privacyNotice: z.string().optional(),
+});
+
+export type CallSummaryResult = z.infer<typeof callSummaryResultSchema>;
+
+export const callSummaryPayloadSchema = z.object({
+  leadId: z.string().min(1),
+  activityId: z.string().optional(),
+  audioUrl: z.string().min(1),
+  durationSeconds: z.number().positive().optional(),
+  consentObtained: z.literal(true, {
+    errorMap: () => ({ message: "Call recording transcription requires explicit participant consent." }),
+  }),
+  languageHint: z.enum(["auto", "hi", "en", "hinglish"]).default("auto").optional(),
+});
+
+export type CallSummaryPayload = z.infer<typeof callSummaryPayloadSchema>;
+
+

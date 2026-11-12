@@ -2,6 +2,7 @@ import { config } from "./config.js";
 import { OllamaClient } from "./ollama.js";
 import { EvolixApiClient } from "./client.js";
 import { processLeadSummaryTask } from "./tasks/lead-summary.js";
+import { processCallSummaryTask } from "./tasks/call-summary.js";
 
 const ollama = new OllamaClient();
 const apiClient = new EvolixApiClient();
@@ -94,6 +95,9 @@ async function main() {
         switch (job.taskType) {
           case "LEAD_SUMMARY":
             taskResult = await processLeadSummaryTask(job.payload, ollama);
+            break;
+          case "CALL_SUMMARY":
+            taskResult = await processCallSummaryTask(job.payload, ollama);
             break;
           default:
             taskResult = {

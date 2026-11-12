@@ -9,7 +9,7 @@ export interface WorkerConfig {
   leaseSeconds: number;
 }
 
-export type AiTaskType = "LEAD_SUMMARY" | "MEETING_SUMMARY" | "PROPOSAL_DRAFT";
+export type AiTaskType = "LEAD_SUMMARY" | "CALL_SUMMARY" | "MEETING_SUMMARY" | "PROPOSAL_DRAFT";
 
 export interface ClaimedJob {
   id: string;
@@ -31,4 +31,36 @@ export interface LeadSummaryResult {
   actionItems: string[];
   unansweredQuestions: string[];
 }
+
+export interface CallTranscriptSegment {
+  speaker: string;
+  text: string;
+  startSecond: number;
+  endSecond: number;
+  confidence: number;
+  language: string;
+}
+
+export interface CallSummaryResult {
+  executiveSummary: string;
+  detectedLanguage: string;
+  averageConfidence: number;
+  durationSeconds: number;
+  customerRequirements: string[];
+  servicesDiscussed: string[];
+  statedBudget: string | null;
+  agreedDecisions: string[];
+  followUpCommitments: string[];
+  actionItems: string[];
+  unansweredQuestions: string[];
+  sentiment: "POSITIVE" | "NEUTRAL" | "HESITANT" | "NEGATIVE";
+  uncertaintyFlags: string[];
+  transcript: {
+    rawText: string;
+    segments: CallTranscriptSegment[];
+  };
+  humanReviewRequired: true;
+  privacyNotice: string;
+}
+
 

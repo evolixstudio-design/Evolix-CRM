@@ -1940,6 +1940,7 @@ enum AiJobStatus {
 
 enum AiTaskType {
   LEAD_SUMMARY
+  CALL_SUMMARY
   MEETING_SUMMARY
   PROPOSAL_DRAFT
 }
