@@ -1,2 +1,3 @@
 -- Sprint 8: Add CALL_SUMMARY to AiTaskType
 ALTER TYPE "AiTaskType" ADD VALUE IF NOT EXISTS 'CALL_SUMMARY';
+

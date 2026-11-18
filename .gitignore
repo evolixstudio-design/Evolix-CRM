@@ -19,3 +19,7 @@ backups/*.bundle
 *.zip
 .vercel
 .env*
+.venv
+tools/evolix-ai-worker/.venv
+__pycache__
+*.pyc

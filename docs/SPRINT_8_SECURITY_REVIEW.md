@@ -80,3 +80,4 @@ export const callSummaryPayloadSchema = z.object({
   - The rotated `AI_WORKER_SECRET` is stored strictly in Vercel Preview environment settings and the local Git-ignored `tools/evolix-ai-worker/.env`.
   - All scratch scripts containing credentials or connection strings have been relocated to the non-repository scratch folder (`<appDataDir>\brain\<conversation-id>/scratch/`).
   - No secrets or private tokens exist in git status or committed documentation.
+

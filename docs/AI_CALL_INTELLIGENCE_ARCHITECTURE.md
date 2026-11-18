@@ -159,3 +159,4 @@ The Evolix OS AI Call Intelligence subsystem is built on five core architectural
 3. **SSRF Guard & Host Isolation**:
    - Audio URLs must be HTTPS.
    - Hostnames are resolved to IP addresses; private subnets (`10.0.0.0/8`, `192.168.0.0/16`, `172.16.0.0/12`), loopback (`127.0.0.1`), and cloud metadata (`169.254.169.254`) are rejected before fetching.
+

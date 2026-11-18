@@ -130,3 +130,4 @@ To comply with customer privacy standards and prevent local disk bloat:
 1. **In-Flight Stream Processing**: Audio files are downloaded or buffered into temporary restricted files (`0600` permissions) located in `os.tmpdir()`.
 2. **Immediate Overwrite & Unlink**: Upon completion (or failure) of transcription, the temporary file is overwritten with zeroes and unlinked (`fs.unlinkSync`) within a mandatory `finally` block.
 3. **No Cloud Audio Storage**: Evolix OS does not store raw customer audio recordings in Cloudflare R2, AWS S3, or PostgreSQL.
+

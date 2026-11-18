@@ -5,10 +5,10 @@ export class OllamaClient {
   private model: string;
   private timeoutMs: number;
 
-  constructor() {
-    this.baseUrl = config.ollamaBaseUrl;
-    this.model = config.ollamaModel;
-    this.timeoutMs = config.requestTimeoutSeconds * 1000;
+  constructor(customBaseUrl?: string, customModel?: string) {
+    this.baseUrl = (customBaseUrl || config.ollamaBaseUrl).replace(/\/$/, "");
+    this.model = customModel || config.ollamaModel;
+    this.timeoutMs = Math.max(config.requestTimeoutSeconds * 1000, 180000);
   }
 
   /**
@@ -58,8 +58,8 @@ export class OllamaClient {
   }
 
   /**
-   * Sends a structured completion request to Ollama with strict JSON enforcement.
-   * Handles reasoning models (e.g. Qwen 2.5/3.5, DeepSeek) where JSON might be in content, thinking, or generated text.
+   * Sends a structured chat completion request to Ollama with strict JSON enforcement.
+   * Uses Ollama's /api/chat endpoint with num_ctx: 8192 for full context preservation.
    */
   public async generateStructuredChat(
     systemPrompt: string,
@@ -69,21 +69,27 @@ export class OllamaClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-      // We use /api/generate with system + prompt for maximum cross-model JSON reliability
-      const combinedPrompt = `${systemPrompt}\n\nTask:\n${userPrompt}\n\nRespond strictly with valid JSON.`;
-
-      const res = await fetch(`${this.baseUrl}/api/generate`, {
+      const res = await fetch(`${this.baseUrl}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
           model: this.model,
-          prompt: combinedPrompt,
-          system: systemPrompt,
+          messages: [
+            {
+              role: "system",
+              content: `${systemPrompt}\n\nCRITICAL: Respond ONLY with a valid, well-formed JSON object matching the requested schema. No code fences, no preamble, no markdown.`,
+            },
+            {
+              role: "user",
+              content: userPrompt,
+            },
+          ],
           stream: false,
           format: "json",
           options: {
-            temperature: 0.2, // Low temperature for high factual consistency
+            num_ctx: 8192,
+            temperature: 0.1, // Low temperature for high factual consistency
           },
         }),
       });
@@ -98,8 +104,11 @@ export class OllamaClient {
         };
       }
 
-      const json = (await res.json()) as { response?: string; message?: { content?: string; thinking?: string } };
-      let rawContent = (json.response || json.message?.content || "").trim();
+      const json = (await res.json()) as {
+        response?: string;
+        message?: { content?: string; thinking?: string };
+      };
+      let rawContent = (json.message?.content || json.response || "").trim();
 
       // Fallback for reasoning models that put output in thinking
       if (!rawContent && json.message?.thinking) {
@@ -120,7 +129,7 @@ export class OllamaClient {
         const parsed = JSON.parse(rawContent);
         return { success: true, data: parsed };
       } catch (parseErr: any) {
-        // Attempt regex extraction if there are conversational wrappers
+        // Attempt regex extraction for balanced json
         const match = rawContent.match(/\{[\s\S]*\}/);
         if (match) {
           try {

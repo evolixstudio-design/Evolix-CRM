@@ -1,39 +1,37 @@
 import { OllamaClient } from "../ollama.js";
-import { AsrEngine, UnsupportedAudioFormatException } from "../asr/engine.js";
+import { AsrEngine, UnsupportedAudioFormatException, SsrfSecurityException } from "../asr/engine.js";
 import { CallSummaryResult } from "../types.js";
 
 const SYSTEM_PROMPT = `You are the Evolix OS Executive Call Intelligence Analyst.
-Your role is to analyze transcribed call dialogue between an Evolix representative (or founder) and a prospective customer.
-The conversation may be in Hindi, English, or Hinglish (mixed Hindi-English).
+Analyze transcribed call dialogue between an Evolix representative and a prospective customer.
+The conversation may be in English, Hindi, or Hinglish.
+Extract structured sales intelligence with zero hallucination.
 
-Analyze the dialogue and extract structured sales intelligence with zero hallucination.
-
-CRITICAL FACTUAL INTEGRITY RULES:
-1. Do NOT invent budget figures, deadlines, or customer commitments.
+CRITICAL RULES:
+1. Do NOT invent budget figures, deadlines, or commitments.
 2. If budget is NOT explicitly stated in the call transcript, set "statedBudget" to null.
 3. If acoustic clarity is low, or statements are inaudible, add an entry to "uncertaintyFlags".
 4. Sentiment must be one of: "POSITIVE", "NEUTRAL", "HESITANT", "NEGATIVE".
-5. Output MUST strictly match the required JSON schema.
 
-REQUIRED JSON FORMAT:
+JSON SCHEMA:
 {
-  "executiveSummary": "2-3 sentence executive summary of the conversation and relationship status",
+  "executiveSummary": "2-3 sentence executive summary of conversation",
   "customerRequirements": ["Requirement 1", "Requirement 2"],
-  "servicesDiscussed": ["Web Design", "B2B Portal"],
-  "statedBudget": "Explicitly stated budget (e.g. '₹40,000 - ₹50,000') or null",
-  "agreedDecisions": ["Decision 1", "Decision 2"],
-  "followUpCommitments": ["Commitment 1", "Commitment 2"],
-  "actionItems": ["Action 1", "Action 2"],
-  "unansweredQuestions": ["Question 1", "Question 2"],
+  "servicesDiscussed": ["Service 1"],
+  "statedBudget": "Explicitly stated budget (e.g. '₹65,000') or null",
+  "agreedDecisions": ["Decision 1"],
+  "followUpCommitments": ["Commitment 1"],
+  "actionItems": ["Action 1"],
+  "unansweredQuestions": [],
   "sentiment": "POSITIVE",
-  "uncertaintyFlags": ["Any unclear, muffled, or ambiguous statements"]
+  "uncertaintyFlags": []
 }`;
 
 export async function processCallSummaryTask(
   payload: Record<string, any>,
   ollama: OllamaClient
 ): Promise<{ success: boolean; result?: CallSummaryResult; error?: string }> {
-  // 1. Consent Policy Enforcement: Affirmative consent is mandatory under zero-retention rules
+  // 1. Consent Policy Enforcement
   if (payload.consentObtained !== true) {
     return {
       success: false,
@@ -60,6 +58,12 @@ export async function processCallSummaryTask(
       languageHint: payload.languageHint,
     });
   } catch (asrErr: any) {
+    if (asrErr instanceof SsrfSecurityException || asrErr.name === "SsrfSecurityException") {
+      return {
+        success: false,
+        error: `SSRF_BLOCKED: ${asrErr.message}`,
+      };
+    }
     if (asrErr instanceof UnsupportedAudioFormatException) {
       return {
         success: false,
@@ -72,20 +76,11 @@ export async function processCallSummaryTask(
     };
   }
 
-  // 3. Construct Ollama Prompt
-  const userPrompt = `Please analyze the following transcribed call recording for lead ${leadName} (${companyName}) and generate structured call intelligence in JSON:
+  // 3. Construct Focused Ollama Prompt
+  const userPrompt = `LEAD: ${leadName} (${companyName}) | SERVICE: ${requestedService}
+CALL DURATION: ${asrOutput.durationSeconds}s | DETECTED LANGUAGE: ${asrOutput.detectedLanguage.toUpperCase()}
 
-LEAD CONTEXT:
-- Contact Name: ${leadName}
-- Company: ${companyName}
-- Relevant Domain / Service: ${requestedService}
-
-CALL ASR METRICS:
-- Duration: ${asrOutput.durationSeconds}s
-- Detected Speech Language: ${asrOutput.detectedLanguage.toUpperCase()}
-- Speech Recognition Confidence: ${(asrOutput.averageConfidence * 100).toFixed(1)}%
-
-FULL CALL TRANSCRIPT:
+TRANSCRIPT:
 ${asrOutput.rawText}
 
 Generate the structured JSON call intelligence now.`;
