@@ -7,6 +7,7 @@ import { isPrivateOrReservedIP } from "@/lib/utils/ssrf-guard";
 import dnsPromises from "dns/promises";
 import net from "net";
 import { prisma } from "@/lib/db/prisma";
+import { CallRecordingService } from "@/lib/services/call-recording.service";
 
 export const dynamic = "force-dynamic";
 
@@ -139,7 +140,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const { leadId, audioUrl, activityId, consentObtained } = callValidation.data;
+      const { leadId, recordingId, audioUrl, activityId, consentObtained } = callValidation.data;
 
       // Zero-Retention / Privacy requirement: Participant consent must be affirmative
       if (consentObtained !== true) {
@@ -168,14 +169,23 @@ export async function POST(req: Request) {
         throw AppError.forbidden("Access denied: You are not assigned to this lead.");
       }
 
-      // SSRF verification on audio source URL
-      await validateAudioUrlSsrf(audioUrl);
+      // STRICT DATA INTEGRITY VALIDATION:
+      // Authoritatively verify that recordingId belongs to this specific lead!
+      const verifiedRecording = await CallRecordingService.validateRecordingAssociation(
+        leadId,
+        recordingId,
+        audioUrl
+      );
+
+      // SSRF verification on authoritative audio source URL
+      await validateAudioUrlSsrf(verifiedRecording.audioUrl);
 
       // Fetch activity context if linked to an existing call activity
       let activityDetails: Record<string, any> | null = null;
-      if (activityId) {
+      const targetActId = activityId || (verifiedRecording.sourceType === "ACTIVITY_CALL" ? verifiedRecording.id : undefined);
+      if (targetActId) {
         const activity = await prisma.leadActivity.findUnique({
-          where: { id: activityId },
+          where: { id: targetActId },
           select: { id: true, leadId: true, type: true, content: true, metadata: true, createdAt: true },
         });
 
@@ -190,7 +200,12 @@ export async function POST(req: Request) {
         }
       }
 
-      // Enrich payload with authoritative context
+      // Enrich payload with authoritative context and immutable associations
+      payload.leadId = leadId;
+      payload.recordingId = verifiedRecording.id;
+      payload.audioUrl = verifiedRecording.audioUrl;
+      payload.sourceType = verifiedRecording.sourceType;
+      payload.isTestFixture = verifiedRecording.isTestFixture;
       payload.leadDetails = {
         name: lead.name,
         companyName: lead.companyName,
@@ -201,6 +216,7 @@ export async function POST(req: Request) {
       payload.activityDetails = activityDetails;
       payload.consentVerifiedBy = user.id;
       payload.consentTimestamp = new Date().toISOString();
+      payload.associationVerifiedAt = new Date().toISOString();
     }
 
     const job = await AiService.createJob(

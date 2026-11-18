@@ -102,6 +102,8 @@ export const callSummaryResultSchema = z.object({
     segments: z.array(callTranscriptSegmentSchema).default([]),
   }),
   humanReviewRequired: z.literal(true).default(true),
+  requiresHumanAbstention: z.boolean().default(false).optional(),
+  abstentionReason: z.string().nullable().optional(),
   privacyNotice: z.string().optional(),
 });
 
@@ -109,8 +111,9 @@ export type CallSummaryResult = z.infer<typeof callSummaryResultSchema>;
 
 export const callSummaryPayloadSchema = z.object({
   leadId: z.string().min(1),
+  recordingId: z.string().min(1, "recordingId is required"),
   activityId: z.string().optional(),
-  audioUrl: z.string().min(1),
+  audioUrl: z.string().optional(),
   durationSeconds: z.number().positive().optional(),
   consentObtained: z.literal(true, {
     errorMap: () => ({ message: "Call recording transcription requires explicit participant consent." }),

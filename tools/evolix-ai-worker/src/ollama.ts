@@ -8,7 +8,7 @@ export class OllamaClient {
   constructor(customBaseUrl?: string, customModel?: string) {
     this.baseUrl = (customBaseUrl || config.ollamaBaseUrl).replace(/\/$/, "");
     this.model = customModel || config.ollamaModel;
-    this.timeoutMs = Math.max(config.requestTimeoutSeconds * 1000, 180000);
+    this.timeoutMs = Math.max(config.requestTimeoutSeconds * 1000, 300000); // 5-minute timeout for deep speech analysis
   }
 
   /**
@@ -69,27 +69,20 @@ export class OllamaClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-      const res = await fetch(`${this.baseUrl}/api/chat`, {
+      const combinedPrompt = `${systemPrompt}\n\nCRITICAL: Respond ONLY with a valid, well-formed JSON object matching the requested schema. No code fences, no preamble, no markdown.\n\n${userPrompt}`;
+
+      const res = await fetch(`${this.baseUrl}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
           model: this.model,
-          messages: [
-            {
-              role: "system",
-              content: `${systemPrompt}\n\nCRITICAL: Respond ONLY with a valid, well-formed JSON object matching the requested schema. No code fences, no preamble, no markdown.`,
-            },
-            {
-              role: "user",
-              content: userPrompt,
-            },
-          ],
+          prompt: combinedPrompt,
           stream: false,
           format: "json",
           options: {
             num_ctx: 8192,
-            temperature: 0.1, // Low temperature for high factual consistency
+            temperature: 0.0,
           },
         }),
       });
@@ -106,14 +99,18 @@ export class OllamaClient {
 
       const json = (await res.json()) as {
         response?: string;
+        thinking?: string;
         message?: { content?: string; thinking?: string };
       };
-      let rawContent = (json.message?.content || json.response || "").trim();
+      let rawContent = (json.response || json.message?.content || "").trim();
 
-      // Fallback for reasoning models that put output in thinking
-      if (!rawContent && json.message?.thinking) {
-        const match = json.message.thinking.match(/\{[\s\S]*\}/);
-        if (match) rawContent = match[0].trim();
+      // Defensive fallback if content is empty: check if thinking contains a complete, valid JSON object
+      if (!rawContent && (json.thinking || json.message?.thinking)) {
+        const thinking = json.thinking || json.message?.thinking || "";
+        const match = thinking.match(/\{[\s\S]*\}/);
+        if (match) {
+          rawContent = match[0];
+        }
       }
 
       if (!rawContent) {
@@ -146,7 +143,7 @@ export class OllamaClient {
       if (err.name === "AbortError") {
         return {
           success: false,
-          error: `Inference timed out after ${config.requestTimeoutSeconds} seconds.`,
+          error: `Inference timed out after ${this.timeoutMs / 1000} seconds.`,
         };
       }
       return {

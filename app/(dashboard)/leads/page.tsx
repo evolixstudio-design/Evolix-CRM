@@ -236,12 +236,12 @@ export default function LeadsPage() {
     }
   };
 
-  const handleAddActivity = async (leadId: string, type: LeadActivityType, content: string) => {
+  const handleAddActivity = async (leadId: string, type: LeadActivityType, content: string, metadata?: any) => {
     try {
       const res = await fetch(`/api/leads/${leadId}/activities`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, content }),
+        body: JSON.stringify({ type, content, metadata }),
       });
       const json = await res.json();
 

@@ -431,13 +431,63 @@ export async function addLeadActivity(
     throw AppError.notFound("Lead not found.");
   }
 
+  // DATA INTEGRITY GUARD: Cross-Lead AI Note Validation
+  let sanitizedMetadata = metadata ? { ...metadata } : undefined;
+  if (sanitizedMetadata?.source === "AI_CALL_INTELLIGENCE" || sanitizedMetadata?.aiJobId) {
+    const aiJobId = sanitizedMetadata.aiJobId;
+    if (!aiJobId || typeof aiJobId !== "string") {
+      throw AppError.badRequest("Missing required aiJobId in AI call intelligence metadata.");
+    }
+
+    const aiJob = await prisma.aiJob.findUnique({
+      where: { id: aiJobId },
+    });
+
+    if (!aiJob) {
+      throw AppError.notFound(`Referenced AI job '${aiJobId}' not found.`);
+    }
+
+    if (aiJob.status !== "COMPLETED") {
+      throw AppError.badRequest(
+        `Cannot save notes from AI job '${aiJobId}' with status '${aiJob.status}'. Job must be COMPLETED.`
+      );
+    }
+
+    if (aiJob.taskType !== "CALL_SUMMARY") {
+      throw AppError.badRequest(`Invalid taskType '${aiJob.taskType}'. Expected CALL_SUMMARY.`);
+    }
+
+    const jobPayload = (aiJob.payload as Record<string, any>) || {};
+    if (jobPayload.leadId !== leadId) {
+      throw AppError.badRequest(
+        `DATA_INTEGRITY_VIOLATION: AI job '${aiJobId}' was generated for lead '${jobPayload.leadId}', but attempted to save notes on lead '${leadId}'. Cross-lead note contamination is strictly prohibited.`
+      );
+    }
+
+    // Attach immutable authoritative audit stamp
+    sanitizedMetadata = {
+      ...sanitizedMetadata,
+      source: "AI_CALL_INTELLIGENCE",
+      aiJobId: aiJob.id,
+      recordingId: jobPayload.recordingId,
+      originalAudioUrl: jobPayload.audioUrl,
+      verifiedLeadId: leadId,
+      dataIntegrityVerified: true,
+      asrConfidence: (aiJob.result as any)?.averageConfidence,
+      detectedLanguage: (aiJob.result as any)?.detectedLanguage,
+      approvedByUserId: userId,
+      approvedAt: new Date().toISOString(),
+      humanEdited: Boolean(sanitizedMetadata.humanEdited),
+    };
+  }
+
   const activity = await prisma.leadActivity.create({
     data: {
       leadId,
       userId,
       type,
       content,
-      metadata: metadata || undefined,
+      metadata: sanitizedMetadata || undefined,
     },
     select: {
       id: true,

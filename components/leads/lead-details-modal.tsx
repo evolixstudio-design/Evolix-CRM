@@ -43,7 +43,7 @@ export interface LeadDetailsModalProps {
   coFounders: { id: string; name: string }[];
   onStatusChange: (leadId: string, status: LeadStatus) => Promise<void>;
   onAssignChange: (leadId: string, founderId: string | null) => Promise<void>;
-  onAddActivity: (leadId: string, type: LeadActivityType, content: string) => Promise<void>;
+  onAddActivity: (leadId: string, type: LeadActivityType, content: string, metadata?: any) => Promise<void>;
   onConvertLead: (lead: LeadItem) => void;
   onLogCall?: (lead: LeadItem) => void;
   onAddFollowUp?: (lead: LeadItem) => void;
@@ -83,13 +83,40 @@ export function LeadDetailsModal({
   const [callAiStatus, setCallAiStatus] = React.useState<"IDLE" | "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED">("IDLE");
   const [callAiResult, setCallAiResult] = React.useState<any>(null);
   const [callAiError, setCallAiError] = React.useState<string | null>(null);
-  const [callAudioUrl, setCallAudioUrl] = React.useState("fixture:hinglish-call-1");
+  const [callAiJobId, setCallAiJobId] = React.useState<string | null>(null);
+  const [recordings, setRecordings] = React.useState<any[]>([]);
+  const [isLoadingRecordings, setIsLoadingRecordings] = React.useState(false);
+  const [selectedRecordingId, setSelectedRecordingId] = React.useState<string>("");
+  const [callAudioUrl, setCallAudioUrl] = React.useState("");
   const [callConsentObtained, setCallConsentObtained] = React.useState(true);
   const [isSavingCallNotes, setIsSavingCallNotes] = React.useState(false);
   const [savedCallNotes, setSavedCallNotes] = React.useState(false);
   const [showFullTranscript, setShowFullTranscript] = React.useState(false);
   const [isEditingCallNotes, setIsEditingCallNotes] = React.useState(false);
   const [editedCallNotes, setEditedCallNotes] = React.useState("");
+
+  // Authoritatively fetch call recordings bound to this lead
+  React.useEffect(() => {
+    if (isOpen && lead?.id) {
+      setIsLoadingRecordings(true);
+      fetch(`/api/leads/${lead.id}/recordings`)
+        .then((res) => res.json())
+        .then((json) => {
+          if (json.success && Array.isArray(json.data)) {
+            setRecordings(json.data);
+            if (json.data.length > 0) {
+              setSelectedRecordingId(json.data[0].id);
+              setCallAudioUrl(json.data[0].audioUrl);
+            } else {
+              setSelectedRecordingId("");
+              setCallAudioUrl("");
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => setIsLoadingRecordings(false));
+    }
+  }, [isOpen, lead?.id]);
 
   // Helper to format call intelligence into human-reviewed note text
   const formatCallIntelligenceForNote = (res: any): string => {
@@ -207,6 +234,10 @@ Action Items:
 
   const handleGenerateCallIntelligence = async () => {
     if (!lead) return;
+    if (!selectedRecordingId) {
+      alert("Please select a verified call recording associated with this lead.");
+      return;
+    }
     if (!callConsentObtained) {
       alert("Call intelligence requires affirmative participant consent before processing.");
       return;
@@ -225,6 +256,7 @@ Action Items:
           taskType: "CALL_SUMMARY",
           payload: {
             leadId: lead.id,
+            recordingId: selectedRecordingId,
             audioUrl: callAudioUrl,
             consentObtained: true,
           },
@@ -237,6 +269,7 @@ Action Items:
       }
 
       const jobId = data.data.id;
+      setCallAiJobId(jobId);
 
       // Poll until completed or failed
       const interval = setInterval(async () => {
@@ -276,7 +309,12 @@ Action Items:
     setIsSavingCallNotes(true);
     try {
       const finalNote = editedCallNotes.trim() || formatCallIntelligenceForNote(callAiResult);
-      await onAddActivity(lead.id, LeadActivityType.NOTE, finalNote);
+      await onAddActivity(lead.id, LeadActivityType.NOTE, finalNote, {
+        source: "AI_CALL_INTELLIGENCE",
+        aiJobId: callAiJobId,
+        recordingId: selectedRecordingId,
+        humanEdited: isEditingCallNotes,
+      });
       setSavedCallNotes(true);
       setIsEditingCallNotes(false);
     } finally {
@@ -756,18 +794,33 @@ Action Items:
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                      Audio Source / Test Fixture:
+                      Authoritative Call Recording:
                     </label>
-                    <select
-                      value={callAudioUrl}
-                      onChange={(e) => setCallAudioUrl(e.target.value)}
-                      className="w-full text-xs rounded-lg border border-slate-200 bg-white p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    >
-                      <option value="fixture:hinglish-call-1">Consented Hinglish Call (Real-Estate UI - Vikram)</option>
-                      <option value="fixture:hindi-call-1">Consented Hindi Discovery Call (Garments B2B - Rahul)</option>
-                      <option value="fixture:english-call-1">Consented English Discovery Call (Dental Clinic - Dr. Mehta)</option>
-                      <option value="fixture:poor-audio-1">Consented Noisy / Low Confidence Call (Stress Test)</option>
-                    </select>
+                    {isLoadingRecordings ? (
+                      <p className="text-[11px] text-slate-400 italic py-2">Loading recordings for this lead...</p>
+                    ) : recordings.length === 0 ? (
+                      <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 text-[11px] text-amber-800 dark:text-amber-300">
+                        No audio recordings found for this lead. In production, upload an audio recording to this lead or attach a call log before analyzing.
+                      </div>
+                    ) : (
+                      <select
+                        value={selectedRecordingId}
+                        onChange={(e) => {
+                          const recId = e.target.value;
+                          setSelectedRecordingId(recId);
+                          const found = recordings.find((r) => r.id === recId);
+                          if (found) setCallAudioUrl(found.audioUrl);
+                        }}
+                        className="w-full text-xs rounded-lg border border-slate-200 bg-white p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      >
+                        {recordings.map((rec) => (
+                          <option key={rec.id} value={rec.id}>
+                            {rec.isTestFixture ? "🧪 " : "🎙️ "}
+                            {rec.fileName} {rec.durationSeconds ? `(${rec.durationSeconds}s)` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div className="flex flex-col justify-end">
@@ -790,7 +843,7 @@ Action Items:
                     variant="primary"
                     size="sm"
                     onClick={handleGenerateCallIntelligence}
-                    disabled={!callConsentObtained}
+                    disabled={!callConsentObtained || !selectedRecordingId || recordings.length === 0}
                     className="bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs"
                   >
                     <Volume2 className="h-3.5 w-3.5 mr-1.5" />

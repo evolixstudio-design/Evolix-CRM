@@ -71,6 +71,8 @@ export interface CallSummaryResult {
     segments: CallTranscriptSegment[];
   };
   humanReviewRequired: true;
+  requiresHumanAbstention?: boolean;
+  abstentionReason?: string | null;
   privacyNotice: string;
 }
 

@@ -14,7 +14,8 @@ const __dirname = path.dirname(__filename);
 export interface AsrTranscriptionOptions {
   languageHint?: "auto" | "hi" | "en" | "hinglish";
   expectedDurationSeconds?: number;
-  modelSize?: "tiny" | "base" | "small";
+  modelSize?: "tiny" | "base" | "small" | "medium";
+  initialPrompt?: string;
 }
 
 export interface AsrTranscriptionOutput {
@@ -24,6 +25,8 @@ export interface AsrTranscriptionOutput {
   durationSeconds: number;
   segments: CallTranscriptSegment[];
   uncertaintyFlags: string[];
+  requiresHumanAbstention?: boolean;
+  abstentionReason?: string;
   speakerAttributionMethod?: string;
   diarizationNotice?: string;
   telemetry?: {
@@ -185,6 +188,11 @@ export const FIXTURE_AUDIO_MAP: Record<string, string> = {
   "fixture:hinglish-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_hinglish_call.wav"),
   "fixture:poor-audio-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_noisy_call.wav"),
   "fixture:longer-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_longer_call.wav"),
+  "fixture:fast-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_fast_call.wav"),
+  "fixture:accent-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_accent_call.wav"),
+  "fixture:numbers-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_numbers_call.wav"),
+  "fixture:interrupt-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_interrupt_call.wav"),
+  "fixture:phone-call-1": path.resolve(process.cwd(), "tests/fixtures/audio/real_phone_call.wav"),
 };
 
 export class AsrEngine {
@@ -231,12 +239,10 @@ export class AsrEngine {
       if (typeof audioSource === "string") {
         if (audioSource.startsWith("fixture:")) {
           const mappedPath = FIXTURE_AUDIO_MAP[audioSource];
-          if (mappedPath && fs.existsSync(mappedPath)) {
-            audioBuffer = fs.readFileSync(mappedPath);
-          } else {
-            // Fallback synthetic WAV
-            audioBuffer = generateSyntheticWav(3);
+          if (!mappedPath || !fs.existsSync(mappedPath)) {
+            throw new Error(`Unrecognized or missing audio fixture: '${audioSource}'`);
           }
+          audioBuffer = fs.readFileSync(mappedPath);
         } else if (audioSource.startsWith("data:audio/")) {
           const base64Data = audioSource.split(",")[1];
           audioBuffer = Buffer.from(base64Data, "base64");
@@ -296,6 +302,9 @@ export class AsrEngine {
       if (languageHint) {
         args.push("--language", languageHint);
       }
+      if (options.initialPrompt) {
+        args.push("--initial-prompt", options.initialPrompt);
+      }
 
       const { stdout, stderr } = await execFileAsync(pythonPath, args, {
         timeout: 180000, // 3-minute timeout
@@ -334,11 +343,13 @@ export class AsrEngine {
 
       return {
         rawText: parsedOutput.rawText,
-        detectedLanguage: parsedOutput.detectedLanguage,
+        detectedLanguage: options.languageHint === "hinglish" ? "hinglish" : parsedOutput.detectedLanguage,
         averageConfidence: parsedOutput.averageConfidence,
         durationSeconds: parsedOutput.durationSeconds,
         segments: attributedSegments,
         uncertaintyFlags: parsedOutput.uncertaintyFlags || [],
+        requiresHumanAbstention: parsedOutput.requiresHumanAbstention,
+        abstentionReason: parsedOutput.abstentionReason,
         speakerAttributionMethod: "TURN_INTERVAL_ESTIMATION",
         diarizationNotice:
           "Speaker identities are unverified. Acoustic speaker diarization is unperformed; turns are estimated from speech pause intervals (>0.8s).",

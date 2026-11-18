@@ -27,7 +27,8 @@ export async function POST(
       params.id,
       user.id,
       validation.data.type,
-      validation.data.content
+      validation.data.content,
+      validation.data.metadata
     );
 
     return NextResponse.json(
