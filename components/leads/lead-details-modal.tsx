@@ -88,6 +88,42 @@ export function LeadDetailsModal({
   const [isSavingCallNotes, setIsSavingCallNotes] = React.useState(false);
   const [savedCallNotes, setSavedCallNotes] = React.useState(false);
   const [showFullTranscript, setShowFullTranscript] = React.useState(false);
+  const [isEditingCallNotes, setIsEditingCallNotes] = React.useState(false);
+  const [editedCallNotes, setEditedCallNotes] = React.useState("");
+
+  // Helper to format call intelligence into human-reviewed note text
+  const formatCallIntelligenceForNote = (res: any): string => {
+    if (!res) return "";
+    const requirements = (res.customerRequirements || []).join("\n• ");
+    const recommendations = (res.suggestedRecommendations || []).join("\n• ");
+    const decisions = (res.agreedDecisions || []).join("\n• ");
+    const commitments = (res.followUpCommitments || []).join("\n• ");
+    const actions = (res.actionItems || []).join("\n• ");
+    const flags = (res.uncertaintyFlags || []).join("\n• ");
+
+    return `[AI CALL INTELLIGENCE — HUMAN REVIEWED]
+Executive Summary:
+${res.executiveSummary || "No summary available"}
+
+• Stated Budget: ${res.statedBudget || "Not explicitly mentioned"}
+• Sentiment: ${res.sentiment || "NEUTRAL"}
+• Services Discussed: ${(res.servicesDiscussed || []).join(", ") || "General"}
+
+Customer Requirements:
+• ${requirements || "None stated"}
+
+Suggested Recommendations (Pending Confirmation):
+• ${recommendations || "None"}
+
+Agreed Decisions (Mutually Confirmed):
+• ${decisions || "None finalized"}
+
+Follow-up Commitments:
+• ${commitments || "None logged"}
+
+Action Items:
+• ${actions || "None"}${flags ? `\n\n⚠️ Acoustic & Dialogue Flags:\n• ${flags}` : ""}${res.diarizationNotice ? `\n\nℹ️ Diarization Notice: ${res.diarizationNotice}` : ""}`;
+  };
 
   // Reset AI state when lead changes
   React.useEffect(() => {
@@ -99,6 +135,8 @@ export function LeadDetailsModal({
     setCallAiResult(null);
     setCallAiError(null);
     setSavedCallNotes(false);
+    setIsEditingCallNotes(false);
+    setEditedCallNotes("");
   }, [lead?.id]);
 
   const handleGenerateAiSummary = async () => {
@@ -212,6 +250,7 @@ export function LeadDetailsModal({
             if (currentJob.status === "COMPLETED") {
               clearInterval(interval);
               setCallAiResult(currentJob.result);
+              setEditedCallNotes(formatCallIntelligenceForNote(currentJob.result));
             } else if (currentJob.status === "FAILED") {
               clearInterval(interval);
               setCallAiError(currentJob.errorMessage || "Local AI worker failed to analyze call recording.");
@@ -236,20 +275,10 @@ export function LeadDetailsModal({
 
     setIsSavingCallNotes(true);
     try {
-      const formattedNote = `[AI CALL INTELLIGENCE — VERIFIED DRAFT]
-Executive Summary:
-${callAiResult.executiveSummary}
-
-• Stated Budget: ${callAiResult.statedBudget || "Not stated"}
-• Sentiment: ${callAiResult.sentiment}
-• Services Discussed: ${(callAiResult.servicesDiscussed || []).join(", ") || "General"}
-• Requirements: ${(callAiResult.customerRequirements || []).join("; ") || "None"}
-• Agreed Decisions: ${(callAiResult.agreedDecisions || []).join("; ") || "None"}
-• Follow-up Commitments: ${(callAiResult.followUpCommitments || []).join("; ") || "None"}
-• Action Items: ${(callAiResult.actionItems || []).join("; ") || "None"}${callAiResult.uncertaintyFlags && callAiResult.uncertaintyFlags.length > 0 ? `\n\n⚠️ Acoustic / Dialogue Flags:\n• ${callAiResult.uncertaintyFlags.join("\n• ")}` : ""}`;
-
-      await onAddActivity(lead.id, LeadActivityType.NOTE, formattedNote);
+      const finalNote = editedCallNotes.trim() || formatCallIntelligenceForNote(callAiResult);
+      await onAddActivity(lead.id, LeadActivityType.NOTE, finalNote);
       setSavedCallNotes(true);
+      setIsEditingCallNotes(false);
     } finally {
       setIsSavingCallNotes(false);
     }
@@ -847,6 +876,47 @@ ${callAiResult.executiveSummary}
                   </div>
                 )}
 
+                {/* Diarization & Speaker Identity Disclaimer */}
+                <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-[11px] text-blue-800 dark:text-blue-300 flex items-start gap-2">
+                  <span className="font-bold flex-shrink-0">ℹ️ Speaker Attribution:</span>
+                  <span>{callAiResult.diarizationNotice || "Speaker identities are unverified. Turns are estimated from speech pauses (>0.8s); acoustic voiceprint diarization was not performed."}</span>
+                </div>
+
+                {/* Human Review & Editable Draft Section */}
+                <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-teal-200 dark:border-teal-900/50 shadow-2xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] uppercase font-bold tracking-wider text-teal-800 dark:text-teal-300">
+                      Human Review & Correction Gate
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsEditingCallNotes(!isEditingCallNotes)}
+                      className="h-6 text-[10px] px-2 text-teal-700 border-teal-300 hover:bg-teal-50"
+                    >
+                      {isEditingCallNotes ? "Close Edit Mode" : "Edit / Correct Notes Before Approving"}
+                    </Button>
+                  </div>
+
+                  {isEditingCallNotes ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] text-slate-500">
+                        Make corrections to amounts, customer details, or decisions. The exact text below will be recorded in the interaction timeline:
+                      </p>
+                      <textarea
+                        value={editedCallNotes}
+                        onChange={(e) => setEditedCallNotes(e.target.value)}
+                        rows={10}
+                        className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Review extracted intelligence below. You can make adjustments via <strong>Edit / Correct Notes</strong> before approving to CRM.
+                    </p>
+                  )}
+                </div>
+
                 {/* Executive Call Summary */}
                 <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-teal-50 dark:border-slate-800 shadow-2xs">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-teal-700 dark:text-teal-400 block mb-1">
@@ -901,17 +971,35 @@ ${callAiResult.executiveSummary}
                   </div>
                 </div>
 
-                {/* Decisions & Follow-up Commitments */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Recommendations, Decisions & Follow-up Commitments */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
                     <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
-                      Agreed Decisions
+                      Suggested Recommendations (Unconfirmed)
+                    </span>
+                    <ul className="space-y-1">
+                      {callAiResult.suggestedRecommendations && callAiResult.suggestedRecommendations.length > 0 ? (
+                        callAiResult.suggestedRecommendations.map((rec: string, i: number) => (
+                          <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
+                            <span className="text-amber-500 font-bold mr-1.5 flex-shrink-0">?</span>
+                            <span>{rec}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">None</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                      Agreed Decisions (Confirmed)
                     </span>
                     <ul className="space-y-1">
                       {callAiResult.agreedDecisions && callAiResult.agreedDecisions.length > 0 ? (
                         callAiResult.agreedDecisions.map((dec: string, i: number) => (
                           <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
-                            <span className="text-emerald-600 font-bold mr-1.5">✓</span>
+                            <span className="text-emerald-600 font-bold mr-1.5 flex-shrink-0">✓</span>
                             <span>{dec}</span>
                           </li>
                         ))
@@ -929,7 +1017,7 @@ ${callAiResult.executiveSummary}
                       {callAiResult.followUpCommitments && callAiResult.followUpCommitments.length > 0 ? (
                         callAiResult.followUpCommitments.map((com: string, i: number) => (
                           <li key={i} className="flex items-start text-slate-700 dark:text-slate-300">
-                            <span className="text-teal-600 font-bold mr-1.5">→</span>
+                            <span className="text-teal-600 font-bold mr-1.5 flex-shrink-0">→</span>
                             <span>{com}</span>
                           </li>
                         ))

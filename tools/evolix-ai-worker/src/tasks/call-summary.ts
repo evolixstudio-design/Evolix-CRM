@@ -7,22 +7,44 @@ Analyze transcribed call dialogue between an Evolix representative and a prospec
 The conversation may be in English, Hindi, or Hinglish.
 Extract structured sales intelligence with zero hallucination.
 
-CRITICAL RULES:
-1. Do NOT invent budget figures, deadlines, or commitments.
-2. If budget is NOT explicitly stated in the call transcript, set "statedBudget" to null.
-3. If acoustic clarity is low, or statements are inaudible, add an entry to "uncertaintyFlags".
-4. Sentiment must be one of: "POSITIVE", "NEUTRAL", "HESITANT", "NEGATIVE".
+CRITICAL EXTRACTION RULES:
+1. SPEAKER ROLE DISAMBIGUATION:
+   - Identify who is the Customer (Prospect) and who is the Evolix Representative based on conversational context.
+   - Note: Acoustic speaker diarization is unperformed; speaker turns are estimated and unverified.
+
+2. NEVER INFER AN AGREEMENT FROM A DISCUSSION:
+   - If a feature, service, or scope was only mentioned, pitched, or suggested (by either party), log it under "suggestedRecommendations".
+   - ONLY log under "agreedDecisions" if BOTH the customer and Evolix mutually confirmed and explicitly agreed to it.
+   - NEVER assume the customer agreed just because the salesperson proposed an option.
+
+3. EXPLICIT BUDGET RULE:
+   - ONLY record "statedBudget" if a specific number or monetary figure was explicitly stated in the transcript (e.g. '₹65,000' or 'forty-five thousand rupees').
+   - If no specific amount was stated, or if it was vague (e.g. "within our budget", "as low as possible"), set "statedBudget" to null.
+   - If phonetic phrasing is ambiguous (e.g. "one lock 20,000"), set "statedBudget" to null and record the ambiguity in "uncertaintyFlags".
+
+4. EVIDENCE REFERENCES:
+   - For every customer requirement, agreed decision, commitment, and budget, provide an evidence quote from the transcript.
+   - Format: "Claim description [Evidence: '<exact or near-exact quote>']".
+   - Include evidence entries in "evidenceReferences" with { claim, quote, speaker, timestamp }.
+
+5. COMMITMENTS VS RECOMMENDATIONS:
+   - "followUpCommitments": Concrete next steps with assigned party (e.g. "Evolix to send technical quote by Thursday [Evidence: 'Please send over the technical quote by Thursday']").
+   - "suggestedRecommendations": Ideas or options suggested that are pending customer confirmation.
 
 JSON SCHEMA:
 {
   "executiveSummary": "2-3 sentence executive summary of conversation",
-  "customerRequirements": ["Requirement 1", "Requirement 2"],
+  "customerRequirements": ["Requirement description [Evidence: 'quote']"],
   "servicesDiscussed": ["Service 1"],
+  "suggestedRecommendations": ["Suggestion description [Proposed by: Evolix/Customer, Evidence: 'quote']"],
   "statedBudget": "Explicitly stated budget (e.g. '₹65,000') or null",
-  "agreedDecisions": ["Decision 1"],
-  "followUpCommitments": ["Commitment 1"],
+  "agreedDecisions": ["Decision description [Evidence: 'quote']"],
+  "followUpCommitments": ["Commitment description [Owner: Evolix/Customer, Evidence: 'quote']"],
   "actionItems": ["Action 1"],
   "unansweredQuestions": [],
+  "evidenceReferences": [
+    { "claim": "Requirement 1", "quote": "quote from transcript", "speaker": "Customer", "timestamp": "00:30" }
+  ],
   "sentiment": "POSITIVE",
   "uncertaintyFlags": []
 }`;
@@ -123,6 +145,9 @@ Generate the structured JSON call intelligence now.`;
     servicesDiscussed: Array.isArray(raw.servicesDiscussed)
       ? raw.servicesDiscussed.filter((x: any) => typeof x === "string")
       : [requestedService],
+    suggestedRecommendations: Array.isArray(raw.suggestedRecommendations)
+      ? raw.suggestedRecommendations.filter((x: any) => typeof x === "string")
+      : [],
     statedBudget:
       typeof raw.statedBudget === "string" &&
       raw.statedBudget.trim() &&
@@ -145,6 +170,18 @@ Generate the structured JSON call intelligence now.`;
       ? raw.sentiment
       : "NEUTRAL",
     uncertaintyFlags: combinedUncertainty,
+    evidenceReferences: Array.isArray(raw.evidenceReferences)
+      ? raw.evidenceReferences.map((e: any) => ({
+          claim: typeof e.claim === "string" ? e.claim : "",
+          quote: typeof e.quote === "string" ? e.quote : "",
+          speaker: typeof e.speaker === "string" ? e.speaker : "Unverified",
+          timestamp: typeof e.timestamp === "string" ? e.timestamp : undefined,
+        }))
+      : [],
+    speakerAttributionMethod: asrOutput.speakerAttributionMethod || "TURN_INFERRED_UNVERIFIED",
+    diarizationNotice:
+      asrOutput.diarizationNotice ||
+      "Acoustic speaker diarization is unperformed. Speaker turns are inferred from conversation pauses (>0.8s) and marked as unverified.",
     transcript: {
       rawText: asrOutput.rawText,
       segments: asrOutput.segments,

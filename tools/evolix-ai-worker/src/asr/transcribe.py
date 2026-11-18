@@ -63,7 +63,9 @@ def load_audio_array(file_path: str, target_sr: int = 16000) -> np.ndarray:
 def parse_args():
     parser = argparse.ArgumentParser(description="Evolix OS faster-whisper local ASR runner")
     parser.add_argument("--audio", required=True, help="Path to audio file (WAV, MP3, M4A, OGG)")
-    parser.add_argument("--model", default="tiny", choices=["tiny", "base", "small"], help="Whisper model size")
+    parser.add_argument("--model", default="small", choices=["tiny", "base", "small", "medium"], help="Whisper model size")
+    parser.add_argument("--compute-type", default="int8", choices=["int8", "float16", "float32", "int8_float16"], help="Quantization / compute precision")
+    parser.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"], help="Hardware compute device")
     parser.add_argument("--language", default=None, help="Language code hint ('hi', 'en', or None for auto)")
     parser.add_argument("--beam-size", type=int, default=5, help="Beam size for beam search")
     parser.add_argument("--vad", action="store_true", default=True, help="Enable Silero VAD filter")
@@ -85,8 +87,10 @@ def main():
         print(json.dumps({"error": f"faster-whisper is not installed in current environment: {str(e)}"}), file=sys.stderr)
         sys.exit(2)
 
-    # Initialize model with CPU INT8 quantization
-    model = WhisperModel(args.model, device="cpu", compute_type="int8")
+    # Initialize model with configurable device and quantization
+    device = args.device
+    compute_type = args.compute_type
+    model = WhisperModel(args.model, device=device, compute_type=compute_type)
 
     language_hint = None
     if args.language and args.language not in ("auto", "hinglish"):

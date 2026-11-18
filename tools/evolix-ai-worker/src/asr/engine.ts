@@ -24,6 +24,8 @@ export interface AsrTranscriptionOutput {
   durationSeconds: number;
   segments: CallTranscriptSegment[];
   uncertaintyFlags: string[];
+  speakerAttributionMethod?: string;
+  diarizationNotice?: string;
   telemetry?: {
     model: string;
     executionTimeSeconds: number;
@@ -277,7 +279,9 @@ export class AsrEngine {
       // 4. Execute Real Speech-To-Text via faster-whisper Python CLI
       const pythonPath = AsrEngine.getPythonPath();
       const scriptPath = AsrEngine.getTranscribeScriptPath();
-      const modelSize = options.modelSize || "tiny";
+      const modelSize = options.modelSize || process.env.WHISPER_MODEL || "small";
+      const computeType = process.env.WHISPER_COMPUTE_TYPE || "int8";
+      const device = process.env.WHISPER_DEVICE || "cpu";
       const languageHint = options.languageHint && options.languageHint !== "auto" && options.languageHint !== "hinglish"
         ? options.languageHint
         : undefined;
@@ -286,6 +290,8 @@ export class AsrEngine {
         scriptPath,
         "--audio", tempFilePath,
         "--model", modelSize,
+        "--compute-type", computeType,
+        "--device", device,
       ];
       if (languageHint) {
         args.push("--language", languageHint);
@@ -305,14 +311,14 @@ export class AsrEngine {
         throw new Error(`ASR engine execution failed: ${parsedOutput.error}`);
       }
 
-      // Assign speaker labels based on dialogue turn timing if not already set
-      let currentSpeaker = "Speaker 1 (Founder)";
+      // Neutral, unverified speaker turn estimation (Acoustic diarization disclaimer)
+      let currentSpeaker = "Speaker A (Unverified)";
       const attributedSegments = (parsedOutput.segments || []).map((seg: any, idx: number) => {
-        // Dialogue turn estimation: Alternate speakers on conversational pause > 1.2s
+        // Dialogue turn estimation: Alternate speakers on conversational pause > 0.8s
         if (idx > 0) {
           const prevSeg = parsedOutput.segments[idx - 1];
           if (seg.startSecond - prevSeg.endSecond > 0.8) {
-            currentSpeaker = currentSpeaker === "Speaker 1 (Founder)" ? "Speaker 2 (Customer)" : "Speaker 1 (Founder)";
+            currentSpeaker = currentSpeaker === "Speaker A (Unverified)" ? "Speaker B (Unverified)" : "Speaker A (Unverified)";
           }
         }
         return {
@@ -333,6 +339,9 @@ export class AsrEngine {
         durationSeconds: parsedOutput.durationSeconds,
         segments: attributedSegments,
         uncertaintyFlags: parsedOutput.uncertaintyFlags || [],
+        speakerAttributionMethod: "TURN_INTERVAL_ESTIMATION",
+        diarizationNotice:
+          "Speaker identities are unverified. Acoustic speaker diarization is unperformed; turns are estimated from speech pause intervals (>0.8s).",
         telemetry: parsedOutput.telemetry,
       };
     } finally {

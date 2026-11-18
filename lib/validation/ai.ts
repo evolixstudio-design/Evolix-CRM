@@ -79,6 +79,7 @@ export const callSummaryResultSchema = z.object({
   durationSeconds: z.number().nonnegative(),
   customerRequirements: z.array(z.string()).default([]),
   servicesDiscussed: z.array(z.string()).default([]),
+  suggestedRecommendations: z.array(z.string()).default([]),
   statedBudget: z.string().nullable().default(null),
   agreedDecisions: z.array(z.string()).default([]),
   followUpCommitments: z.array(z.string()).default([]),
@@ -86,6 +87,16 @@ export const callSummaryResultSchema = z.object({
   unansweredQuestions: z.array(z.string()).default([]),
   sentiment: z.enum(["POSITIVE", "NEUTRAL", "HESITANT", "NEGATIVE"]).default("NEUTRAL"),
   uncertaintyFlags: z.array(z.string()).default([]),
+  evidenceReferences: z.array(
+    z.object({
+      claim: z.string(),
+      quote: z.string(),
+      speaker: z.string().optional(),
+      timestamp: z.string().optional(),
+    })
+  ).default([]),
+  speakerAttributionMethod: z.string().default("TURN_INFERRED_UNVERIFIED"),
+  diarizationNotice: z.string().optional(),
   transcript: z.object({
     rawText: z.string(),
     segments: z.array(callTranscriptSegmentSchema).default([]),

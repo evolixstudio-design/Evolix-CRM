@@ -33,12 +33,19 @@ export interface LeadSummaryResult {
 }
 
 export interface CallTranscriptSegment {
-  speaker: string;
+  speaker: string; // e.g. "Speaker A (Unverified)" or "Speaker B (Unverified)"
   text: string;
   startSecond: number;
   endSecond: number;
   confidence: number;
   language: string;
+}
+
+export interface EvidenceReference {
+  claim: string;
+  quote: string;
+  speaker?: string;
+  timestamp?: string;
 }
 
 export interface CallSummaryResult {
@@ -48,6 +55,7 @@ export interface CallSummaryResult {
   durationSeconds: number;
   customerRequirements: string[];
   servicesDiscussed: string[];
+  suggestedRecommendations?: string[];
   statedBudget: string | null;
   agreedDecisions: string[];
   followUpCommitments: string[];
@@ -55,6 +63,9 @@ export interface CallSummaryResult {
   unansweredQuestions: string[];
   sentiment: "POSITIVE" | "NEUTRAL" | "HESITANT" | "NEGATIVE";
   uncertaintyFlags: string[];
+  evidenceReferences?: EvidenceReference[];
+  speakerAttributionMethod?: string;
+  diarizationNotice?: string;
   transcript: {
     rawText: string;
     segments: CallTranscriptSegment[];
