@@ -249,7 +249,12 @@ export async function reconcileMonthlyAttendance(
     const userLeaves = leaves.filter((l) => l.userId === u.id);
 
     const setting = u.salarySetting;
-    const scheduledDays = setting?.scheduledDaysBasis || 26;
+    let scheduledDays = setting?.scheduledDaysBasis || 26;
+    if (setting?.calculationBasis === PayrollCalculationBasis.CALENDAR_DAYS) {
+      scheduledDays = totalDaysInMonth;
+    } else if (setting?.calculationBasis === PayrollCalculationBasis.WORKING_DAYS) {
+      scheduledDays = Math.max(1, totalDaysInMonth - 4); // Standard weekly off exclusion
+    }
 
     let presentDays = 0;
     let halfDays = 0;
@@ -259,15 +264,19 @@ export async function reconcileMonthlyAttendance(
 
     userAtts.forEach((att) => {
       if (att.checkIn && att.checkOut) {
-        if (att.status === "HALF_DAY" || (att.durationMinutes && att.durationMinutes < 240)) {
+        if (att.status === "HALF_DAY") {
           halfDays += 1;
+        } else if (att.durationMinutes && att.durationMinutes < 240) {
+          unresolvedExceptions.push(`Shift under 4h on ${att.date.toISOString().split("T")[0]} (${att.durationMinutes} mins) - Flagged for Founder Review`);
+          // Founder safety: Do not automatically dock salary without human review
+          presentDays += 1;
         } else {
           presentDays += 1;
         }
       } else if (att.checkIn && !att.checkOut) {
         missingPunches += 1;
         unresolvedExceptions.push(`Missing checkout on ${att.date.toISOString().split("T")[0]}`);
-        halfDays += 1; // default to half-day until regularized
+        halfDays += 1; // provisional default until regularized
       } else if (att.status === "HALF_DAY") {
         halfDays += 1;
       }
@@ -586,6 +595,13 @@ export async function updatePayrollRunStatus(
     throw AppError.badRequest("Locked payroll runs cannot be modified or unlocked.");
   }
 
+  // Prevent marking shadow mode runs as PAID without explicit compliance graduation
+  if (existing.isShadowMode && targetStatus === PayrollRunStatus.PAID) {
+    throw AppError.badRequest(
+      "Shadow-mode payroll runs cannot be marked as PAID. Explicit founder compliance approval is required to graduate from shadow mode."
+    );
+  }
+
   const updateData: any = { status: targetStatus };
 
   if (targetStatus === PayrollRunStatus.APPROVED) {
@@ -628,6 +644,13 @@ export async function recordPayslipPayment(
   });
   if (!payslip) {
     throw AppError.notFound("Payslip not found.");
+  }
+
+  // Guarantee zero automated or unapproved bank payouts while run is in shadow mode
+  if (payslip.payrollRun.isShadowMode && paymentData.status === PayrollPaymentStatus.PAID) {
+    throw AppError.badRequest(
+      "Cannot record bank disbursement on a shadow-mode payroll run. Formal compliance and founder signoff required."
+    );
   }
 
   return await prisma.payslip.update({

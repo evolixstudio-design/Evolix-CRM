@@ -17,6 +17,7 @@ export interface AttendanceItem {
   status: AttendanceStatusType;
   notes: string | null;
   durationMinutes: number | null;
+  isNfcVerified?: boolean;
   createdAt: string;
   updatedAt: string;
 }

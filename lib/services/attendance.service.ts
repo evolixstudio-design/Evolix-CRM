@@ -66,6 +66,24 @@ export function formatISTTime(date: Date | null): string | null {
 }
 
 /**
+ * ATTENDANCE POLICY CONFIGURATION (Sprint 11)
+ * Replaces unapproved automatic salary-affecting thresholds with configurable reviewed policies.
+ */
+export interface AttendancePolicyConfig {
+  halfDayThresholdMinutes: number;
+  gracePeriodMinutes: number;
+  enableAutoHalfDayDowngrade: boolean;
+  requireReasonForManualCorrection: boolean;
+}
+
+export const ATTENDANCE_POLICY: AttendancePolicyConfig = {
+  halfDayThresholdMinutes: 240, // 4 hours
+  gracePeriodMinutes: 15,
+  enableAutoHalfDayDowngrade: false, // Prevents unapproved automatic salary-affecting docking
+  requireReasonForManualCorrection: true,
+};
+
+/**
  * Format raw Prisma Attendance record into frontend AttendanceItem
  */
 export function formatAttendance(record: any): AttendanceItem {
@@ -74,6 +92,10 @@ export function formatAttendance(record: any): AttendanceItem {
     const diffMs = new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime();
     durMins = Math.max(0, Math.floor(diffMs / 60000));
   }
+
+  const isNfcVerified = Array.isArray(record.nfcScanLogs)
+    ? record.nfcScanLogs.some((l: any) => l.status === "SUCCESS" && !!l.tagId)
+    : Boolean(record.notes && record.notes.includes("NFC Tap:"));
 
   return {
     id: record.id,
@@ -90,6 +112,7 @@ export function formatAttendance(record: any): AttendanceItem {
     status: record.status as AttendanceStatusType,
     notes: record.notes || null,
     durationMinutes: durMins,
+    isNfcVerified,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
@@ -145,6 +168,12 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
   const todayStart = getCurrentShiftDate();
   const now = new Date();
 
+  // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
+  if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
+    throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
+  }
+  const stampedNote = notes ? `[MANUAL WEB PUNCH] ${notes.trim()}` : `[MANUAL WEB PUNCH]`;
+
   const existing = await prisma.attendance.findUnique({
     where: {
       userId_date: {
@@ -165,7 +194,7 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
       data: {
         checkIn: now,
         status: AttendanceStatus.PRESENT,
-        notes: notes || existing.notes,
+        notes: existing.notes ? `${existing.notes} | ${stampedNote}` : stampedNote,
       },
       include: {
         user: { select: { id: true, name: true, email: true, role: true } },
@@ -178,7 +207,7 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
         date: todayStart,
         checkIn: now,
         status: AttendanceStatus.PRESENT,
-        notes: notes || null,
+        notes: stampedNote,
       },
       include: {
         user: { select: { id: true, name: true, email: true, role: true } },
@@ -195,6 +224,12 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
 export async function checkOutUser(user: AuthUser, notes?: string | null) {
   const todayStart = getCurrentShiftDate();
   const now = new Date();
+
+  // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
+  if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
+    throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
+  }
+  const stampedNote = notes ? `[MANUAL WEB CHECKOUT] ${notes.trim()}` : `[MANUAL WEB CHECKOUT]`;
 
   const existing = await prisma.attendance.findUnique({
     where: {
@@ -217,22 +252,28 @@ export async function checkOutUser(user: AuthUser, notes?: string | null) {
   const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
   const durationMins = Math.floor(diffMs / 60000);
 
-  // If working duration is less than 4 hours (240 mins), set HALF_DAY status
+  // Replaced unapproved automatic salary-affecting half-day rule with configurable policy:
   let newStatus: AttendanceStatus = existing.status;
-  if (durationMins < 240 && existing.status === AttendanceStatus.PRESENT) {
-    newStatus = AttendanceStatus.HALF_DAY;
+  let durationAudit = "";
+  if (durationMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
+    if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
+      newStatus = AttendanceStatus.HALF_DAY;
+    } else {
+      durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(durationMins / 60)}h ${durationMins % 60}m - Pending Founder Review]`;
+    }
   }
+
+  const finalNotes = existing.notes
+    ? `${existing.notes} | ${stampedNote}${durationAudit}`
+    : `${stampedNote}${durationAudit}`;
 
   const updated = await prisma.attendance.update({
     where: { id: existing.id },
     data: {
       checkOut: now,
       status: newStatus,
-      notes: notes
-        ? existing.notes
-          ? `${existing.notes} | Checkout: ${notes}`
-          : notes
-        : existing.notes,
+      durationMinutes: durationMins,
+      notes: finalNotes,
     },
     include: {
       user: { select: { id: true, name: true, email: true, role: true } },
@@ -348,6 +389,7 @@ export async function getAttendanceList(
 
 /**
  * Co-Founder Edit/Update Attendance Record
+ * Strictly enforces documented reason and transparent audit trail.
  */
 export async function updateAttendanceRecord(
   user: AuthUser,
@@ -364,11 +406,33 @@ export async function updateAttendanceRecord(
     throw AppError.notFound("Attendance record not found.");
   }
 
-  const updateData: any = {};
+  const reason = data.reason?.trim();
+  if (ATTENDANCE_POLICY.requireReasonForManualCorrection && (!reason || reason.length < 5)) {
+    throw new AppError(
+      "A documented reason (minimum 5 characters) is required for manual attendance correction.",
+      400,
+      "BAD_REQUEST"
+    );
+  }
+
+  const auditStamp = `[REGULARIZED by ${user.name} on ${new Date().toISOString()}: ${reason || "Founder Review"}]`;
+  const combinedNotes = data.notes !== undefined
+    ? data.notes ? `${data.notes} | ${auditStamp}` : auditStamp
+    : existing.notes ? `${existing.notes} | ${auditStamp}` : auditStamp;
+
+  const updateData: any = {
+    notes: combinedNotes,
+  };
   if (data.status) updateData.status = data.status as AttendanceStatus;
-  if (data.notes !== undefined) updateData.notes = data.notes;
   if (data.checkIn !== undefined) updateData.checkIn = data.checkIn ? new Date(data.checkIn) : null;
   if (data.checkOut !== undefined) updateData.checkOut = data.checkOut ? new Date(data.checkOut) : null;
+
+  const effIn = updateData.checkIn !== undefined ? updateData.checkIn : existing.checkIn;
+  const effOut = updateData.checkOut !== undefined ? updateData.checkOut : existing.checkOut;
+  if (effIn && effOut) {
+    const diffMs = effOut.getTime() - effIn.getTime();
+    updateData.durationMinutes = Math.max(0, Math.floor(diffMs / 60000));
+  }
 
   const updated = await prisma.attendance.update({
     where: { id: attendanceId },

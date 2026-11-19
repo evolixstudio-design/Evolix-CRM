@@ -13,6 +13,7 @@ export const attendanceUpdateSchema = z.object({
   checkIn: z.string().optional().nullable(),
   checkOut: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  reason: z.string().min(5, "A documented reason (minimum 5 characters) is required for manual attendance correction").optional(),
 });
 
 export const attendanceQuerySchema = z.object({
