@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   CheckCircle2,
   LogOut,
@@ -18,21 +18,71 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { NfcTapResponse } from "@/types/nfc";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
-export const fetchCache = "force-no-store";
+// Error Boundary to prevent any blank white screen on unexpected mobile browser crashes
+class TapErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: string | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
 
-export default function NfcTapPage() {
-  const params = useParams();
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error: error?.message || "An unexpected client error occurred." };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("NFC Tap Client Error:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#FAFAF8] text-slate-900 flex flex-col justify-center items-center p-6 font-sans">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-xl border border-rose-100 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto">
+              <AlertCircle className="h-8 w-8" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">NFC Validation Interrupted</h2>
+            <p className="text-xs text-rose-600 font-medium">{this.state.error}</p>
+            <Button
+              onClick={() => {
+                this.setState({ hasError: false, error: null });
+                window.location.reload();
+              }}
+              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs"
+            >
+              Reload Page
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function NfcTapContent({ initialToken }: { initialToken?: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const nextParams = useParams();
 
-  // Safely extract token from route params or pathname fallback
-  const pathnameToken = typeof window !== "undefined"
-    ? window.location.pathname.split("/").filter(Boolean).pop()
-    : "";
-  const token = ((params?.token as string) || pathnameToken || "").trim();
-  const isTestMode = searchParams.get("test") === "true";
+  // Robust multi-fallback token extraction
+  const token = React.useMemo(() => {
+    if (initialToken) return initialToken.trim();
+    if (nextParams?.token && typeof nextParams.token === "string") return nextParams.token.trim();
+    if (typeof window !== "undefined") {
+      const parts = window.location.pathname.split("/").filter(Boolean);
+      return (parts.pop() || "").trim();
+    }
+    return "";
+  }, [initialToken, nextParams]);
+
+  // Read test mode safely without useSearchParams hook
+  const isTestMode = React.useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("test") === "true";
+  }, []);
 
   const [isLoading, setIsLoading] = React.useState(true);
   const [isUnauthenticated, setIsUnauthenticated] = React.useState(false);
@@ -43,7 +93,7 @@ export default function NfcTapPage() {
 
   const executedRef = React.useRef(false);
 
-  // Surface retry button if network latency > 4 seconds
+  // Surface retry hint if network latency exceeds 4 seconds
   React.useEffect(() => {
     if (!isLoading) {
       setShowDelayedHint(false);
@@ -387,5 +437,21 @@ export default function NfcTapPage() {
         Evolix OS • NFC Desk & Exit Sensor Network • Protected by Session Authorization
       </footer>
     </div>
+  );
+}
+
+export default function NfcTapPage({ params }: { params?: { token?: string } }) {
+  return (
+    <TapErrorBoundary>
+      <React.Suspense
+        fallback={
+          <div className="min-h-screen bg-[#FAFAF8] flex items-center justify-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-orange-500" />
+          </div>
+        }
+      >
+        <NfcTapContent initialToken={params?.token} />
+      </React.Suspense>
+    </TapErrorBoundary>
   );
 }

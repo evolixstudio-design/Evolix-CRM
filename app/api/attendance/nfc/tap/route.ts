@@ -16,12 +16,18 @@ export async function POST(request: Request) {
 
     // CSRF / Origin Verification
     const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
     if (origin && host) {
       try {
         const originUrl = new URL(origin);
-        // Allow matching host or local dev origin
-        if (originUrl.host !== host && !originUrl.hostname.includes("localhost") && !originUrl.hostname.includes("127.0.0.1")) {
+        const hostHeader = host.split(",")[0].trim().split(":")[0];
+        const originHost = originUrl.hostname;
+        if (
+          originHost !== hostHeader &&
+          !originHost.includes("evolix") &&
+          !originHost.includes("localhost") &&
+          !originHost.includes("127.0.0.1")
+        ) {
           throw AppError.forbidden("Cross-origin tap submission rejected.");
         }
       } catch (err: any) {

@@ -11,6 +11,7 @@ import {
   Calendar,
   AlertCircle,
   Radio,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,8 @@ export default function AttendancePage() {
   const [isNfcModalOpen, setIsNfcModalOpen] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = React.useState<string>("");
   const [errorMsg, setErrorMsg] = React.useState("");
 
   // Check In/Out Notes
@@ -90,6 +93,56 @@ export default function AttendancePage() {
     }
   }, [selectedUserFilter, statusFilter, startDateFilter, endDateFilter]);
 
+  // Silent background refresh for seamless live updates without UI flicker
+  const refreshAttendanceSilently = React.useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (selectedUserFilter) params.append("userId", selectedUserFilter);
+      if (statusFilter) params.append("status", statusFilter);
+      if (startDateFilter) params.append("startDate", startDateFilter);
+      if (endDateFilter) params.append("endDate", endDateFilter);
+
+      const [attRes, todayRes] = await Promise.all([
+        fetch(`/api/attendance?${params.toString()}`, { cache: "no-store" }),
+        fetch("/api/attendance/today", { cache: "no-store" }),
+      ]);
+
+      if (attRes.ok) {
+        const attJson = await attRes.json();
+        if (attJson.success && attJson.data) {
+          setAttendanceList(attJson.data.records);
+          setSummary(attJson.data.summary);
+        }
+      }
+
+      if (todayRes.ok) {
+        const todayJson = await todayRes.json();
+        if (todayJson.success && todayJson.data) {
+          setTodayStatus(todayJson.data);
+        }
+      }
+
+      const now = new Date();
+      setLastRefreshedAt(
+        now.toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+          timeZone: "Asia/Kolkata",
+        })
+      );
+    } catch {
+      // Ignore background fetch errors
+    }
+  }, [selectedUserFilter, statusFilter, startDateFilter, endDateFilter]);
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    await refreshAttendanceSilently();
+    setIsRefreshing(false);
+  };
+
   const fetchTeamUsers = async () => {
     try {
       const res = await fetch("/api/team");
@@ -106,11 +159,30 @@ export default function AttendancePage() {
     fetchUser();
     fetchTodayStatus();
     fetchTeamUsers();
+
+    const now = new Date();
+    setLastRefreshedAt(
+      now.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+        timeZone: "Asia/Kolkata",
+      })
+    );
   }, []);
 
   React.useEffect(() => {
     fetchAttendanceRecords();
   }, [fetchAttendanceRecords]);
+
+  // Live Auto-Refresh every 4 seconds
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      refreshAttendanceSilently();
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [refreshAttendanceSilently]);
 
   const handleCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,7 +272,31 @@ export default function AttendancePage() {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center flex-wrap gap-2">
+          {/* Live Auto-Refresh Status Pill */}
+          <div className="flex items-center gap-1.5 bg-white border border-[#ede8df] px-2.5 py-1.5 rounded-xl text-xs text-stone-600 shadow-xs">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="font-semibold text-[11px] text-stone-700">Live Auto-Sync (4s)</span>
+            {lastRefreshedAt && (
+              <span className="text-[10px] text-stone-400 hidden sm:inline">• {lastRefreshedAt}</span>
+            )}
+          </div>
+
+          {/* Manual Refresh Button */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="text-xs font-bold border-[#ede8df] text-stone-700 bg-white hover:bg-[#faf8f5] rounded-xl flex items-center gap-1.5 shadow-xs"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-[#c2410c]" : ""}`} />
+            <span>Refresh</span>
+          </Button>
+
           {user?.role === "CO_FOUNDER" && (
             <Button
               variant="outline"
