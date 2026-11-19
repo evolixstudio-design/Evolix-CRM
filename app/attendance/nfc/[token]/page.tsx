@@ -24,31 +24,75 @@ export default function NfcTapPage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = (params?.token as string) || "";
+
+  // Safely extract token from params or directly from pathname fallback
+  const pathnameToken = typeof window !== "undefined"
+    ? window.location.pathname.split("/").filter(Boolean).pop()
+    : "";
+  const token = ((params?.token as string) || pathnameToken || "").trim();
   const isTestMode = searchParams.get("test") === "true";
 
   const [isLoading, setIsLoading] = React.useState(true);
   const [currentUser, setCurrentUser] = React.useState<any>(null);
   const [tapResult, setTapResult] = React.useState<NfcTapResponse | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-  const [hasExecuted, setHasExecuted] = React.useState(false);
+  const [retryCount, setRetryCount] = React.useState(0);
+  const [showDelayedHint, setShowDelayedHint] = React.useState(false);
+
+  // Refs prevent React strict-mode unmount race conditions
+  const executedRef = React.useRef(false);
+  const isMountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Show a helpful hint if mobile cell network takes > 4s
+  React.useEffect(() => {
+    if (!isLoading) {
+      setShowDelayedHint(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (isMountedRef.current && isLoading) {
+        setShowDelayedHint(true);
+      }
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
 
   // Authenticate session and trigger automatic tap submission
   React.useEffect(() => {
-    if (!token || hasExecuted) return;
+    if (!token) {
+      setIsLoading(false);
+      setErrorMsg("No NFC tag token detected in URL. Please scan a valid registered Evolix NFC tag.");
+      return;
+    }
 
-    let isMounted = true;
+    if (executedRef.current) return;
+    executedRef.current = true;
 
     async function executeNfcTap() {
-      setHasExecuted(true);
       setIsLoading(true);
       setErrorMsg(null);
+      setShowDelayedHint(false);
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
 
       try {
         // 1. Verify Active Session
-        const authRes = await fetch("/api/auth/me");
+        const authRes = await fetch("/api/auth/me", {
+          signal: controller.signal,
+          headers: { "Cache-Control": "no-cache" },
+        });
+
         if (!authRes.ok || authRes.status === 401) {
-          if (isMounted) {
+          if (isMountedRef.current) {
+            setCurrentUser(null);
             setIsLoading(false);
           }
           return;
@@ -56,17 +100,25 @@ export default function NfcTapPage() {
 
         const authJson = await authRes.json();
         if (!authJson.success || !authJson.data) {
-          if (isMounted) setIsLoading(false);
+          if (isMountedRef.current) {
+            setCurrentUser(null);
+            setIsLoading(false);
+          }
           return;
         }
 
-        if (isMounted) setCurrentUser(authJson.data);
+        if (isMountedRef.current) {
+          setCurrentUser(authJson.data);
+        }
 
         // If in safe Test Simulation Mode, execute read-only check (zero mutations)
         if (isTestMode) {
-          const statusRes = await fetch(`/api/attendance/nfc/status?token=${token}`);
+          const statusRes = await fetch(`/api/attendance/nfc/status?token=${encodeURIComponent(token)}`, {
+            signal: controller.signal,
+            headers: { "Cache-Control": "no-cache" },
+          });
           const statusJson = await statusRes.json();
-          if (isMounted) {
+          if (isMountedRef.current) {
             if (statusJson.success && statusJson.data?.valid) {
               const tagInfo = statusJson.data.tag;
               setTapResult({
@@ -87,13 +139,17 @@ export default function NfcTapPage() {
         // 2. Execute Authenticated NFC Tap (State-Mutating)
         const tapRes = await fetch("/api/attendance/nfc/tap", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-cache",
+          },
           body: JSON.stringify({ token }),
+          signal: controller.signal,
         });
 
         const tapJson = await tapRes.json();
 
-        if (isMounted) {
+        if (isMountedRef.current) {
           if (tapJson.data) {
             setTapResult(tapJson.data);
           } else {
@@ -101,20 +157,31 @@ export default function NfcTapPage() {
           }
         }
       } catch (err: any) {
-        if (isMounted) {
-          setErrorMsg(err.message || "A network error occurred while communicating with the server.");
+        if (isMountedRef.current) {
+          if (err.name === "AbortError") {
+            setErrorMsg("Request timed out. Please verify your network connection and tap again.");
+          } else {
+            setErrorMsg(err.message || "A network error occurred while communicating with the server.");
+          }
         }
       } finally {
-        if (isMounted) setIsLoading(false);
+        clearTimeout(timeoutId);
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
       }
     }
 
     executeNfcTap();
+  }, [token, isTestMode, retryCount]);
 
-    return () => {
-      isMounted = false;
-    };
-  }, [token, hasExecuted, isTestMode]);
+  const handleRetry = () => {
+    executedRef.current = false;
+    setErrorMsg(null);
+    setTapResult(null);
+    setIsLoading(true);
+    setRetryCount((c) => c + 1);
+  };
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-slate-900 flex flex-col justify-between p-4 sm:p-6 font-sans">
@@ -158,6 +225,22 @@ export default function NfcTapPage() {
                   Verifying authenticated identity and recording shift timestamp...
                 </p>
               </div>
+
+              {showDelayedHint && (
+                <div className="pt-3 animate-fade-in space-y-2">
+                  <p className="text-[11px] text-amber-600 font-medium">
+                    Connection taking longer than usual...
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRetry}
+                    className="text-xs border-amber-300 text-amber-800 bg-amber-50/60 hover:bg-amber-100"
+                  >
+                    Retry Tap Now
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -304,15 +387,22 @@ export default function NfcTapPage() {
                 <h2 className="text-lg font-bold text-slate-900">Attendance Error</h2>
                 <p className="text-xs text-rose-600 font-medium">{errorMsg}</p>
               </div>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setHasExecuted(false);
-                }}
-                className="text-xs"
-              >
-                Try Again
-              </Button>
+              <div className="flex items-center gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  onClick={handleRetry}
+                  className="text-xs"
+                >
+                  Try Again
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => router.push("/attendance")}
+                  className="text-xs text-slate-500"
+                >
+                  Attendance Dashboard
+                </Button>
+              </div>
             </div>
           )}
         </div>
