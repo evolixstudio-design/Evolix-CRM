@@ -51,6 +51,11 @@ const coFounderOnlyRoutes = [
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // Dedicated NFC tap screen handles its own session verification and responsive login prompt
+  if (pathname.startsWith("/attendance/nfc")) {
+    return NextResponse.next();
+  }
+
   const isProtectedRoute = protectedRoutes.some((route) =>
     pathname.startsWith(route)
   );
