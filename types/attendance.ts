@@ -33,6 +33,11 @@ export interface TodayAttendanceStatus {
 
 export interface AttendanceSummary {
   totalRecords: number;
+  totalActiveTeam?: number;
+  presentToday?: number;
+  absentToday?: number;
+  halfDayToday?: number;
+  leaveToday?: number;
   presentCount: number;
   absentCount: number;
   halfDayCount: number;

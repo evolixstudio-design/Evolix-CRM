@@ -281,7 +281,7 @@ export async function getAttendanceList(
     }
   }
 
-  const [total, rawRecords, stats] = await Promise.all([
+  const [total, rawRecords, stats, totalActiveUsers, todayAttendanceRecords] = await Promise.all([
     prisma.attendance.count({ where }),
     prisma.attendance.findMany({
       where,
@@ -297,7 +297,17 @@ export async function getAttendanceList(
       where,
       _count: { status: true },
     }),
+    prisma.user.count({ where: { isActive: true } }),
+    prisma.attendance.findMany({
+      where: { date: getCurrentShiftDate() },
+      select: { userId: true, status: true },
+    }),
   ]);
+
+  const presentToday = todayAttendanceRecords.filter((r) => r.status === AttendanceStatus.PRESENT).length;
+  const halfDayToday = todayAttendanceRecords.filter((r) => r.status === AttendanceStatus.HALF_DAY).length;
+  const leaveToday = todayAttendanceRecords.filter((r) => r.status === AttendanceStatus.LEAVE).length;
+  const absentToday = Math.max(0, totalActiveUsers - presentToday - halfDayToday - leaveToday);
 
   const records = rawRecords.map((r) => formatAttendance(r));
   const totalPages = Math.ceil(total / limit) || 1;
@@ -319,6 +329,11 @@ export async function getAttendanceList(
     records,
     summary: {
       totalRecords: total,
+      totalActiveTeam: totalActiveUsers,
+      presentToday,
+      halfDayToday,
+      absentToday,
+      leaveToday,
       presentCount,
       absentCount,
       halfDayCount,

@@ -334,28 +334,54 @@ export default function AttendancePage() {
         {summary && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
-              <span className="text-[10px] text-stone-400 font-semibold uppercase block">Total Team</span>
-              <span className="text-xl font-black text-stone-900 block">{summary.totalRecords}</span>
+              <span className="text-[10px] text-stone-400 font-semibold uppercase block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter ? "Filtered Records" : "Total Team"}
+              </span>
+              <span className="text-xl font-black text-stone-900 block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter
+                  ? summary.totalRecords
+                  : (summary.totalActiveTeam ?? summary.totalRecords)}
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
-              <span className="text-[10px] text-emerald-600 font-semibold uppercase block">Present</span>
-              <span className="text-xl font-black text-emerald-700 block">{summary.presentCount}</span>
+              <span className="text-[10px] text-emerald-600 font-semibold uppercase block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter ? "Present Records" : "Present Today"}
+              </span>
+              <span className="text-xl font-black text-emerald-700 block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter
+                  ? summary.presentCount
+                  : (summary.presentToday ?? summary.presentCount)}
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
               <span className="text-[10px] text-[#c2410c] font-semibold uppercase block">Half Day</span>
-              <span className="text-xl font-black text-[#c2410c] block">{summary.halfDayCount}</span>
+              <span className="text-xl font-black text-[#c2410c] block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter
+                  ? summary.halfDayCount
+                  : (summary.halfDayToday ?? summary.halfDayCount)}
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
-              <span className="text-[10px] text-rose-600 font-semibold uppercase block">Absent</span>
-              <span className="text-xl font-black text-rose-700 block">{summary.absentCount}</span>
+              <span className="text-[10px] text-rose-600 font-semibold uppercase block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter ? "Absent Records" : "Pending / Absent"}
+              </span>
+              <span className="text-xl font-black text-rose-700 block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter
+                  ? summary.absentCount
+                  : (summary.absentToday ?? summary.absentCount)}
+              </span>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-[#ede8df] shadow-xs space-y-1">
               <span className="text-[10px] text-stone-500 font-semibold uppercase block">On Leave</span>
-              <span className="text-xl font-black text-stone-800 block">{summary.leaveCount}</span>
+              <span className="text-xl font-black text-stone-800 block">
+                {selectedUserFilter || statusFilter || startDateFilter || endDateFilter
+                  ? summary.leaveCount
+                  : (summary.leaveToday ?? summary.leaveCount)}
+              </span>
             </div>
           </div>
         )}
