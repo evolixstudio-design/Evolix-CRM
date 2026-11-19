@@ -18,6 +18,7 @@ import {
   Globe,
   KeyRound,
   MessageSquare,
+  Receipt,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +34,7 @@ export interface NavItem {
 const navItems: NavItem[] = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "Attendance", href: "/attendance", icon: UserCheck },
+  { name: "Payroll", href: "/payroll", icon: Receipt },
   { name: "Workboard", href: "/workboard", icon: CheckSquare, roles: ["CO_FOUNDER"] },
   { name: "Leads", href: "/leads", icon: Target, roles: ["CO_FOUNDER"] },
   { name: "Quotations", href: "/quotations", icon: CreditCard, roles: ["CO_FOUNDER"] },

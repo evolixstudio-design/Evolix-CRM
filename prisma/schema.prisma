@@ -508,6 +508,15 @@ model User {
   createdDomains        DomainRecord[]            @relation("CreatedDomains")
   updatedWhatsAppConfigs WhatsAppConfig[]         @relation("WhatsAppConfigUpdater")
   createdAiJobs         AiJob[]                   @relation("CreatedAiJobs")
+  salarySetting         EmployeeSalarySetting?    @relation("UserSalarySetting")
+  salaryRevisions       SalaryRevisionHistory[]   @relation("UserSalaryRevisions")
+  salaryChangesMade     SalaryRevisionHistory[]   @relation("SalaryChangedBy")
+  payrollRunsCreated    PayrollRun[]              @relation("PayrollCreator")
+  payrollRunsApproved   PayrollRun[]              @relation("PayrollApprover")
+  payrollRunsLocked     PayrollRun[]              @relation("PayrollLocker")
+  payslips              Payslip[]                 @relation("UserPayslips")
+  leaveRequests         LeaveRequest[]            @relation("UserLeaveRequests")
+  reviewedLeaveRequests LeaveRequest[]            @relation("LeaveReviewer")
 
   @@index([role])
   @@index([isActive])
@@ -1974,4 +1983,191 @@ model AiJob {
   @@index([taskType, status])
   @@index([createdById])
   @@map("ai_jobs")
+}
+
+// ==========================================
+// PAYROLL & LEAVE MANAGEMENT (SPRINT 9 / DEC 2026)
+// ==========================================
+
+enum PayrollRunStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  LOCKED
+  PAID
+}
+
+enum PayrollPaymentStatus {
+  UNPAID
+  PROCESSING
+  PAID
+}
+
+enum PayrollCalculationBasis {
+  CALENDAR_DAYS
+  FIXED_26_DAYS
+  WORKING_DAYS
+}
+
+enum LeaveType {
+  PAID
+  UNPAID
+  CASUAL
+  SICK
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model EmployeeSalarySetting {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  userId                  String                  @unique @db.Uuid
+  baseSalary              Decimal                 @default(0) @db.Decimal(12, 2)
+  hra                     Decimal                 @default(0) @db.Decimal(12, 2)
+  specialAllowance        Decimal                 @default(0) @db.Decimal(12, 2)
+  otherAllowances         Decimal                 @default(0) @db.Decimal(12, 2)
+  effectiveDate           DateTime                @default(now())
+  calculationBasis        PayrollCalculationBasis @default(FIXED_26_DAYS)
+  scheduledDaysBasis      Int                     @default(26)
+  paidLeaveMonthlyQuota   Decimal                 @default(1.5) @db.Decimal(4, 1)
+  pfDeduction             Boolean                 @default(false)
+  pfEmployeeRate          Decimal                 @default(12.0) @db.Decimal(5, 2)
+  ptDeduction             Boolean                 @default(false)
+  ptMonthlyAmount         Decimal                 @default(200.0) @db.Decimal(10, 2)
+  tdsMonthlyAmount        Decimal                 @default(0) @db.Decimal(10, 2)
+  isShadowMode            Boolean                 @default(true)
+  notes                   String?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  user                    User                    @relation("UserSalarySetting", fields: [userId], references: [id], onDelete: Cascade)
+  revisions               SalaryRevisionHistory[]
+
+  @@map("employee_salary_settings")
+}
+
+model SalaryRevisionHistory {
+  id              String                @id @default(uuid()) @db.Uuid
+  salarySettingId String                @db.Uuid
+  userId          String                @db.Uuid
+  changedById     String                @db.Uuid
+  previousBase    Decimal               @db.Decimal(12, 2)
+  newBase         Decimal               @db.Decimal(12, 2)
+  previousGross   Decimal               @db.Decimal(12, 2)
+  newGross        Decimal               @db.Decimal(12, 2)
+  reason          String?
+  effectiveDate   DateTime
+  createdAt       DateTime              @default(now())
+
+  salarySetting   EmployeeSalarySetting @relation(fields: [salarySettingId], references: [id], onDelete: Cascade)
+  user            User                  @relation("UserSalaryRevisions", fields: [userId], references: [id], onDelete: Cascade)
+  changedBy       User                  @relation("SalaryChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([salarySettingId])
+  @@map("salary_revision_history")
+}
+
+model PayrollRun {
+  id              String           @id @default(uuid()) @db.Uuid
+  month           Int
+  year            Int
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          PayrollRunStatus @default(DRAFT)
+  isShadowMode    Boolean          @default(true)
+  totalGross      Decimal          @default(0) @db.Decimal(14, 2)
+  totalDeductions Decimal          @default(0) @db.Decimal(14, 2)
+  totalNet        Decimal          @default(0) @db.Decimal(14, 2)
+  totalEmployees  Int              @default(0)
+  notes           String?
+  createdById     String           @db.Uuid
+  approvedById    String?          @db.Uuid
+  approvedAt      DateTime?
+  lockedById      String?          @db.Uuid
+  lockedAt        DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  createdBy       User             @relation("PayrollCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy      User?            @relation("PayrollApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  lockedBy        User?            @relation("PayrollLocker", fields: [lockedById], references: [id], onDelete: SetNull)
+  payslips        Payslip[]
+
+  @@unique([month, year])
+  @@index([year, month])
+  @@index([status])
+  @@map("payroll_runs")
+}
+
+model Payslip {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  payrollRunId            String                  @db.Uuid
+  userId                  String                  @db.Uuid
+  baseSalary              Decimal                 @db.Decimal(12, 2)
+  hra                     Decimal                 @db.Decimal(12, 2)
+  specialAllowance        Decimal                 @db.Decimal(12, 2)
+  otherAllowances         Decimal                 @db.Decimal(12, 2)
+  grossEarnings           Decimal                 @db.Decimal(12, 2)
+  calculationBasis        PayrollCalculationBasis @default(FIXED_26_DAYS)
+  scheduledDays           Int                     @default(26)
+  presentDays             Decimal                 @default(0) @db.Decimal(5, 1)
+  halfDays                Decimal                 @default(0) @db.Decimal(5, 1)
+  paidLeaveDays           Decimal                 @default(0) @db.Decimal(5, 1)
+  unpaidLeaveDays         Decimal                 @default(0) @db.Decimal(5, 1)
+  weeklyOffDays           Decimal                 @default(0) @db.Decimal(5, 1)
+  publicHolidayDays       Decimal                 @default(0) @db.Decimal(5, 1)
+  lateDays                Int                     @default(0)
+  payableDays             Decimal                 @db.Decimal(5, 2)
+  unpaidAbsenceDeduction  Decimal                 @default(0) @db.Decimal(12, 2)
+  pfDeduction             Decimal                 @default(0) @db.Decimal(12, 2)
+  ptDeduction             Decimal                 @default(0) @db.Decimal(12, 2)
+  tdsDeduction            Decimal                 @default(0) @db.Decimal(12, 2)
+  otherDeductions         Decimal                 @default(0) @db.Decimal(12, 2)
+  totalDeductions         Decimal                 @default(0) @db.Decimal(12, 2)
+  netSalary               Decimal                 @db.Decimal(12, 2)
+  paymentStatus           PayrollPaymentStatus    @default(UNPAID)
+  paymentMethod           String?
+  paymentReference        String?
+  paidAt                  DateTime?
+  notes                   String?
+  pdfGeneratedAt          DateTime?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  payrollRun              PayrollRun              @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  user                    User                    @relation("UserPayslips", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollRunId, userId])
+  @@index([userId])
+  @@index([payrollRunId])
+  @@index([paymentStatus])
+  @@map("payslips")
+}
+
+model LeaveRequest {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  startDate    DateTime
+  endDate      DateTime
+  days         Decimal     @default(1.0) @db.Decimal(4, 1)
+  type         LeaveType   @default(PAID)
+  status       LeaveStatus @default(PENDING)
+  reason       String?
+  reviewedById String?     @db.Uuid
+  reviewedAt   DateTime?
+  reviewNotes  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user         User        @relation("UserLeaveRequests", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?       @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([startDate, endDate])
+  @@map("leave_requests")
 }

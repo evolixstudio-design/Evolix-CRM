@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AttendanceItem, TodayAttendanceStatus, AttendanceStatusType } from "@/types/attendance";
 import { formatDate } from "@/lib/utils";
 import { NfcTagManagementModal } from "@/components/attendance/nfc-tag-management-modal";
+import { NfcTapScanner } from "@/components/attendance/nfc-tap-scanner";
 
 export default function AttendancePage() {
   const [user, setUser] = React.useState<any>(null);
@@ -225,6 +226,15 @@ export default function AttendancePage() {
           <span>{errorMsg}</span>
         </div>
       )}
+
+      {/* IN-PAGE NFC TAP SCANNER (Pilot Nov 19 - Zero Redirects) */}
+      <NfcTapScanner
+        currentUser={user}
+        onAttendanceUpdated={() => {
+          fetchTodayStatus();
+          fetchAttendanceRecords();
+        }}
+      />
 
       {/* TODAY CHECK-IN / CHECK-OUT ACTION WIDGET */}
       <div className="bg-gradient-to-br from-[#201d1a] via-[#2a241f] to-[#201d1a] text-white rounded-3xl p-6 shadow-xs border border-[#3d3731]">
