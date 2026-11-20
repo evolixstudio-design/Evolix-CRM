@@ -39,7 +39,7 @@ The recovered production catalog has 54 tables and no `_prisma_migrations` table
 | WhatsApp | Meta adapter, inbox, outbox, callbacks and consent | Provider approval/templates, media, complete conversation history and real sandbox inbound/outbound remain unverified |
 | Attendance | Authenticated punches, text NFC, correction service, exports | Real NFC device/tag tests, tag rotation, approved shift/holiday calendars and employee correction workflow remain outstanding |
 | Payroll | Synthetic reconciliation and guarded approval/payment records | Proration/history reconstruction, approved calendars/statutory policy and post-lock adjustment workflow remain incomplete |
-| AI/calls | Real local inference, one synthetic English ASR sample and initial real queue pass; explicit audited founder summary approval added | Extended approval regression, full daemon/multilingual call acceptance and production queue rollout remain pending |
+| AI/calls | Real local inference, one synthetic English ASR sample and 35-check queue/approval pass | Full review browser, daemon/multilingual call acceptance and production queue rollout remain outstanding |
 | Integrations | Existing adapters only; no new AI platform introduced | Actual provider credentials, external scheduling and webhook wiring need owner-controlled checks |
 
 No real customer messages, bank transfers, production migrations, production restores, production key rotation or production deployment were performed.

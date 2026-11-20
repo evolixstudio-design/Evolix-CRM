@@ -22,7 +22,7 @@ Continue this tracker; do not restart discovery. Tests below are scoped assertio
 
 1. Finish browser failures, complete authenticated user journeys and review the resulting evidence.
 2. Reconcile production migration history and rehearse data-bearing constraints/rollback. The complete upgrade now passes an empty schema-only rehearsal and full empty Prisma diff (54→61 tables); production remains unchanged.
-3. Prepare the reviewed commit, branch-scoped isolated preview configuration and preview deployment approval.
+3. Complete owner physical acceptance on the READY isolated preview, source `dfa83a07ea31243008fa72aa60785e0c62af6a89`; production approval remains separate and blocked.
 4. Validate real Meta sandbox messaging, physical NFC/tag migration, full AI daemon and multilingual call workflows.
 5. Accept live backup administration/scheduling/alerts, key custody/historical secret recovery, shift/leave/correction workflows and payroll policy signoff.
 6. Extend UI workflows, accessibility and full cross-module acceptance; production stays blocked until required criteria pass.

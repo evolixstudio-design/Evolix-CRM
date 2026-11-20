@@ -9,6 +9,8 @@
 7. Complete real Meta sandbox, physical NFC, full local daemon/call/audio, live native-backup controls, historical secret recovery and remaining payroll workflows. The owner has NFC hardware; the Meta sandbox/approved recipient is unavailable. Obtain salary/calendar/statutory policy signoff; December stays shadow/draft until approved.
 8. Founder explicitly approves production deployment, migration operations, key rotation/tag rotation and any recovery/promotion separately. No automatic bank transfer or customer test messaging is authorized.
 
+Current isolated preview: [evolix-k3nsnx7q7-evolix-studio.vercel.app](https://evolix-k3nsnx7q7-evolix-studio.vercel.app), source `dfa83a07ea31243008fa72aa60785e0c62af6a89`, READY and 19 live HTTPS checks passed. Its private deployment configuration deliberately points at synthetic data. **Never promote this deployment/configuration to production.** A production candidate requires separately reviewed schema/data/configuration and explicit founder authorization.
+
 ## Rollback
 
 Current production reference: dpl_Ezux9YwyKLuVCnspns8k3ERihh5i / af7a5b1a6409f79a9b08ab41f9199214057fb2e9. Previous provider-READY deployment: evolix-959hlnxs3-evolix-studio.vercel.app / 7a9f1df61dd2bec06f06ab669ffcd086d20c8eaa (business health not independently accepted).

@@ -1,8 +1,10 @@
 # Acceptance status — stabilization in progress
 
-**NOT production ready.** This branch contains substantive verified repairs; the full founder request remains incomplete. This document is updated with final browser/check evidence before handoff.
+**Isolated preview accepted for the scoped software checks; NOT production ready.** The full founder acceptance contract remains incomplete. Physical NFC acceptance has been requested from the owner; Meta sandbox/test recipient is unavailable.
 
 Branch: `codex/final-crm-stabilization`. Preserved original HEAD: `3fd18d98cc8800be12d6bfb4a3364f42905d4c3c`. Production remains on `af7a5b1a6409f79a9b08ab41f9199214057fb2e9`; no production mutation or deployment occurred.
+
+Deployed candidate: `dfa83a07ea31243008fa72aa60785e0c62af6a89`. Preview: [evolix-k3nsnx7q7-evolix-studio.vercel.app](https://evolix-k3nsnx7q7-evolix-studio.vercel.app), deployment `dpl_7oxcicDg7nAxjktfGhjKEeYEk1dk`, provider READY, target preview, matching source/isolation metadata. The preview uses only `br-noisy-wildflower-azosc1ga`, synthetic accounts/random secrets and disabled live messaging. No Git push occurred. Production deployment ID was rechecked after preview and is unchanged.
 
 ## Executed checks
 
@@ -13,7 +15,7 @@ Branch: `codex/final-crm-stabilization`. Preserved original HEAD: `3fd18d98cc880
 | `npx tsc --noEmit` / final typecheck | PASS at latest recorded run |
 | `npm run lint` | PASS; three existing image warnings |
 | `prisma validate` | PASS |
-| `npm run build` with isolated environment | PASS, exit 0 |
+| `npm run build` with isolated environment | PASS, exit 0 on q5pDGnXXuDlIhEqppME5x; subsequent counter-only fix verified by targeted DB checks and READY Vercel build/live preview |
 | Dependency audit | PASS, zero known vulnerabilities |
 | Auth / public errors | 14 scoped assertions PASS; canonical origin 13 PASS |
 | Access / tasks / attendance / corrections | 101 scoped database assertions PASS |
@@ -31,7 +33,8 @@ Branch: `codex/final-crm-stabilization`. Preserved original HEAD: `3fd18d98cc880
 | Focused WhatsApp browser | 26 PASS; zero outbound sends |
 | Real AI | Real queue/approval 35 PASS, real JSON inference PASS, synthetic English ASR 7 PASS; security 39 mocked PASS |
 | Real Meta sandbox / physical NFC / multilingual human calls | NOT RUN; sandbox unavailable, NFC hardware available |
-| Vercel Preview / production deployment | NOT DEPLOYED |
+| Vercel Preview | READY; 19 headed live HTTPS checks PASS, exit 0, certificate verification enabled |
+| Production deployment | NOT PERFORMED; original deployment independently rechecked unchanged |
 
 Retained logs and screenshots: `D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-20/`. Build, browser runtime and initial database-connectivity failures were investigated; only executed successful checks receive PASS. Expected unique-key/serialization errors appear in race-test logs and are asserted, not suppressed.
 
@@ -45,4 +48,4 @@ Retained logs and screenshots: `D:/Codex Output/Audit and stabilize Evolix OS/Ev
 - Approved shifts/holidays/proration/statutory policies, employee leave/correction flows and post-lock payroll adjustments.
 - No complete security-audit/penetration-test coverage claim; historical secrets and session revocation need owner-controlled handling.
 
-The next step is to finish the browser evidence, preserve the reviewed branch state, and request only concrete deployment/unblock actions. Follow [11_PRODUCTION_RELEASE_RUNBOOK.md](11_PRODUCTION_RELEASE_RUNBOOK.md).
+The next owner action is the physical check in [NFC_PREVIEW_ACCEPTANCE.md](NFC_PREVIEW_ACCEPTANCE.md), using spare tags and synthetic accounts. `Copy-PreviewPassword.ps1` in the chat output copies a selected owner-encrypted test password; passwords are not in Git/reports. Live recovery administration needs a dedicated provider key and capacity: an additional schema-only branch request hit the provider root-branch limit; no recovery branch was deleted or paid plan changed. Follow [11_PRODUCTION_RELEASE_RUNBOOK.md](11_PRODUCTION_RELEASE_RUNBOOK.md) before any production decision.
