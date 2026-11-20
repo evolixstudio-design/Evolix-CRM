@@ -96,7 +96,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: params.signal,
+        signal: params.signal || AbortSignal.timeout(25_000),
       });
 
       const data = await response.json();
@@ -122,12 +122,8 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
         providerMessageId: messageId,
         status: "SENT",
       };
-    } catch (err: any) {
-      return {
-        success: false,
-        status: "FAILED",
-        error: err.message || "Failed to dispatch message to Meta WhatsApp Cloud API",
-      };
+    } catch {
+      throw Object.assign(new Error("Provider response unavailable after submission; outcome unknown."), { name: "AbortError" });
     }
   }
 
@@ -193,7 +189,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: params.signal,
+        signal: params.signal || AbortSignal.timeout(25_000),
       });
 
       const data = await response.json();
@@ -214,12 +210,8 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
         providerMessageId: messageId,
         status: "SENT",
       };
-    } catch (err: any) {
-      return {
-        success: false,
-        status: "FAILED",
-        error: err.message || "Network exception contacting Meta Cloud API",
-      };
+    } catch {
+      throw Object.assign(new Error("Provider response unavailable after submission; outcome unknown."), { name: "AbortError" });
     }
   }
 
@@ -302,6 +294,7 @@ export class MetaCloudWhatsAppProvider implements IWhatsAppProvider {
     }
 
     const expectedHash = signatureHeader.slice(7);
+    if (!/^[a-f0-9]{64}$/i.test(expectedHash)) return false;
     const computedHmac = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
 
     return crypto.timingSafeEqual(

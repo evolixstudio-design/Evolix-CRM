@@ -43,7 +43,7 @@ export const requireTeamMember = requireIntern;
 /**
  * Verifies if user has access to a specific Project.
  * Co-founders have full access.
- * Interns must be project members or project owners.
+ * Team members must be project members or project owners.
  */
 export async function requireProjectAccess(
   userId: string,
@@ -80,7 +80,7 @@ export async function requireProjectAccess(
 /**
  * Verifies if user has access to a specific Task.
  * Co-founders have full access.
- * Interns must be assigned to the task or created the task.
+ * Team members must be assigned to the task or have created it.
  */
 export async function requireTaskAccess(
   userId: string,
@@ -95,6 +95,7 @@ export async function requireTaskAccess(
     where: { id: taskId },
     select: {
       assignedToId: true,
+      assignedInternId: true,
       createdById: true,
     },
   });
@@ -103,7 +104,7 @@ export async function requireTaskAccess(
     throw AppError.notFound("Task not found.");
   }
 
-  const isAssignedOrCreator = task.assignedToId === userId || task.createdById === userId;
+  const isAssignedOrCreator = task.assignedToId === userId || task.assignedInternId === userId || task.createdById === userId;
   if (!isAssignedOrCreator) {
     throw AppError.forbidden("You do not have access to this task.");
   }
@@ -114,7 +115,7 @@ export async function requireTaskAccess(
 /**
  * Verifies if user has access to a specific Client.
  * Co-founders have full access.
- * Interns must be assigned to the client or assigned to a project/task under the client.
+ * Team members must be assigned to the client or a project/task under it.
  */
 export async function requireClientAccess(
   userId: string,
@@ -129,6 +130,7 @@ export async function requireClientAccess(
     where: { id: clientId },
     select: {
       assignedToId: true,
+      assignedInternId: true,
       projects: {
         where: {
           OR: [
@@ -138,6 +140,11 @@ export async function requireClientAccess(
         },
         select: { id: true },
       },
+      tasks: {
+        where: { OR: [{ assignedToId: userId }, { assignedInternId: userId }, { createdById: userId }] },
+        select: { id: true },
+        take: 1,
+      },
     },
   });
 
@@ -145,7 +152,7 @@ export async function requireClientAccess(
     throw AppError.notFound("Client not found.");
   }
 
-  const isAssigned = client.assignedToId === userId || client.projects.length > 0;
+  const isAssigned = client.assignedToId === userId || client.assignedInternId === userId || client.projects.length > 0 || client.tasks.length > 0;
   if (!isAssigned) {
     throw AppError.forbidden("You do not have access to this client.");
   }

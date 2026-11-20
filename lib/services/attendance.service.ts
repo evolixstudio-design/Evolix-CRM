@@ -10,7 +10,8 @@ import {
   PaginatedAttendanceResponse,
   AttendanceStatusType,
 } from "@/types/attendance";
-import { AttendanceStatus, Prisma } from "@prisma/client";
+import { ActivityAction, AttendanceStatus, EntityType, Prisma } from "@prisma/client";
+import { z } from "zod";
 
 /**
  * TIMEZONE HELPER: Asia/Kolkata (IST UTC+5:30)
@@ -39,12 +40,11 @@ export function getISTStartOfDay(dateStr?: string): Date {
 
 /**
  * TIMEZONE HELPER: Logical shift date for overtime
- * Any scan between 9:00 PM and midnight is counted towards the next day's shift
+ * New check-ins after 9:00 PM count toward the next day; checkout pairs the open punch.
  */
-export function getCurrentShiftDate(): Date {
-  const currentIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-  const hours = currentIST.getHours();
-  let shiftDate = getISTStartOfDay();
+export function getCurrentShiftDate(now: Date = new Date()): Date {
+  const hours = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(now));
+  let shiftDate = getISTStartOfDay(getISTDateString(now));
   if (hours >= 21) {
     shiftDate = new Date(shiftDate.getTime() + 24 * 60 * 60 * 1000);
   }
@@ -74,6 +74,7 @@ export interface AttendancePolicyConfig {
   gracePeriodMinutes: number;
   enableAutoHalfDayDowngrade: boolean;
   requireReasonForManualCorrection: boolean;
+  maxOpenShiftMinutes: number;
 }
 
 export const ATTENDANCE_POLICY: AttendancePolicyConfig = {
@@ -81,7 +82,23 @@ export const ATTENDANCE_POLICY: AttendancePolicyConfig = {
   gracePeriodMinutes: 15,
   enableAutoHalfDayDowngrade: false, // Prevents unapproved automatic salary-affecting docking
   requireReasonForManualCorrection: true,
+  maxOpenShiftMinutes: 24 * 60, // Pair within one daily cycle; older missing punches require correction.
 };
+
+export async function findOpenAttendance(userId: string, now: Date = new Date(), db: Prisma.TransactionClient = prisma) {
+  return db.attendance.findFirst({
+    where: {
+      userId,
+      checkOut: null,
+      checkIn: { gte: new Date(now.getTime() - ATTENDANCE_POLICY.maxOpenShiftMinutes * 60000), lte: now },
+    },
+    orderBy: { checkIn: "desc" },
+    include: {
+      user: { select: { id: true, name: true, email: true, role: true } },
+      nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+    },
+  });
+}
 
 /**
  * Format raw Prisma Attendance record into frontend AttendanceItem
@@ -93,9 +110,8 @@ export function formatAttendance(record: any): AttendanceItem {
     durMins = Math.max(0, Math.floor(diffMs / 60000));
   }
 
-  const isNfcVerified = Array.isArray(record.nfcScanLogs)
-    ? record.nfcScanLogs.some((l: any) => l.status === "SUCCESS" && !!l.tagId)
-    : Boolean(record.notes && record.notes.includes("NFC Tap:"));
+  const isNfcVerified = Array.isArray(record.nfcScanLogs) &&
+    record.nfcScanLogs.some((log: any) => log.status === "SUCCESS" && !!log.tagId);
 
   return {
     id: record.id,
@@ -124,7 +140,7 @@ export function formatAttendance(record: any): AttendanceItem {
 export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceStatus> {
   const todayStart = getCurrentShiftDate();
 
-  const record = await prisma.attendance.findUnique({
+  const record = await findOpenAttendance(user.id) ?? await prisma.attendance.findUnique({
     where: {
       userId_date: {
         userId: user.id,
@@ -133,6 +149,7 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
     },
     include: {
       user: { select: { id: true, name: true, email: true, role: true } },
+      nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
     },
   });
 
@@ -165,127 +182,123 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
  * User Check-In Action
  */
 export async function checkInUser(user: AuthUser, notes?: string | null) {
-  const todayStart = getCurrentShiftDate();
-  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
+    const todayStart = getCurrentShiftDate();
+    const now = new Date();
 
-  // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
-  if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
-    throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
-  }
-  const stampedNote = notes ? `[MANUAL WEB PUNCH] ${notes.trim()}` : `[MANUAL WEB PUNCH]`;
+    // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
+    if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
+      throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
+    }
+    const stampedNote = notes ? `[MANUAL WEB PUNCH] ${notes.trim()}` : `[MANUAL WEB PUNCH]`;
 
-  const existing = await prisma.attendance.findUnique({
-    where: {
-      userId_date: {
-        userId: user.id,
-        date: todayStart,
+    const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+      where: {
+        userId_date: {
+          userId: user.id,
+          date: todayStart,
+        },
       },
-    },
+    });
+
+    if (existing && existing.checkIn) {
+      throw new AppError("You have already checked in today.", 400, "BAD_REQUEST");
+    }
+
+    let record;
+    if (existing) {
+      record = await tx.attendance.update({
+        where: { id: existing.id },
+        data: {
+          checkIn: now,
+          status: AttendanceStatus.PRESENT,
+          notes: existing.notes ? `${existing.notes} | ${stampedNote}` : stampedNote,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+          nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+        },
+      });
+    } else {
+      record = await tx.attendance.create({
+        data: {
+          userId: user.id,
+          date: todayStart,
+          checkIn: now,
+          status: AttendanceStatus.PRESENT,
+          notes: stampedNote,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+        },
+      });
+    }
+
+    return formatAttendance(record);
   });
-
-  if (existing && existing.checkIn) {
-    throw new AppError("You have already checked in today.", 400, "BAD_REQUEST");
-  }
-
-  let record;
-  if (existing) {
-    record = await prisma.attendance.update({
-      where: { id: existing.id },
-      data: {
-        checkIn: now,
-        status: AttendanceStatus.PRESENT,
-        notes: existing.notes ? `${existing.notes} | ${stampedNote}` : stampedNote,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true, role: true } },
-      },
-    });
-  } else {
-    record = await prisma.attendance.create({
-      data: {
-        userId: user.id,
-        date: todayStart,
-        checkIn: now,
-        status: AttendanceStatus.PRESENT,
-        notes: stampedNote,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true, role: true } },
-      },
-    });
-  }
-
-  return formatAttendance(record);
 }
 
 /**
  * User Check-Out Action
  */
 export async function checkOutUser(user: AuthUser, notes?: string | null) {
-  const todayStart = getCurrentShiftDate();
-  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
+    const now = new Date();
 
-  // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
-  if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
-    throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
-  }
-  const stampedNote = notes ? `[MANUAL WEB CHECKOUT] ${notes.trim()}` : `[MANUAL WEB CHECKOUT]`;
-
-  const existing = await prisma.attendance.findUnique({
-    where: {
-      userId_date: {
-        userId: user.id,
-        date: todayStart,
-      },
-    },
-  });
-
-  if (!existing || !existing.checkIn) {
-    throw new AppError("You must check in before checking out.", 400, "BAD_REQUEST");
-  }
-
-  if (existing.checkOut) {
-    throw new AppError("You have already checked out today.", 400, "BAD_REQUEST");
-  }
-
-  // Calculate duration
-  const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
-  const durationMins = Math.floor(diffMs / 60000);
-
-  // Replaced unapproved automatic salary-affecting half-day rule with configurable policy:
-  let newStatus: AttendanceStatus = existing.status;
-  let durationAudit = "";
-  if (durationMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
-    if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
-      newStatus = AttendanceStatus.HALF_DAY;
-    } else {
-      durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(durationMins / 60)}h ${durationMins % 60}m - Pending Founder Review]`;
+    // Impersonation prevention: reject any manual notes claiming to be verified NFC tap
+    if (notes && /nfc\s*(tap|scan|tag|ndef)/i.test(notes)) {
+      throw new AppError("Manual attendance cannot impersonate a verified NFC scan.", 400, "BAD_REQUEST");
     }
-  }
+    const stampedNote = notes ? `[MANUAL WEB CHECKOUT] ${notes.trim()}` : `[MANUAL WEB CHECKOUT]`;
 
-  const finalNotes = existing.notes
-    ? `${existing.notes} | ${stampedNote}${durationAudit}`
-    : `${stampedNote}${durationAudit}`;
+    const existing = await findOpenAttendance(user.id, now, tx);
 
-  const updated = await prisma.attendance.update({
-    where: { id: existing.id },
-    data: {
-      checkOut: now,
-      status: newStatus,
-      durationMinutes: durationMins,
-      notes: finalNotes,
-    },
-    include: {
-      user: { select: { id: true, name: true, email: true, role: true } },
-    },
+    if (!existing || !existing.checkIn) {
+      throw AppError.badRequest("No open shift within 24 hours. Check in first or request an attendance correction.");
+    }
+
+    // Calculate duration
+    const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
+    const durationMins = Math.floor(diffMs / 60000);
+
+    // Replaced unapproved automatic salary-affecting half-day rule with configurable policy:
+    let newStatus: AttendanceStatus = existing.status;
+    let durationAudit = "";
+    if (durationMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
+      if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
+        newStatus = AttendanceStatus.HALF_DAY;
+      } else {
+        durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(durationMins / 60)}h ${durationMins % 60}m - Pending Founder Review]`;
+      }
+    }
+
+    const finalNotes = existing.notes
+      ? `${existing.notes} | ${stampedNote}${durationAudit}`
+      : `${stampedNote}${durationAudit}`;
+
+    const updated = await tx.attendance.update({
+      where: { id: existing.id },
+      data: {
+        checkOut: now,
+        status: newStatus,
+        durationMinutes: durationMins,
+        notes: finalNotes,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+        nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+      },
+    });
+
+    return formatAttendance(updated);
   });
-
-  return formatAttendance(updated);
 }
 
 /**
  * Fetch Paginated Attendance Records with Strict Role Permissions
- * - INTERN: Can access ONLY their own attendance. Querying another user returns HTTP 403.
+ * - Team members: Can access ONLY their own attendance. Querying another user returns HTTP 403.
  * - CO_FOUNDER: Can access full team attendance with search and filters.
  */
 export async function getAttendanceList(
@@ -298,10 +311,9 @@ export async function getAttendanceList(
 
   const where: Prisma.AttendanceWhereInput = {};
 
-  // STRICT PERMISSION BOUNDARY FOR INTERNS
-  if (user.role === "INTERN") {
+  if (user.role !== "CO_FOUNDER") {
     if (options.userId && options.userId !== user.id) {
-      throw AppError.forbidden("Access restricted. Interns can view only their own attendance.");
+      throw AppError.forbidden("Access restricted. Team members can view only their own attendance.");
     }
     where.userId = user.id;
   } else if (options.userId) {
@@ -331,6 +343,7 @@ export async function getAttendanceList(
       orderBy: { date: "desc" },
       include: {
         user: { select: { id: true, name: true, email: true, role: true } },
+        nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
       },
     }),
     prisma.attendance.groupBy({
@@ -338,9 +351,9 @@ export async function getAttendanceList(
       where,
       _count: { status: true },
     }),
-    prisma.user.count({ where: { isActive: true } }),
+    prisma.user.count({ where: { isActive: true, ...(user.role !== "CO_FOUNDER" ? { id: user.id } : {}) } }),
     prisma.attendance.findMany({
-      where: { date: getCurrentShiftDate() },
+      where: { date: getCurrentShiftDate(), ...(user.role !== "CO_FOUNDER" ? { userId: user.id } : {}) },
       select: { userId: true, status: true },
     }),
   ]);
@@ -398,15 +411,11 @@ export async function updateAttendanceRecord(
 ) {
   await requireCoFounder(user);
 
-  const existing = await prisma.attendance.findUnique({
-    where: { id: attendanceId },
-  });
-
-  if (!existing) {
+  const reference = await prisma.attendance.findUnique({ where: { id: attendanceId }, select: { userId: true } });
+  if (!reference) {
     throw AppError.notFound("Attendance record not found.");
   }
-
-  const reason = data.reason?.trim();
+  const reason = typeof data.reason === "string" ? data.reason.trim() : "";
   if (ATTENDANCE_POLICY.requireReasonForManualCorrection && (!reason || reason.length < 5)) {
     throw new AppError(
       "A documented reason (minimum 5 characters) is required for manual attendance correction.",
@@ -415,34 +424,53 @@ export async function updateAttendanceRecord(
     );
   }
 
-  const auditStamp = `[REGULARIZED by ${user.name} on ${new Date().toISOString()}: ${reason || "Founder Review"}]`;
-  const combinedNotes = data.notes !== undefined
-    ? data.notes ? `${data.notes} | ${auditStamp}` : auditStamp
-    : existing.notes ? `${existing.notes} | ${auditStamp}` : auditStamp;
-
-  const updateData: any = {
-    notes: combinedNotes,
-  };
-  if (data.status) updateData.status = data.status as AttendanceStatus;
-  if (data.checkIn !== undefined) updateData.checkIn = data.checkIn ? new Date(data.checkIn) : null;
-  if (data.checkOut !== undefined) updateData.checkOut = data.checkOut ? new Date(data.checkOut) : null;
-
-  const effIn = updateData.checkIn !== undefined ? updateData.checkIn : existing.checkIn;
-  const effOut = updateData.checkOut !== undefined ? updateData.checkOut : existing.checkOut;
-  if (effIn && effOut) {
-    const diffMs = effOut.getTime() - effIn.getTime();
-    updateData.durationMinutes = Math.max(0, Math.floor(diffMs / 60000));
-  }
-
-  const updated = await prisma.attendance.update({
-    where: { id: attendanceId },
-    data: updateData,
-    include: {
-      user: { select: { id: true, name: true, email: true, role: true } },
-    },
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${reference.userId}`}))`;
+    const existing = await tx.attendance.findUniqueOrThrow({ where: { id: attendanceId } });
+    const parseTime = (value: unknown): Date | null => {
+      if (value === null) return null;
+      const parsed = z.string().datetime({ offset: true }).safeParse(value);
+      if (!parsed.success) throw AppError.badRequest("Attendance times must be valid ISO timestamps with a timezone.");
+      const date = new Date(parsed.data);
+      if (!Number.isFinite(date.getTime())) throw AppError.badRequest("Attendance time is invalid.");
+      return date;
+    };
+    if (data.status !== undefined && !Object.values(AttendanceStatus).includes(data.status)) {
+      throw AppError.badRequest("Attendance status is invalid.");
+    }
+    const checkIn = data.checkIn !== undefined ? parseTime(data.checkIn) : existing.checkIn;
+    const checkOut = data.checkOut !== undefined ? parseTime(data.checkOut) : existing.checkOut;
+    const now = new Date();
+    if ((checkIn && checkIn > now) || (checkOut && checkOut > now)) {
+      throw AppError.badRequest("Attendance punches cannot be set in the future.");
+    }
+    if (checkOut && (!checkIn || checkOut < checkIn)) {
+      throw AppError.badRequest("Checkout requires a check-in and cannot precede it.");
+    }
+    const auditStamp = `[REGULARIZED by ${user.name} on ${now.toISOString()}: ${reason || "Founder Review"}]`;
+    const addedNotes = typeof data.notes === "string" ? data.notes.trim() : "";
+    const durationMinutes = checkIn && checkOut ? Math.floor((checkOut.getTime() - checkIn.getTime()) / 60000) : null;
+    const updated = await tx.attendance.update({
+      where: { id: attendanceId },
+      data: {
+        status: data.status || existing.status, checkIn, checkOut, durationMinutes,
+        notes: [existing.notes, addedNotes, auditStamp].filter(Boolean).join(" | "),
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+        nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+      },
+    });
+    await tx.activityLog.create({ data: {
+      userId: user.id, action: ActivityAction.APPROVAL_GRANTED, entityType: EntityType.ATTENDANCE, entityId: attendanceId,
+      metadata: {
+        operation: "ATTENDANCE_CORRECTION", reason, addedNotes,
+        before: { status: existing.status, checkIn: existing.checkIn?.toISOString() || null, checkOut: existing.checkOut?.toISOString() || null, durationMinutes: existing.durationMinutes },
+        after: { status: updated.status, checkIn: updated.checkIn?.toISOString() || null, checkOut: updated.checkOut?.toISOString() || null, durationMinutes: updated.durationMinutes },
+      },
+    } });
+    return formatAttendance(updated);
   });
-
-  return formatAttendance(updated);
 }
 
 /**

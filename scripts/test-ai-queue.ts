@@ -1,8 +1,10 @@
 import { prisma } from "../lib/db/prisma";
+import { requireIsolatedTestDatabase } from "./require-isolated-test-database";
 import { AiService } from "../lib/services/ai.service";
 import { AiJobStatus, AiTaskType } from "@prisma/client";
 
 async function runQueueConcurrencyTests() {
+  await requireIsolatedTestDatabase(prisma);
   console.log("=== SPRINT 7: AI JOB QUEUE & CONCURRENCY VERIFICATION ===");
   let passed = 0;
   let failed = 0;
@@ -23,7 +25,7 @@ async function runQueueConcurrencyTests() {
     testUser = await prisma.user.create({
       data: {
         name: "Sprint 7 Test Founder",
-        email: `test_founder_${Date.now()}@evolix-test.local`,
+        email: `test_founder_${Date.now()}@example.invalid`,
         role: "CO_FOUNDER",
         isActive: true,
       },

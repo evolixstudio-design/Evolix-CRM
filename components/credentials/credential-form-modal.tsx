@@ -11,8 +11,8 @@ import {
   MfaStatus,
   CredentialVerificationStatus,
 } from "@prisma/client";
-import { containsRawSecret } from "@/lib/validation/credential";
-import { AlertTriangle, ShieldCheck, Lock } from "lucide-react";
+import { credentialCreateSchema, credentialUpdateSchema } from "@/lib/validation/credential";
+import { AlertTriangle, Lock } from "lucide-react";
 
 export interface CredentialFormModalProps {
   isOpen: boolean;
@@ -36,6 +36,7 @@ export function CredentialFormModal({
   isLoading = false,
 }: CredentialFormModalProps) {
   const isEditing = Boolean(initialData);
+  const fieldId = React.useId();
 
   const [accountTitle, setAccountTitle] = React.useState("");
   const [providerName, setProviderName] = React.useState("");
@@ -118,20 +119,6 @@ export function CredentialFormModal({
     e.preventDefault();
     setSecurityError(null);
 
-    // Enforce Zero-Secret Policy
-    if (
-      containsRawSecret(accountTitle) ||
-      containsRawSecret(providerName) ||
-      containsRawSecret(loginUsernameOrEmail) ||
-      containsRawSecret(notes) ||
-      containsRawSecret(accountOwner)
-    ) {
-      setSecurityError(
-        "Security Violation: Plaintext passwords or secrets are strictly forbidden. Save actual credentials in your external password vault and reference it here."
-      );
-      return;
-    }
-
     const payload: any = {
       accountTitle: accountTitle.trim(),
       providerName: providerName.trim(),
@@ -152,7 +139,12 @@ export function CredentialFormModal({
       siteIds: (selectedSiteIds || []).filter(Boolean),
     };
 
-    await onSubmit(payload);
+    const validation = (isEditing ? credentialUpdateSchema : credentialCreateSchema).safeParse(payload);
+    if (!validation.success) {
+      setSecurityError(validation.error.issues[0]?.message || "Check the credential reference fields.");
+      return;
+    }
+    await onSubmit(validation.data);
   };
 
   const toggleMultiSelect = (
@@ -167,290 +159,127 @@ export function CredentialFormModal({
     }
   };
 
+  const renderLinks = (
+    title: string,
+    items: { id: string; name: string }[],
+    selected: string[],
+    setSelected: React.Dispatch<React.SetStateAction<string[]>>
+  ) => items.length > 0 && (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">{title}</legend>
+      <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
+        {items.map((item) => (
+          <button key={item.id} type="button" aria-pressed={selected.includes(item.id)}
+            onClick={() => toggleMultiSelect(item.id, selected, setSelected)}
+            className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm ${selected.includes(item.id) ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
+            {item.name}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+  const usernameFreeCategory = category === CredentialCategory.COMMUNICATION_API || category === CredentialCategory.OTHER;
+  const labelClass = "block text-sm font-medium mb-1.5";
+  const optionLabel = (value: string) => value.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={isEditing ? "Edit Credential Registry Entry" : "Register Account / Credential Pointer"}
-      description="Record infrastructure metadata & external vault pointers with zero plaintext password storage."
-      className="max-w-2xl"
-    >
+    <Modal isOpen={isOpen} onClose={onClose} title={isEditing ? "Edit credential reference" : "Add credential reference"}
+      description="Keep account details and a link to the external vault." className="max-w-2xl">
       <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-        <div className="p-6 overflow-y-auto space-y-4 max-h-[70vh]">
-          {/* Zero-Secret Guarantee Banner */}
-          <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#fff7ed] dark:bg-orange-950/30 border border-[#fed7aa] dark:border-orange-900/40 text-stone-800 dark:text-stone-200">
-            <Lock className="w-5 h-5 text-[#c2410c] dark:text-orange-400 shrink-0 mt-0.5" />
-            <div className="text-xs space-y-1">
-              <p className="font-semibold text-stone-900 dark:text-stone-100">
-                Zero-Plaintext Secret Architecture
-              </p>
-              <p className="text-stone-600 dark:text-stone-400">
-                Evolix OS stores only account metadata, identity references, and links to your
-                team&apos;s external vault (Bitwarden / 1Password). Do NOT type raw passwords here.
-              </p>
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 max-h-[70vh]">
+          <div className="flex items-start gap-3 rounded-xl border bg-muted/50 p-3.5 text-sm">
+            <Lock className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Keep secrets out of account metadata</p>
+              <p className="mt-1 text-muted-foreground">Save account details here. Then open credential details to store a separately encrypted password/API secret, or keep using your external vault reference. Never enter secrets in these metadata fields.</p>
             </div>
           </div>
-
-          {securityError && (
-            <div className="flex items-center gap-2 p-3 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{securityError}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {securityError && <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" /><span>{securityError}</span>
+          </div>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Account Title *
-              </label>
-              <Input
-                placeholder="e.g. AWS Production Agency Root"
-                value={accountTitle}
-                onChange={(e) => setAccountTitle(e.target.value)}
-                required
-              />
+              <label htmlFor={`${fieldId}-title`} className={labelClass}>Credential name *</label>
+              <Input id={`${fieldId}-title`} name="accountTitle" value={accountTitle} onChange={(event) => setAccountTitle(event.target.value)} placeholder="e.g. Studio hosting account" required />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Provider Name *
-              </label>
-              <Input
-                placeholder="e.g. Amazon Web Services, Cloudflare, Neon"
-                value={providerName}
-                onChange={(e) => setProviderName(e.target.value)}
-                required
-              />
+              <label htmlFor={`${fieldId}-provider`} className={labelClass}>Service / provider *</label>
+              <Input id={`${fieldId}-provider`} name="providerName" value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="e.g. Cloudflare or 1Password" required />
+            </div>
+            <div>
+              <label htmlFor={`${fieldId}-category`} className={labelClass}>Category *</label>
+              <Select id={`${fieldId}-category`} name="category" value={category} onChange={(event) => setCategory(event.target.value as CredentialCategory)} required
+                options={Object.values(CredentialCategory).map((value) => ({ value, label: value === CredentialCategory.COMMUNICATION_API ? "API / communication service" : value === CredentialCategory.OTHER ? "Other / recovery reference" : optionLabel(value) }))} />
+            </div>
+            <div>
+              <label htmlFor={`${fieldId}-username`} className={labelClass}>Username / login email (optional)</label>
+              <Input id={`${fieldId}-username`} name="loginUsernameOrEmail" value={loginUsernameOrEmail} onChange={(event) => setLoginUsernameOrEmail(event.target.value)}
+                placeholder={usernameFreeCategory ? "Leave blank when not applicable" : "Account login, if applicable"} aria-describedby={`${fieldId}-username-help`} />
+              <p id={`${fieldId}-username-help`} className="mt-1 text-xs text-muted-foreground">{usernameFreeCategory ? "API key and recovery references do not need a username." : "Use this for the account identity, never its secret."}</p>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Category *
-              </label>
-              <Select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as CredentialCategory)}
-                options={[
-                  { value: CredentialCategory.HOSTING_CLOUD, label: "Hosting & Cloud Provider" },
-                  { value: CredentialCategory.DOMAIN_DNS, label: "Domain Registrar & DNS" },
-                  { value: CredentialCategory.DATABASE, label: "Database / Lakebase Cluster" },
-                  { value: CredentialCategory.PAYMENT_GATEWAY, label: "Payment Gateway / Merchant" },
-                  { value: CredentialCategory.COMMUNICATION_API, label: "Communication / SMS / Email API" },
-                  { value: CredentialCategory.CLIENT_PORTAL, label: "Client Portal / CMS Account" },
-                  { value: CredentialCategory.INTERNAL_TOOL, label: "Internal Agency Tool" },
-                  { value: CredentialCategory.OTHER, label: "Other Third-Party Service" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Username / Login Email *
-              </label>
-              <Input
-                placeholder="e.g. ops@evolix.io or admin"
-                value={loginUsernameOrEmail}
-                onChange={(e) => setLoginUsernameOrEmail(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Vault Provider *
-              </label>
-              <Select
-                value={vaultProvider}
-                onChange={(e) => setVaultProvider(e.target.value as VaultProvider)}
-                options={[
-                  { value: VaultProvider.BITWARDEN, label: "Bitwarden / Vaultwarden" },
-                  { value: VaultProvider.ONEPASSWORD, label: "1Password" },
-                  { value: VaultProvider.GOOGLE_PASSWORDS, label: "Google Password Manager" },
-                  { value: VaultProvider.KEEPASS, label: "KeePass" },
-                  { value: VaultProvider.EXTERNAL_VAULT, label: "Custom Enterprise Vault" },
-                  { value: VaultProvider.MANUAL_REFERENCE, label: "Physical / Offline Reference" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Vault Direct URL / URI
-              </label>
-              <Input
-                placeholder="e.g. bitwarden://... or https://vault.bitwarden.com/..."
-                value={vaultItemUrl}
-                onChange={(e) => setVaultItemUrl(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                MFA Status
-              </label>
-              <Select
-                value={mfaStatus}
-                onChange={(e) => setMfaStatus(e.target.value as MfaStatus)}
-                options={[
-                  { value: MfaStatus.ENABLED_APP, label: "Enabled (TOTP Authenticator App)" },
-                  { value: MfaStatus.ENABLED_HARDWARE_KEY, label: "Enabled (Hardware Security Key)" },
-                  { value: MfaStatus.ENABLED_SMS, label: "Enabled (SMS Verification)" },
-                  { value: MfaStatus.DISABLED, label: "Disabled (Security Risk)" },
-                  { value: MfaStatus.UNKNOWN, label: "Unknown / Unchecked" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Verification Status
-              </label>
-              <Select
-                value={verificationStatus}
-                onChange={(e) =>
-                  setVerificationStatus(e.target.value as CredentialVerificationStatus)
-                }
-                options={[
-                  { value: CredentialVerificationStatus.UNVERIFIED, label: "Unverified (Default)" },
-                  { value: CredentialVerificationStatus.VERIFIED, label: "Verified & Active" },
-                  { value: CredentialVerificationStatus.EXPIRED, label: "Expired / Needs Rotation" },
-                  { value: CredentialVerificationStatus.FAILED, label: "Auth Failed" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Rotation Cycle (Days)
-              </label>
-              <Input
-                type="number"
-                placeholder="e.g. 90"
-                value={rotationScheduleDays}
-                onChange={(e) => setRotationScheduleDays(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Login URL
-              </label>
-              <Input
-                placeholder="https://console.aws.amazon.com"
-                value={loginUrl}
-                onChange={(e) => setLoginUrl(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Account Owner / Custodian
-              </label>
-              <Input
-                placeholder="e.g. Saifuddin / Operations Lead"
-                value={accountOwner}
-                onChange={(e) => setAccountOwner(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="checkbox"
-              id="isSharedAgencyAccount"
-              checked={isSharedAgencyAccount}
-              onChange={(e) => setIsSharedAgencyAccount(e.target.checked)}
-              className="rounded text-[#ea580c] focus:ring-[#ea580c]"
-            />
-            <label
-              htmlFor="isSharedAgencyAccount"
-              className="text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer"
-            >
-              Shared Agency Account (used across multiple clients & products)
-            </label>
-          </div>
-
-          {/* Linked Clients */}
-          {clients.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
-                Link to Clients (Optional)
-              </label>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-stone-50 dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800">
-                {clients.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() =>
-                      toggleMultiSelect(c.id, selectedClientIds, setSelectedClientIds)
-                    }
-                    className={`px-2.5 py-1 text-xs rounded-lg font-medium transition-colors ${
-                      selectedClientIds.includes(c.id)
-                        ? "bg-[#ea580c] text-white"
-                        : "bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200"
-                    }`}
-                  >
-                    {c.name}
-                  </button>
-                ))}
+          <fieldset className="space-y-4 rounded-xl border p-4">
+            <legend className="px-1 text-sm font-semibold">External vault reference</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor={`${fieldId}-vault`} className={labelClass}>Vault provider</label>
+                <Select id={`${fieldId}-vault`} name="vaultProvider" value={vaultProvider} onChange={(event) => setVaultProvider(event.target.value as VaultProvider)}
+                  options={Object.values(VaultProvider).map((value) => ({ value, label: value === VaultProvider.ONEPASSWORD ? "1Password" : optionLabel(value) }))} />
+              </div>
+              <div>
+                <label htmlFor={`${fieldId}-reference`} className={labelClass}>Vault item name / ID</label>
+                <Input id={`${fieldId}-reference`} name="vaultItemReference" value={vaultItemReference} onChange={(event) => setVaultItemReference(event.target.value)} placeholder="Item reference, never a secret" />
               </div>
             </div>
-          )}
-
-          {/* Linked Sites */}
-          {sites.length > 0 && (
             <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
-                Link to Sites / Products (Optional)
-              </label>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-stone-50 dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800">
-                {sites.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() =>
-                      toggleMultiSelect(s.id, selectedSiteIds, setSelectedSiteIds)
-                    }
-                    className={`px-2.5 py-1 text-xs rounded-lg font-medium transition-colors ${
-                      selectedSiteIds.includes(s.id)
-                        ? "bg-[#ea580c] text-white"
-                        : "bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200"
-                    }`}
-                  >
-                    {s.name}
-                  </button>
-                ))}
-              </div>
+              <label htmlFor={`${fieldId}-vault-url`} className={labelClass}>Vault item link</label>
+              <Input id={`${fieldId}-vault-url`} name="vaultItemUrl" value={vaultItemUrl} onChange={(event) => setVaultItemUrl(event.target.value)} placeholder="https://vault.example.invalid/item or a vault URI" />
             </div>
-          )}
-
+          </fieldset>
+          {renderLinks("Related clients (optional)", clients, selectedClientIds, setSelectedClientIds)}
+          {renderLinks("Related sites (optional)", sites, selectedSiteIds, setSelectedSiteIds)}
           <div>
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Operational Notes (Non-Secret)
-            </label>
-            <textarea
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Master billing managed on card ending in 4022. Linked to production AWS cluster."
-              className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#ea580c]"
-            />
+            <label htmlFor={`${fieldId}-notes`} className={labelClass}>Notes (no secrets)</label>
+            <textarea id={`${fieldId}-notes`} name="notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)}
+              placeholder="Maintenance contact or access instructions; no secret values."
+              className="w-full rounded-xl border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
           </div>
+          <details className="rounded-xl border p-4">
+            <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Advanced settings and project links</summary>
+            <div className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor={`${fieldId}-login-url`} className={labelClass}>Service login URL</label>
+                  <Input id={`${fieldId}-login-url`} name="loginUrl" value={loginUrl} onChange={(event) => setLoginUrl(event.target.value)} placeholder="https://service.example.invalid/login" />
+                </div>
+                <div>
+                  <label htmlFor={`${fieldId}-owner`} className={labelClass}>Account owner / custodian</label>
+                  <Input id={`${fieldId}-owner`} name="accountOwner" value={accountOwner} onChange={(event) => setAccountOwner(event.target.value)} placeholder="Responsible team or role" />
+                </div>
+                <div>
+                  <label htmlFor={`${fieldId}-mfa`} className={labelClass}>MFA status</label>
+                  <Select id={`${fieldId}-mfa`} name="mfaStatus" value={mfaStatus} onChange={(event) => setMfaStatus(event.target.value as MfaStatus)} options={Object.values(MfaStatus).map((value) => ({ value, label: optionLabel(value) }))} />
+                </div>
+                <div>
+                  <label htmlFor={`${fieldId}-verification`} className={labelClass}>Verification status</label>
+                  <Select id={`${fieldId}-verification`} name="verificationStatus" value={verificationStatus} onChange={(event) => setVerificationStatus(event.target.value as CredentialVerificationStatus)} options={Object.values(CredentialVerificationStatus).map((value) => ({ value, label: optionLabel(value) }))} />
+                </div>
+                <div>
+                  <label htmlFor={`${fieldId}-rotation`} className={labelClass}>Rotation cycle (days)</label>
+                  <Input id={`${fieldId}-rotation`} name="rotationScheduleDays" type="number" min={1} step={1} value={rotationScheduleDays} onChange={(event) => setRotationScheduleDays(event.target.value)} placeholder="Optional" />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 min-h-11 text-sm">
+                <input type="checkbox" name="isSharedAgencyAccount" checked={isSharedAgencyAccount} onChange={(event) => setIsSharedAgencyAccount(event.target.checked)} className="h-4 w-4" />
+                Shared agency account
+              </label>
+              {renderLinks("Related projects (optional)", projects, selectedProjectIds, setSelectedProjectIds)}
+            </div>
+          </details>
         </div>
-
-        <div className="flex items-center justify-end gap-3 p-4 sm:p-6 border-t border-[#ede8df] dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/50 shrink-0">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            className="bg-gradient-to-r from-[#ea580c] to-[#c2410c] hover:from-[#c2410c] hover:to-[#9a3412] text-white"
-            disabled={isLoading}
-          >
-            {isLoading ? "Saving..." : isEditing ? "Update Credential" : "Register Credential"}
-          </Button>
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t p-4 sm:px-6 shrink-0">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading} className="min-h-11">Cancel</Button>
+          <Button type="submit" disabled={isLoading} className="min-h-11">{isLoading ? "Saving..." : isEditing ? "Update Credential" : "Register Credential"}</Button>
         </div>
       </form>
     </Modal>

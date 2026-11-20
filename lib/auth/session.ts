@@ -19,7 +19,7 @@ export async function getCurrentUser(req?: Request): Promise<AuthUser | null> {
 
     if (!sessionToken) {
       try {
-        const cookieStore = cookies();
+        const cookieStore = await cookies();
         sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
       } catch {
         // Outside Next.js request context

@@ -40,6 +40,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#faf9f5] dark:bg-[#0c0a09] text-stone-900 dark:text-stone-100 antialiased font-sans">
+        {process.env.APP_ENV === "staging" && <div role="status" className="bg-amber-100 px-3 py-2 text-center text-xs font-medium text-amber-950">Test environment — synthetic data. No customer messaging.</div>}
         {children}
       </body>
     </html>

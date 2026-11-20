@@ -73,7 +73,6 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         <Header
           title="Evolix OS"
           user={user}
-          unreadNotificationsCount={2}
           onOpenMobileMenu={() => setIsMobileOpen(true)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />

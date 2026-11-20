@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/permissions";
 import { processNfcTap } from "@/lib/services/nfc-attendance.service";
-import { handleApiError, AppError } from "@/lib/errors";
+import { handleApiError } from "@/lib/errors";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { z } from "zod";
+
+const tapSchema = z.object({ token: z.string().trim().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/) });
 
 export const dynamic = "force-dynamic";
 
@@ -14,34 +18,9 @@ export async function POST(request: Request) {
   try {
     const user = await requireAuth(undefined, request);
 
-    // CSRF / Origin Verification
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
-    if (origin && host) {
-      try {
-        const originUrl = new URL(origin);
-        const hostHeader = host.split(",")[0].trim().split(":")[0];
-        const originHost = originUrl.hostname;
-        if (
-          originHost !== hostHeader &&
-          !originHost.includes("evolix") &&
-          !originHost.includes("localhost") &&
-          !originHost.includes("127.0.0.1")
-        ) {
-          throw AppError.forbidden("Cross-origin tap submission rejected.");
-        }
-      } catch (err: any) {
-        if (err instanceof AppError) throw err;
-        throw AppError.forbidden("Invalid request origin.");
-      }
-    }
+    assertSameOrigin(request, "Cross-origin tap submission rejected.");
 
-    const body = await request.json();
-    const token = body?.token;
-
-    if (!token || typeof token !== "string") {
-      throw AppError.badRequest("Valid NFC token string is required.");
-    }
+    const { token } = tapSchema.parse(await request.json());
 
     const ipAddress =
       request.headers.get("x-forwarded-for")?.split(",")[0].trim() ||

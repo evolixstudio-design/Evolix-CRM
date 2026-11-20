@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import { LeadStatus, LeadPriority, LeadSource, LeadActivityType } from "@prisma/client";
 import { CallOutcome, FollowUpType } from "@/types/lead";
@@ -17,12 +18,12 @@ export const leadCreateSchema = z.object({
   notes: z.string().optional().nullable().or(z.literal("")),
 });
 
-export const leadUpdateSchema = leadCreateSchema.partial();
+export const leadUpdateSchema = patchSchema(leadCreateSchema);
 
 export const leadActivityCreateSchema = z.object({
   type: z.nativeEnum(LeadActivityType),
   content: z.string().min(1, "Content is required"),
-  metadata: z.record(z.any()).optional().nullable(),
+  metadata: z.record(z.string(), z.any()).optional().nullable(),
 });
 
 export const leadCallLogSchema = z.object({

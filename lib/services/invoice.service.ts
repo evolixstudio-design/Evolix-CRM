@@ -4,7 +4,8 @@ import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import { InvoiceFilterOptions, PaginatedInvoicesResponse, InvoiceItem } from "@/types/invoice";
 import { InvoiceStatus, PaymentStatus, Prisma } from "@prisma/client";
-import { allocateNextSequence } from "@/lib/db/sequence";
+import { invoiceCreateSchema } from "@/lib/validation/invoice";
+import { allocateNextSequence, withSequenceRetry } from "@/lib/db/sequence";
 
 /**
  * Generate predictable sequential invoice number: INV-YYYY-XXXX
@@ -21,7 +22,14 @@ export async function generateInvoiceNumber(tx?: Prisma.TransactionClient): Prom
  * Format raw Prisma Invoice object into clean InvoiceItem interface
  */
 function formatInvoice(inv: any): InvoiceItem {
+  const received = (inv.payments || []).reduce((sum: Prisma.Decimal, payment: any) => sum.add(payment.amount), new Prisma.Decimal(0)) as Prisma.Decimal;
+  const total = new Prisma.Decimal(inv.totalAmount || 0);
+  const expected = received.gt(0) ? (received.gte(total) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID) : null;
+  const requiresReconciliation = expected ? inv.status !== expected || received.gt(total) : [InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID].includes(inv.status);
   return {
+    receivedAmount: received.toNumber(),
+    outstandingAmount: Prisma.Decimal.max(0, total.sub(received)).toNumber(),
+    requiresReconciliation,
     id: inv.id,
     invoiceNumber: inv.invoiceNumber,
     projectId: inv.projectId || null,
@@ -128,22 +136,23 @@ export async function getInvoices(
         project: { select: { id: true, name: true, serviceType: true, contractValue: true } },
         client: { select: { id: true, name: true, companyName: true, email: true, phone: true } },
         createdBy: { select: { id: true, name: true, email: true, avatarUrl: true } },
+        payments: { where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } }, select: { amount: true } },
         items: {
           orderBy: { order: "asc" },
           select: { id: true, description: true, quantity: true, unitRate: true, amount: true, order: true },
         },
       },
     }),
-    prisma.invoice.aggregate({
-      _sum: { totalAmount: true },
-      where: { status: InvoiceStatus.PAID },
+    prisma.payment.aggregate({
+      _sum: { amount: true },
+      where: { invoiceId: { not: null }, status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
     }),
     prisma.invoice.findMany({
-      where: { status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID] } },
+      where: { status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID] } },
       select: {
         totalAmount: true,
         payments: {
-          where: { status: PaymentStatus.PAID },
+          where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
           select: { amount: true },
         },
       },
@@ -151,12 +160,11 @@ export async function getInvoices(
     prisma.invoice.count({ where: { status: InvoiceStatus.DRAFT } }),
   ]);
 
-  const paidAmount = Number(paidAgg._sum.totalAmount || 0);
-  const pendingAmount = pendingInvoicesForStats.reduce((acc, inv) => {
-    const totalAmt = inv.totalAmount ? Number(inv.totalAmount) : 0;
-    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
-    return acc + Math.max(0, totalAmt - paid);
-  }, 0);
+  const paidAmount = Number(paidAgg._sum.amount || 0);
+  const pendingAmount = pendingInvoicesForStats.reduce((sum, invoice) => {
+    const paid = invoice.payments.reduce((amount, payment) => amount.add(payment.amount), new Prisma.Decimal(0));
+    return sum.add(Prisma.Decimal.max(0, invoice.totalAmount.sub(paid)));
+  }, new Prisma.Decimal(0)).toNumber();
 
   const invoices = rawInvoices.map(formatInvoice);
   const totalPages = Math.ceil(total / limit) || 1;
@@ -206,6 +214,7 @@ export async function getInvoiceById(user: AuthUser, id: string): Promise<Invoic
       project: { select: { id: true, name: true, serviceType: true, contractValue: true } },
       client: { select: { id: true, name: true, companyName: true, email: true, phone: true } },
       createdBy: { select: { id: true, name: true, email: true, avatarUrl: true } },
+      payments: { where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } }, select: { amount: true } },
       items: {
         orderBy: { order: "asc" },
         select: { id: true, description: true, quantity: true, unitRate: true, amount: true, order: true },
@@ -227,6 +236,8 @@ export async function createInvoice(user: AuthUser, data: any) {
   // FINANCIAL SECURITY REQUIREMENT: HTTP 403 Rejection for Interns
   await requireCoFounder(user);
 
+  data = invoiceCreateSchema.parse(data);
+
   if (!data.clientId) {
     throw AppError.unprocessableEntity("Client ID is required for invoice creation.");
   }
@@ -241,32 +252,24 @@ export async function createInvoice(user: AuthUser, data: any) {
     if (!project) {
       throw AppError.notFound("Associated project not found.");
     }
+    if (project.clientId !== data.clientId) throw AppError.unprocessableEntity("The invoice project must belong to the selected client.");
   }
 
-  // Financial calculations
-  const items = data.items || [];
-  let subtotalNum = 0;
-
-  const itemCreateInputs = items.map((it: any, index: number) => {
-    const qty = it.quantity || 1;
-    const rate = Number(it.unitRate) || 0;
-    const amount = qty * rate;
-    subtotalNum += amount;
-
-    return {
-      description: it.description,
-      quantity: qty,
-      unitRate: new Prisma.Decimal(rate),
-      amount: new Prisma.Decimal(amount),
-      order: index,
-    };
+  // Round currency only at line and tax boundaries, using exact decimal arithmetic.
+  let subtotal = new Prisma.Decimal(0);
+  const itemCreateInputs = data.items.map((item: any, index: number) => {
+    const unitRate = new Prisma.Decimal(item.unitRate);
+    const amount = unitRate.mul(item.quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    subtotal = subtotal.add(amount);
+    return { description: item.description, quantity: item.quantity, unitRate, amount, order: index };
   });
-
-  const discountNum = Number(data.discountAmount) || 0;
-  const taxRateNum = Number(data.taxRate) || 0;
-  const taxableSubtotal = Math.max(0, subtotalNum - discountNum);
-  const taxAmountNum = taxableSubtotal * (taxRateNum / 100);
-  const totalAmountNum = taxableSubtotal + taxAmountNum;
+  const discountAmount = new Prisma.Decimal(data.discountAmount);
+  const taxRate = new Prisma.Decimal(data.taxRate);
+  if (discountAmount.gt(subtotal)) throw AppError.unprocessableEntity("Discount cannot exceed the invoice subtotal.");
+  const taxableSubtotal = subtotal.sub(discountAmount);
+  const tax = taxableSubtotal.mul(taxRate).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+  const totalAmount = taxableSubtotal.add(tax);
+  if (totalAmount.gt("9999999999.99") || subtotal.gt("9999999999.99")) throw AppError.unprocessableEntity("Invoice total exceeds the supported currency limit.");
 
   const defaultDueDate = new Date();
   defaultDueDate.setDate(defaultDueDate.getDate() + 14); // Default 14 days payment terms
@@ -284,10 +287,10 @@ export async function createInvoice(user: AuthUser, data: any) {
         dueDate: data.dueDate ? new Date(data.dueDate) : defaultDueDate,
         status: data.status || InvoiceStatus.DRAFT,
         currency: data.currency || "INR",
-        discountAmount: new Prisma.Decimal(discountNum),
-        taxRate: new Prisma.Decimal(taxRateNum),
-        subtotal: new Prisma.Decimal(subtotalNum),
-        totalAmount: new Prisma.Decimal(totalAmountNum),
+        discountAmount: discountAmount,
+        taxRate: taxRate,
+        subtotal: subtotal,
+        totalAmount: totalAmount,
         terms: data.terms || null,
         notes: data.notes || null,
         items: {
@@ -309,15 +312,17 @@ export async function createInvoice(user: AuthUser, data: any) {
 export async function updateInvoiceStatus(user: AuthUser, id: string, status: InvoiceStatus) {
   await requireCoFounder(user);
 
-  const existing = await prisma.invoice.findUnique({ where: { id } });
-  if (!existing) {
-    throw AppError.notFound("Invoice not found.");
+  if (status === InvoiceStatus.PAID || status === InvoiceStatus.PARTIALLY_PAID) {
+    throw AppError.unprocessableEntity("Paid status is calculated from reconciled payment records. Record or reconcile the payment in Finance.");
   }
-
-  await prisma.invoice.update({
-    where: { id },
-    data: { status },
-  });
+  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const existing = await tx.invoice.findUnique({ where: { id }, include: { payments: { where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } } } } });
+    if (!existing) throw AppError.notFound("Invoice not found.");
+    if (existing.payments.length || existing.status === InvoiceStatus.PAID || existing.status === InvoiceStatus.PARTIALLY_PAID) {
+      throw AppError.conflict("This invoice has payments or requires reconciliation. Resolve payment records before changing its status.");
+    }
+    await tx.invoice.update({ where: { id }, data: { status } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
   return getInvoiceById(user, id);
 }
@@ -328,11 +333,13 @@ export async function updateInvoiceStatus(user: AuthUser, id: string, status: In
 export async function deleteInvoice(user: AuthUser, id: string) {
   await requireCoFounder(user);
 
-  const existing = await prisma.invoice.findUnique({ where: { id } });
-  if (!existing) {
-    throw AppError.notFound("Invoice not found.");
-  }
-
-  await prisma.invoice.delete({ where: { id } });
+  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const existing = await tx.invoice.findUnique({ where: { id }, include: { _count: { select: { payments: true } } } });
+    if (!existing) throw AppError.notFound("Invoice not found.");
+    if (existing._count.payments || existing.status === InvoiceStatus.PAID || existing.status === InvoiceStatus.PARTIALLY_PAID) {
+      throw AppError.conflict("Invoices with payment history must be preserved for reconciliation.");
+    }
+    await tx.invoice.delete({ where: { id } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
   return { success: true, id };
 }

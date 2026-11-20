@@ -16,8 +16,8 @@ export async function GET() {
     const t0 = Date.now();
     await prisma.$queryRaw`SELECT 1;`;
     dbLatencyMs = Date.now() - t0;
-  } catch (err: any) {
-    dbStatus = `UNHEALTHY: ${err.message}`;
+  } catch {
+    dbStatus = "UNHEALTHY";
   }
 
   const isHealthy = dbStatus === "HEALTHY";

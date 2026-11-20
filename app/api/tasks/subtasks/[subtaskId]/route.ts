@@ -7,13 +7,13 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { subtaskId: string } }
+  { params }: { params: Promise<{ subtaskId: string }> }
 ) {
   try {
     const user = await requireAuth();
     const body = await req.json();
 
-    const updatedTask = await toggleSubtask(user, params.subtaskId, {
+    const updatedTask = await toggleSubtask(user, (await params).subtaskId, {
       isCompleted: body.isCompleted,
       title: body.title,
     });
@@ -29,11 +29,11 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { subtaskId: string } }
+  { params }: { params: Promise<{ subtaskId: string }> }
 ) {
   try {
     const user = await requireAuth();
-    const updatedTask = await deleteSubtask(user, params.subtaskId);
+    const updatedTask = await deleteSubtask(user, (await params).subtaskId);
 
     return NextResponse.json({
       success: true,

@@ -1,0 +1,16 @@
+# Release runbook — production blocked
+
+1. Preserve `codex/final-crm-stabilization` and its verified source/database recovery references. Review the final diff and exact commit; do not merge/push/deploy production without founder approval.
+2. Complete local checks and browser acceptance. Keep generated artifacts and credentials outside Git. Investigate any browser/server failures and intermittent Neon connectivity.
+3. Resolve the existing database baseline in a restricted production-data clone: 54 recovered tables versus 61 current source models, no `_prisma_migrations` table. The complete additive upgrade passed an empty schema-only rehearsal and produced an empty post-upgrade Prisma diff; see [SCHEMA_UPGRADE_REHEARSAL.md](SCHEMA_UPGRADE_REHEARSAL.md). Data-bearing rehearsal, lock/rollback behavior and history bookkeeping remain required. Never blindly run all historical migrations.
+4. Three new additive migrations persist template payload, unique quotation→project linkage and separate encrypted credential material. Historical AI/payroll additions are also absent in production. Deploy reviewed schema additions before code that queries them. Code rollback retains additions, new records and encryption key versions; never drop material or erase records to roll back.
+5. Prepare an isolated Vercel Preview with the synthetic database, independent random secrets, versioned synthetic encryption keys and disabled live messaging. Provider API inspection found no Git integration despite the local remote/project link. Direct preview deployment is within the owner's staging authorization; a Git push still requires explicit approval and has not occurred. Never inherit a production database/provider credential. Keep `.vercelignore` exclusions effective and record the exact reviewed source revision.
+6. Verify the actual preview deployment over HTTPS, roles and cross-module journeys. A local self-signed HTTPS test is not a Vercel staging deployment. Record exact deployment ID/commit/environment and acceptance evidence.
+7. Complete real Meta sandbox, physical NFC, full local daemon/call/audio, live native-backup controls, historical secret recovery and remaining payroll workflows. The owner has NFC hardware; the Meta sandbox/approved recipient is unavailable. Obtain salary/calendar/statutory policy signoff; December stays shadow/draft until approved.
+8. Founder explicitly approves production deployment, migration operations, key rotation/tag rotation and any recovery/promotion separately. No automatic bank transfer or customer test messaging is authorized.
+
+## Rollback
+
+Current production reference: dpl_Ezux9YwyKLuVCnspns8k3ERihh5i / af7a5b1a6409f79a9b08ab41f9199214057fb2e9. Previous provider-READY deployment: evolix-959hlnxs3-evolix-studio.vercel.app / 7a9f1df61dd2bec06f06ab669ffcd086d20c8eaa (business health not independently accepted).
+
+Vercel rollback changes code only. Use an isolated child of br-tiny-hall-azwmly12 for database recovery validation; never overwrite newer production writes with that snapshot. Reconcile later records before any founder-approved promotion. Encrypted source/config recovery requires the same Windows identity/profile; establish an approved off-device recovery method separately.

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/permissions";
 import { WhatsAppConsentService, normalizeWhatsAppNumber } from "@/lib/services/whatsapp";
 import { WhatsAppConsentStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { handleApiError, AppError } from "@/lib/errors";
+import { requireWhatsAppRecipientAccess } from "@/lib/services/whatsapp/recipient-access";
+import { whatsAppConsentSchema } from "@/lib/validation/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +13,17 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
+    const user = await requireAuth(undefined, req);
     const phone = req.nextUrl.searchParams.get("phone");
     if (!phone) {
       return NextResponse.json({ success: false, error: "Phone number is required" }, { status: 400 });
     }
 
+    await requireWhatsAppRecipientAccess(user, {
+      phone,
+      clientId: req.nextUrl.searchParams.get("clientId") || undefined,
+      leadId: req.nextUrl.searchParams.get("leadId") || undefined,
+    });
     const consent = await WhatsAppConsentService.checkConsent(phone);
     const { normalized, e164Formatted } = normalizeWhatsAppNumber(phone);
 
@@ -47,7 +53,7 @@ export async function POST(req: NextRequest) {
       throw AppError.forbidden("Access denied: Interns are not authorized to modify WhatsApp consent records.");
     }
 
-    const body = await req.json();
+    const body = whatsAppConsentSchema.parse(await req.json());
     const { phone, status, notes, clientId, leadId } = body;
 
     if (!phone || !status) {
@@ -71,27 +77,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Role-based scoping for Employees: verify assigned ownership
-    if (user.role === "EMPLOYEE") {
-      if (clientId) {
-        const client = await prisma.client.findUnique({
-          where: { id: clientId },
-          select: { assignedToId: true },
-        });
-        if (!client || client.assignedToId !== user.id) {
-          throw AppError.forbidden("Access denied: You can only update consent for clients assigned to your account.");
-        }
-      }
-      if (leadId) {
-        const lead = await prisma.lead.findUnique({
-          where: { id: leadId },
-          select: { assignedToId: true },
-        });
-        if (!lead || lead.assignedToId !== user.id) {
-          throw AppError.forbidden("Access denied: You can only update consent for leads assigned to your account.");
-        }
-      }
-    }
+    await requireWhatsAppRecipientAccess(user, body);
 
     const updated = await WhatsAppConsentService.setConsent({
       phone,

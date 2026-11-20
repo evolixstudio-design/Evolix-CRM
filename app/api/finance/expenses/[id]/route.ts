@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
 
-    const expense = await getExpenseById(user, params.id);
+    const expense = await getExpenseById(user, (await params).id);
 
     return NextResponse.json({
       success: true,
@@ -26,7 +26,7 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -41,7 +41,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateExpense(user, params.id, validation.data);
+    const updated = await updateExpense(user, (await params).id, validation.data);
 
     return NextResponse.json({
       success: true,

@@ -5,10 +5,10 @@ import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireCoFounder();
-    const result = await convertOpportunity(params.id, user.id);
+    const result = await convertOpportunity((await params).id, user.id);
     return NextResponse.json({ success: true, data: result });
   } catch (error) {
     return handleApiError(error);

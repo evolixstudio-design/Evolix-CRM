@@ -33,6 +33,7 @@ process.on("SIGTERM", async () => {
 });
 
 async function main() {
+  if (!config.workerSecret) throw new Error("Configure AI_WORKER_SECRET before starting the worker.");
   console.log("=================================================");
   console.log("       EVOLIX OS — LOCAL OLLAMA AI WORKER        ");
   console.log("=================================================");

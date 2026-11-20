@@ -1,4 +1,12 @@
 import { prisma } from "@/lib/prisma";
+import { AppError } from "@/lib/errors";
+import type { AuthUser } from "@/types";
+import { requireClientAccess, requireProjectAccess } from "@/lib/permissions";
+import { communicationPrepareSchema, communicationSendSchema } from "@/lib/validation/communication";
+import { requireWhatsAppRecipientAccess } from "./whatsapp/recipient-access";
+import { whatsAppMessageSchema } from "@/lib/validation/whatsapp";
+import { withSequenceRetry } from "@/lib/db/sequence";
+import { Prisma } from "@prisma/client";
 import { CommunicationChannel, CommunicationStatus, ActivityAction, EntityType } from "@prisma/client";
 
 export const DEFAULT_TEMPLATES = [
@@ -122,7 +130,59 @@ export interface PrepareCommunicationParams {
   preparedById: string;
 }
 
+async function resolveCommunicationActor(userId?: string): Promise<AuthUser> {
+  if (!userId) throw AppError.unauthorized("An authenticated communication actor is required.");
+  const actor = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, role: true, isActive: true, avatarUrl: true } });
+  if (!actor?.isActive) throw AppError.unauthorized("An active communication actor is required.");
+  return actor;
+}
+
+async function authorizeCommunicationRecipient(actor: AuthUser, recipient: {
+  recipientPhone?: string | null; clientId?: string | null; leadId?: string | null;
+  projectId?: string | null; opportunityId?: string | null;
+}) {
+  await requireWhatsAppRecipientAccess(actor, {
+    phone: recipient.recipientPhone || "", clientId: recipient.clientId || undefined,
+    leadId: recipient.leadId || undefined, projectId: recipient.projectId || undefined,
+    opportunityId: recipient.opportunityId || undefined,
+  });
+}
+
+/** Email drafts do not use the WhatsApp phone rule, but linked CRM records retain their own access controls. */
+async function authorizeEmailLinks(actor: AuthUser, recipient: {
+  clientId?: string | null; leadId?: string | null; projectId?: string | null; opportunityId?: string | null;
+}) {
+  if (recipient.clientId) await requireClientAccess(actor.id, recipient.clientId, actor.role);
+  if (recipient.projectId) {
+    await requireProjectAccess(actor.id, recipient.projectId, actor.role);
+    const project = await prisma.project.findUnique({ where: { id: recipient.projectId }, select: { clientId: true } });
+    if (!project) throw AppError.notFound("Communication project not found.");
+    if (recipient.clientId && project.clientId !== recipient.clientId) throw AppError.badRequest("The communication project must belong to its linked client.");
+  }
+  if (recipient.leadId) {
+    const lead = await prisma.lead.findUnique({ where: { id: recipient.leadId }, select: { assignedToId: true } });
+    if (!lead || actor.role === "INTERN" || (actor.role !== "CO_FOUNDER" && lead.assignedToId !== actor.id)) {
+      throw AppError.forbidden("You cannot link this lead to a communication draft.");
+    }
+  }
+  if (recipient.opportunityId) {
+    const opportunity = await prisma.opportunity.findUnique({ where: { id: recipient.opportunityId }, select: { clientId: true, relatedProjectId: true, assignedToId: true, createdById: true } });
+    if (!opportunity || actor.role === "INTERN" || (actor.role !== "CO_FOUNDER" && opportunity.assignedToId !== actor.id && opportunity.createdById !== actor.id)) {
+      throw AppError.forbidden("You cannot link this opportunity to a communication draft.");
+    }
+    await requireClientAccess(actor.id, opportunity.clientId, actor.role);
+    if ((recipient.clientId && opportunity.clientId !== recipient.clientId) ||
+        (recipient.projectId && opportunity.relatedProjectId && opportunity.relatedProjectId !== recipient.projectId)) {
+      throw AppError.badRequest("The communication opportunity must match its linked client and project.");
+    }
+  }
+}
+
 export async function prepareCommunication(params: PrepareCommunicationParams) {
+  const actor = await resolveCommunicationActor(params.preparedById);
+  params = { ...communicationPrepareSchema.parse(params), preparedById: actor.id };
+  if (params.channel === CommunicationChannel.WHATSAPP) await authorizeCommunicationRecipient(actor, params);
+  else await authorizeEmailLinks(actor, params);
   let renderedBody = params.customBody || "";
   let templateId: string | undefined;
 
@@ -180,15 +240,20 @@ export async function prepareCommunication(params: PrepareCommunicationParams) {
 }
 
 export async function markCommunicationSent(id: string, userId: string) {
-  const comm = await prisma.communicationLog.update({
-    where: { id },
-    data: {
-      status: CommunicationStatus.SENT_MANUAL,
-      sentAt: new Date(),
-    },
-  });
-
-  await prisma.activityLog.create({
+  const actor = await resolveCommunicationActor(userId);
+  const existing = await prisma.communicationLog.findUnique({ where: { id } });
+  if (!existing) throw AppError.notFound("Communication log not found.");
+  if (actor.role !== "CO_FOUNDER" && existing.preparedById !== actor.id) throw AppError.forbidden("You cannot change another user's communication record.");
+  if (existing.channel === CommunicationChannel.WHATSAPP) await authorizeCommunicationRecipient(actor, existing);
+  else await authorizeEmailLinks(actor, existing);
+  return withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const changed = await tx.communicationLog.updateMany({
+      where: { id, status: CommunicationStatus.PREPARED, direction: "OUTBOUND", providerMessageId: null, attempts: { none: {} } },
+      data: { status: CommunicationStatus.SENT_MANUAL, sentAt: new Date() },
+    });
+    if (!changed.count) throw AppError.conflict("Only an unsent manual draft can be confirmed. Provider delivery history requires reconciliation.");
+    const comm = await tx.communicationLog.findUniqueOrThrow({ where: { id } });
+    await tx.activityLog.create({
     data: {
       userId,
       action: ActivityAction.COMMUNICATION_SENT,
@@ -199,9 +264,9 @@ export async function markCommunicationSent(id: string, userId: string) {
         sentAt: comm.sentAt,
       },
     },
-  });
-
-  return comm;
+    });
+    return comm;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 }
 
 export async function listMessageTemplates() {
@@ -238,71 +303,53 @@ export interface SendCommunicationDirectParams {
 }
 
 export async function sendCommunicationDirect(params: SendCommunicationDirectParams) {
-  let communication = null;
-  let textToSend = "";
-  let phone = "";
-  let recipientName = "Contact";
-  let actorId = params.userId || "";
-
-  if (params.communicationId) {
-    communication = await prisma.communicationLog.findUnique({
-      where: { id: params.communicationId }
-    });
-    if (!communication) throw new Error("Communication log not found");
-    textToSend = communication.renderedBody;
-    phone = communication.recipientPhone || "";
-    recipientName = communication.recipientName;
-    actorId = actorId || communication.preparedById;
-  } else if (params.prepareParams) {
-    phone = params.prepareParams.recipientPhone || "";
-    recipientName = params.prepareParams.recipientName || "Contact";
-    actorId = actorId || params.prepareParams.preparedById;
-
-    if (params.prepareParams.templateKey) {
-      const templateRes = await WhatsAppPlatformService.sendTemplate({
-        recipientPhone: phone,
-        templateName: params.prepareParams.templateKey,
-        variables: params.prepareParams.variables || {},
-        recipientName,
-        clientId: params.prepareParams.clientId,
-        leadId: params.prepareParams.leadId,
-        projectId: params.prepareParams.projectId,
-        opportunityId: params.prepareParams.opportunityId,
-        preparedById: actorId,
-      });
-
-      return {
-        success: templateRes.success,
-        messageId: templateRes.providerMessageId || templateRes.messageId,
-        error: templateRes.error,
-        data: { id: templateRes.communicationLogId, messageId: templateRes.providerMessageId },
-      };
-    } else {
-      textToSend = params.prepareParams.customBody || "";
+  const actor = await resolveCommunicationActor(params.userId || params.prepareParams?.preparedById);
+  const parsed = communicationSendSchema.parse(params);
+  if (params.prepareParams && params.prepareParams.preparedById !== actor.id) {
+    throw AppError.forbidden("The message preparer must match the authenticated actor.");
+  }
+  let recipient;
+  let message: string | undefined;
+  if (parsed.communicationId) {
+    const communication = await prisma.communicationLog.findUnique({ where: { id: parsed.communicationId } });
+    if (!communication) throw AppError.notFound("Communication log not found.");
+    if (actor.role !== "CO_FOUNDER" && communication.preparedById !== actor.id) {
+      throw AppError.forbidden("You cannot dispatch another user's communication record.");
     }
+    if (communication.channel !== CommunicationChannel.WHATSAPP) throw AppError.badRequest("Direct delivery supports WhatsApp only; email preparation remains available.");
+    recipient = communication;
+    message = communication.renderedBody;
   } else {
-    throw new Error("Must provide either communicationId or prepareParams");
+    const preparation = parsed.prepareParams!;
+    if (preparation.channel !== CommunicationChannel.WHATSAPP) throw AppError.badRequest("Direct delivery supports WhatsApp only; email preparation remains available.");
+    recipient = preparation;
+    message = preparation.customBody;
   }
-
-  if (!phone) {
-    throw new Error("Recipient phone number is missing");
-  }
-
-  const sendResult = await WhatsAppPlatformService.sendMessage({
-    recipientPhone: phone,
-    message: textToSend,
-    recipientName,
-    preparedById: actorId,
-    clientId: params.prepareParams?.clientId || communication?.clientId || undefined,
-    leadId: params.prepareParams?.leadId || communication?.leadId || undefined,
-    projectId: params.prepareParams?.projectId || communication?.projectId || undefined,
-    opportunityId: params.prepareParams?.opportunityId || communication?.opportunityId || undefined,
+  // Authorize the resolved recipient and every CRM association before either dispatch branch.
+  await authorizeCommunicationRecipient(actor, recipient);
+  const preparation = parsed.prepareParams;
+  const input = whatsAppMessageSchema.parse({
+    phone: recipient.recipientPhone || "", message: preparation?.templateKey ? undefined : message,
+    templateKey: preparation?.templateKey, variables: preparation?.variables,
+    recipientName: recipient.recipientName, clientId: recipient.clientId || undefined,
+    leadId: recipient.leadId || undefined, projectId: recipient.projectId || undefined,
+    opportunityId: recipient.opportunityId || undefined,
   });
-
+  const shared = {
+    recipientPhone: input.phone, recipientName: input.recipientName, preparedById: actor.id,
+    clientId: input.clientId, leadId: input.leadId, projectId: input.projectId, opportunityId: input.opportunityId,
+    idempotencyKey: parsed.communicationId ? `legacy-communication:${parsed.communicationId}` : undefined,
+    communicationLogId: parsed.communicationId,
+  };
+  const result = input.templateKey
+    ? await WhatsAppPlatformService.sendTemplate({ ...shared, templateName: input.templateKey, variables: input.variables || {} })
+    : await WhatsAppPlatformService.sendMessage({ ...shared, message: input.message! });
   return {
-    success: sendResult.success,
-    messageId: sendResult.providerMessageId || sendResult.messageId,
-    error: sendResult.error,
-    data: { id: sendResult.communicationLogId, messageId: sendResult.providerMessageId },
+    success: result.success,
+    messageId: result.providerMessageId || result.messageId,
+    attemptId: result.messageId,
+    status: result.status,
+    error: result.error,
+    data: { id: result.communicationLogId, messageId: result.providerMessageId },
   };
 }

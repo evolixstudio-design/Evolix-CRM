@@ -149,7 +149,7 @@ export function TaskListTable({
                 >
                   <Eye className="h-4 w-4" />
                 </Button>
-                <Button
+                {userRole === "CO_FOUNDER" && <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => onEditTask(task)}
@@ -157,7 +157,7 @@ export function TaskListTable({
                   className="rounded-xl text-stone-500 hover:text-stone-800"
                 >
                   <Edit2 className="h-4 w-4" />
-                </Button>
+                </Button>}
                 {userRole === "CO_FOUNDER" && onDeleteTask && (
                   <Button
                     variant="ghost"

@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 
 export const recurringContractCreateSchema = z.object({
@@ -13,9 +14,9 @@ export const recurringContractCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const recurringContractUpdateSchema = recurringContractCreateSchema.partial().extend({
+export const recurringContractUpdateSchema = patchSchema(recurringContractCreateSchema.extend({
   status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]).optional(),
-});
+}));
 
 export const recurringQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),

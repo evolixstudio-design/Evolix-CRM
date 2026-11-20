@@ -1,0 +1,21 @@
+# Security and performance report
+
+## Executed scope
+
+Source/caller review, independent cross-review, synthetic database regression, authentication negatives, dependency audit, schema validation, typecheck, lint, build and prior browser attempts. Final browser acceptance is recorded separately by build ID and must not be inferred from this scope. This is **not a completed full penetration test or complete coverage claim**. External provider controls and all deployment modes have not been independently validated; no hostile live-production probing occurred.
+
+Highest-impact repaired boundaries: QR login bypass; list/search role isolation; staff self-approval/reassignment; unsafe restore; payroll approval/payment/immutability; cross-client money links; consent/recipient ownership; duplicate/unknown message dispatch; atomic webhook replay; malformed HMAC handling; raw public health/webhook errors. Founders remain the privileged administrative role. Ordinary employees/interns retain only scoped access.
+
+Dependencies moved from Next 14.2.3/React 18/Zod 3 to pinned Next 15.5.29, React/ReactDOM 19.3.1 and Zod 4.6.7 with matching types and compatible Lucide. Promise route params and async cookies were migrated. `patchSchema` plus 23 zero-DB assertions protects PATCH omission semantics. PostCSS 8.5.26 is a compatible-major override; the production build is the required compatibility check.
+
+Initial npm audit: 13 vulnerable packages (1 critical, 11 high, 1 moderate). Final retained audit: zero known vulnerabilities, exit 0. An audit database result is not proof that the application has no vulnerabilities. Primary migration references: [Next 15 guide](https://nextjs.org/docs/15/app/guides/upgrading/version-15), [Next 15.5.29 release](https://github.com/vercel/next.js/releases/tag/v15.5.29), [Zod 4 migration](https://zod.dev/v4/changelog).
+
+Production is still on the older commit and remains exposed to defects fixed only in this branch. A founder-authorized deployment, session-secret rotation/revocation decision, historical secret review and appropriate provider/key controls remain urgent release actions. Do not print or commit recovered secrets.
+
+## Performance limits
+
+Build reports approximately 103 kB shared first-load JS. No before/after latency or production-load improvement is claimed. Three existing image lint warnings remain; the unused camera component/dependency was archived/removed after caller checks. Browser overflow and runtime errors are recorded separately. Neon test connectivity intermittently failed with P1001 and DNS REFUSED; public-resolver preflights and certificate-verified read-only connections established later successful checks without system DNS changes. This infrastructure issue must not be hidden by build success.
+
+The full security-audit skill's sandboxed hunting/schema/coverage-verifier pipeline has not completed. Its status is explicitly incomplete in the chat output's `Security/run-metadata.json` and `Security/REPORT.md`; the scoped evidence must not be represented as that certification. Distributed login-abuse protections and complete route-by-route coverage are not accepted.
+
+New boundaries include isolated AES-GCM credential material, password step-up, actor-scoped persistent failure lockout, no-store reveal, bounded request parsing, explicit canonical-origin checks for TLS proxies, AI worker configuration without known default secrets, expired lease rejection, job request/actor idempotency isolation, audited founder summary approval, and native audio DNS/redirect/size/deadline guards. Their focused regressions remain distinct from production provider/configuration acceptance.

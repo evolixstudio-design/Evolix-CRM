@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -19,7 +19,7 @@ export async function POST(
     const body = await req.json();
     const validation = siteEnvironmentCreateSchema.safeParse({
       ...body,
-      siteId: params.id,
+      siteId: (await params).id,
     });
 
     if (!validation.success) {

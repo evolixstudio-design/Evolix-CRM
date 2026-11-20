@@ -16,11 +16,10 @@ export function verifyWorkerAuth(req: Request): { authenticated: boolean; worker
     throw AppError.unauthorized("Bearer token is empty.");
   }
 
-  const isProd = process.env.NODE_ENV === "production";
-  const expectedSecret = process.env.AI_WORKER_SECRET || (isProd ? "" : "evolix-local-ai-worker-dev-secret-key-2026");
+  const expectedSecret = process.env.AI_WORKER_SECRET;
 
   if (!expectedSecret) {
-    throw AppError.internal("CRITICAL SECURITY ERROR: AI_WORKER_SECRET must be configured in production.");
+    throw AppError.serviceUnavailable("AI worker authentication is not configured.");
   }
 
   const tokenBuffer = crypto.createHash("sha256").update(token).digest();

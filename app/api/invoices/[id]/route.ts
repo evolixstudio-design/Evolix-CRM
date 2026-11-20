@@ -8,11 +8,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
-    const invoice = await getInvoiceById(user, params.id);
+    const invoice = await getInvoiceById(user, (await params).id);
 
     return NextResponse.json({
       success: true,
@@ -25,7 +25,7 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -39,7 +39,7 @@ export async function PATCH(
           validation.error.flatten().fieldErrors as Record<string, string[]>
         );
       }
-      const updated = await updateInvoiceStatus(user, params.id, validation.data.status);
+      const updated = await updateInvoiceStatus(user, (await params).id, validation.data.status);
       return NextResponse.json({
         success: true,
         data: updated,
@@ -54,11 +54,11 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
-    const result = await deleteInvoice(user, params.id);
+    const result = await deleteInvoice(user, (await params).id);
 
     return NextResponse.json({
       success: true,

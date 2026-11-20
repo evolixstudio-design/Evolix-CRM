@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { CredentialSecretPanel } from "./credential-secret-panel";
 import { Drawer } from "@/components/ui/drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,10 +65,12 @@ export function CredentialDetailDrawer({
           <div>
             <p className="font-bold">Zero-Plaintext Secret Storage</p>
             <p className="text-emerald-700 dark:text-emerald-300">
-              Plaintext passwords and API secrets are never stored in Evolix OS. Use the external vault link below to retrieve sensitive credentials.
+              Secret values use separate encrypted storage with password verification, or your existing external vault. Metadata fields never carry stored secret material.
             </p>
           </div>
         </div>
+
+        <CredentialSecretPanel key={credential.id} credentialId={credential.id} isOpen={isOpen} isCoFounder={isCoFounder} isArchived={Boolean(credential.isArchived)} />
 
         {/* Core Credentials Bento */}
         <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs">
@@ -76,15 +79,15 @@ export function CredentialDetailDrawer({
               Login Identity / Email
             </span>
             <div className="flex items-center gap-1.5 mt-1 font-mono font-medium text-stone-900 dark:text-stone-100">
-              <span className="truncate">{credential.loginUsernameOrEmail}</span>
-              <button
+              <span className="truncate">{credential.loginUsernameOrEmail || "Not applicable"}</span>
+              {credential.loginUsernameOrEmail && <button
                 type="button"
                 onClick={handleCopyUsername}
                 className="p-1 hover:bg-stone-200 dark:hover:bg-stone-800 rounded transition-colors"
                 title="Copy username"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-stone-500" />}
-              </button>
+              </button>}
             </div>
           </div>
 

@@ -7,11 +7,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
-    const job = await AiService.getJobById(params.id, user);
+    const job = await AiService.getJobById((await params).id, user);
 
     return NextResponse.json({
       success: true,

@@ -27,6 +27,8 @@ export interface UserSummary {
 
 export interface PaymentItem {
   id: string;
+  invoiceId: string | null;
+  phaseId: string | null;
   clientId: string;
   client: ClientSummary;
   projectId: string | null;

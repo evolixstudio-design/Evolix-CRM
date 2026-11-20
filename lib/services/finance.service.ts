@@ -12,6 +12,8 @@ import {
   PaginatedPaymentsResponse,
   PaginatedExpensesResponse,
 } from "@/types/finance";
+import { paymentCreateSchema, paymentUpdateSchema } from "@/lib/validation/finance";
+import { withSequenceRetry } from "@/lib/db/sequence";
 import { ActivityAction, EntityType, PaymentStatus, InvoiceStatus, NotificationType, Prisma } from "@prisma/client";
 
 /**
@@ -27,6 +29,8 @@ function formatPayment(payment: any): PaymentItem {
       companyName: payment.client.companyName,
     },
     projectId: payment.projectId,
+    invoiceId: payment.invoiceId || null,
+    phaseId: payment.phaseId || null,
     project: payment.project
       ? {
           id: payment.project.id,
@@ -100,16 +104,16 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
   const [paidAggregate, pendingInvoices, expenseAggregate] = await Promise.all([
     prisma.payment.aggregate({
       _sum: { amount: true },
-      where: { status: PaymentStatus.PAID },
+      where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
     }),
     prisma.invoice.findMany({
       where: {
-        status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID] },
+        status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID] },
       },
       select: {
         totalAmount: true,
         payments: {
-          where: { status: PaymentStatus.PAID },
+          where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
           select: { amount: true },
         },
       },
@@ -119,24 +123,23 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
     }),
   ]);
 
-  const totalPaidRevenue = paidAggregate._sum.amount ? Number(paidAggregate._sum.amount) : 0;
-  const totalExpenses = expenseAggregate._sum.amount ? Number(expenseAggregate._sum.amount) : 0;
+  const paidRevenue = paidAggregate._sum.amount || new Prisma.Decimal(0);
+  const expenses = expenseAggregate._sum.amount || new Prisma.Decimal(0);
 
   // Outstanding unpaid balance of pending invoices awaiting clearance
-  const totalPendingInvoices = pendingInvoices.reduce((acc, inv) => {
-    const total = inv.totalAmount ? Number(inv.totalAmount) : 0;
-    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
-    return acc + Math.max(0, total - paid);
-  }, 0);
+  const totalPendingInvoices = pendingInvoices.reduce((sum, invoice) => {
+    const paid = invoice.payments.reduce((amount, payment) => amount.add(payment.amount), new Prisma.Decimal(0));
+    return sum.add(Prisma.Decimal.max(0, invoice.totalAmount.sub(paid)));
+  }, new Prisma.Decimal(0));
 
   // PROFIT = PAID REVENUE - EXPENSES
-  const netProfit = totalPaidRevenue - totalExpenses;
+  const netProfit = paidRevenue.sub(expenses);
 
   return {
-    totalPaidRevenue,
-    totalExpenses,
-    netProfit,
-    totalPendingPayments: totalPendingInvoices,
+    totalPaidRevenue: paidRevenue.toNumber(),
+    totalExpenses: expenses.toNumber(),
+    netProfit: netProfit.toNumber(),
+    totalPendingPayments: totalPendingInvoices.toNumber(),
   };
 }
 
@@ -148,7 +151,7 @@ export async function getFinanceChartData(user: AuthUser): Promise<FinanceChartP
 
   const [rawPayments, rawExpenses] = await Promise.all([
     prisma.payment.findMany({
-      where: { status: PaymentStatus.PAID },
+      where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
       select: { amount: true, paymentDate: true },
     }),
     prisma.expense.findMany({
@@ -156,21 +159,21 @@ export async function getFinanceChartData(user: AuthUser): Promise<FinanceChartP
     }),
   ]);
 
-  const monthlyMap = new Map<string, { revenue: number; expenses: number }>();
+  const monthlyMap = new Map<string, { revenue: Prisma.Decimal; expenses: Prisma.Decimal }>();
 
   // Group revenue by YYYY-MM
   rawPayments.forEach((p) => {
     const key = p.paymentDate.toISOString().slice(0, 7); // e.g. "2026-08"
-    const current = monthlyMap.get(key) || { revenue: 0, expenses: 0 };
-    current.revenue += Number(p.amount);
+    const current = monthlyMap.get(key) || { revenue: new Prisma.Decimal(0), expenses: new Prisma.Decimal(0) };
+    current.revenue = current.revenue.add(p.amount);
     monthlyMap.set(key, current);
   });
 
   // Group expenses by YYYY-MM
   rawExpenses.forEach((e) => {
     const key = e.expenseDate.toISOString().slice(0, 7);
-    const current = monthlyMap.get(key) || { revenue: 0, expenses: 0 };
-    current.expenses += Number(e.amount);
+    const current = monthlyMap.get(key) || { revenue: new Prisma.Decimal(0), expenses: new Prisma.Decimal(0) };
+    current.expenses = current.expenses.add(e.amount);
     monthlyMap.set(key, current);
   });
 
@@ -180,9 +183,9 @@ export async function getFinanceChartData(user: AuthUser): Promise<FinanceChartP
     const data = monthlyMap.get(key)!;
     return {
       month: key,
-      revenue: data.revenue,
-      expenses: data.expenses,
-      profit: data.revenue - data.expenses,
+      revenue: data.revenue.toNumber(),
+      expenses: data.expenses.toNumber(),
+      profit: data.revenue.sub(data.expenses).toNumber(),
     };
   });
 }
@@ -227,6 +230,8 @@ export async function getPayments(
         id: true,
         clientId: true,
         projectId: true,
+        invoiceId: true,
+        phaseId: true,
         amount: true,
         paymentDate: true,
         method: true,
@@ -261,6 +266,8 @@ export async function getPaymentById(user: AuthUser, paymentId: string): Promise
       id: true,
       clientId: true,
       projectId: true,
+      invoiceId: true,
+      phaseId: true,
       amount: true,
       paymentDate: true,
       method: true,
@@ -283,129 +290,140 @@ export async function getPaymentById(user: AuthUser, paymentId: string): Promise
   return formatPayment(payment);
 }
 
-/**
- * Create payment record (Co-Founder only)
- */
-export async function createPayment(user: AuthUser, data: any) {
-  await requireCoFounder(user);
+const RECEIVED_PAYMENT_STATUSES = [PaymentStatus.PAID, PaymentStatus.PARTIAL];
 
-  const newPayment = await prisma.payment.create({
-    data: {
-      clientId: data.clientId,
-      projectId: data.projectId || null,
-      phaseId: data.phaseId || null,
-      invoiceId: data.invoiceId || null,
-      amount: new Prisma.Decimal(data.amount),
-      paymentDate: new Date(data.paymentDate),
-      method: data.method,
-      status: data.status || PaymentStatus.PAID,
-      reference: data.reference || null,
-      notes: data.notes || null,
-      recordedById: user.id,
-    },
-    select: { id: true, amount: true, clientId: true, projectId: true, phaseId: true, status: true },
-  });
+type PaymentLinks = { clientId: string; projectId?: string | null; invoiceId?: string | null; phaseId?: string | null };
 
-  // If linked to a milestone phase, recalculate phase payment status & received date
-  if (data.phaseId && (data.status === PaymentStatus.PAID || data.status === PaymentStatus.PARTIAL || !data.status)) {
-    const phase = await prisma.projectPhase.findUnique({
-      where: { id: data.phaseId },
-      include: { payments: true },
-    });
-
-    if (phase) {
-      const totalPaidNum = (phase.payments || [])
-        .filter((p) => p.status === PaymentStatus.PAID || p.status === PaymentStatus.PARTIAL)
-        .reduce((sum, p) => sum + Number(p.amount), 0);
-      const phAmountNum = Number(phase.amount);
-
-      let newStatus: PaymentStatus = PaymentStatus.UNPAID;
-      let recDate: Date | null = phase.paymentReceivedDate;
-
-      if (totalPaidNum >= phAmountNum && phAmountNum > 0) {
-        newStatus = PaymentStatus.PAID;
-        recDate = new Date();
-      } else if (totalPaidNum > 0) {
-        newStatus = PaymentStatus.PARTIAL;
-      }
-
-      await prisma.projectPhase.update({
-        where: { id: data.phaseId },
-        data: {
-          paymentStatus: newStatus,
-          paymentReceivedDate: recDate,
-        },
-      });
+async function validatePaymentLinks(tx: Prisma.TransactionClient, data: PaymentLinks) {
+  const client = await tx.client.findUnique({ where: { id: data.clientId }, select: { id: true } });
+  if (!client) throw AppError.notFound("Payment client not found.");
+  let projectId = data.projectId || null;
+  let invoiceId = data.invoiceId || null;
+  const phaseId = data.phaseId || null;
+  if (phaseId) {
+    const phase = await tx.projectPhase.findUnique({ where: { id: phaseId } });
+    if (!phase) throw AppError.notFound("Payment milestone not found.");
+    if (projectId && projectId !== phase.projectId) throw AppError.unprocessableEntity("Payment milestone must belong to the selected project.");
+    if (phase.invoiceId && invoiceId && phase.invoiceId !== invoiceId) throw AppError.unprocessableEntity("Payment milestone belongs to a different invoice.");
+    projectId = phase.projectId;
+    invoiceId = invoiceId || phase.invoiceId;
+  }
+  if (invoiceId) {
+    const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
+    if (!invoice) throw AppError.notFound("Payment invoice not found.");
+    if (invoice.clientId !== data.clientId || (invoice.projectId && projectId && invoice.projectId !== projectId)) {
+      throw AppError.unprocessableEntity("Payment invoice must match the selected client and project.");
     }
+    if (invoice.status === InvoiceStatus.CANCELLED) throw AppError.conflict("A cancelled invoice cannot receive payments.");
+    if (invoice.currency !== "INR") throw AppError.unprocessableEntity("The payment ledger records INR only. Foreign-currency invoices require reconciliation outside this workflow.");
+    projectId = projectId || invoice.projectId;
   }
-
-  // Audit Log
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.PAYMENT_CREATED,
-      entityType: EntityType.PAYMENT,
-      entityId: newPayment.id,
-      metadata: { amount: data.amount, clientId: data.clientId, phaseId: data.phaseId },
-    },
-  });
-
-  // Notification for Co-Founders
-  const cofounders = await prisma.user.findMany({ where: { role: "CO_FOUNDER" }, select: { id: true } });
-  for (const cf of cofounders) {
-    await prisma.notification.create({
-      data: {
-        userId: cf.id,
-        type: NotificationType.PAYMENT_RECEIVED,
-        title: "Payment Recorded",
-        message: `Payment of ₹${data.amount} recorded.`,
-        entityType: EntityType.PAYMENT,
-        entityId: newPayment.id,
-      },
-    });
+  if (projectId) {
+    const project = await tx.project.findUnique({ where: { id: projectId }, select: { clientId: true } });
+    if (!project || project.clientId !== data.clientId) throw AppError.unprocessableEntity("Payment project must belong to the selected client.");
   }
-
-  return getPaymentById(user, newPayment.id);
+  return { projectId, invoiceId, phaseId };
 }
 
-/**
- * Update payment record (Co-Founder only)
- */
-export async function updatePayment(user: AuthUser, paymentId: string, data: any) {
-  await requireCoFounder(user);
-
-  const existing = await prisma.payment.findUnique({ where: { id: paymentId } });
-  if (!existing) throw AppError.notFound("Payment record not found.");
-
-  const updatePayload: Prisma.PaymentUpdateInput = {};
-
-  if (data.clientId) updatePayload.client = { connect: { id: data.clientId } };
-  if (data.projectId !== undefined) {
-    updatePayload.project = data.projectId ? { connect: { id: data.projectId } } : { disconnect: true };
+async function assertInvoiceReconciled(tx: Prisma.TransactionClient, invoiceIds: (string | null | undefined)[]) {
+  for (const id of Array.from(new Set(invoiceIds.filter((value): value is string => Boolean(value))))) {
+    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id } });
+    const received = await tx.payment.aggregate({ where: { invoiceId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true } });
+    const paid = received._sum.amount || new Prisma.Decimal(0);
+    const expected = paid.gt(0) ? (paid.gte(invoice.totalAmount) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID) : null;
+    if ((expected && invoice.status !== expected) || (!expected && (invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.PARTIALLY_PAID))) {
+      throw AppError.conflict("Invoice status and recorded payments disagree. Review the existing discrepancy before recording changes.");
+    }
   }
-  if (data.amount !== undefined) updatePayload.amount = new Prisma.Decimal(data.amount);
-  if (data.paymentDate !== undefined) updatePayload.paymentDate = new Date(data.paymentDate);
-  if (data.method !== undefined) updatePayload.method = data.method;
-  if (data.status !== undefined) updatePayload.status = data.status;
-  if (data.reference !== undefined) updatePayload.reference = data.reference;
-  if (data.notes !== undefined) updatePayload.notes = data.notes;
+}
 
-  await prisma.payment.update({
-    where: { id: paymentId },
-    data: updatePayload,
-  });
-
-  // Audit Log
-  await prisma.activityLog.create({
+async function getPhasePaymentState(tx: Prisma.TransactionClient, id: string) {
+  const phase = await tx.projectPhase.findUniqueOrThrow({ where: { id } });
+  const aggregate = await tx.payment.aggregate({ where: { phaseId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true }, _max: { paymentDate: true } });
+  const paid = aggregate._sum.amount || new Prisma.Decimal(0);
+  const fullyPaid = paid.gt(0) && paid.gte(phase.amount || 0);
+  return {
+    phase,
     data: {
-      userId: user.id,
-      action: ActivityAction.PAYMENT_UPDATED,
-      entityType: EntityType.PAYMENT,
-      entityId: paymentId,
-      metadata: { changes: Object.keys(updatePayload) },
+      paymentStatus: fullyPaid ? PaymentStatus.PAID : paid.gt(0) ? PaymentStatus.PARTIAL : PaymentStatus.UNPAID,
+      paymentReceivedDate: fullyPaid ? aggregate._max.paymentDate : null,
     },
-  });
+  };
+}
 
+async function assertPhasesReconciled(tx: Prisma.TransactionClient, phaseIds: (string | null | undefined)[]) {
+  for (const id of Array.from(new Set(phaseIds.filter((value): value is string => Boolean(value))))) {
+    const { phase, data } = await getPhasePaymentState(tx, id);
+    if (phase.paymentStatus !== data.paymentStatus || (phase.paymentReceivedDate?.getTime() ?? null) !== (data.paymentReceivedDate?.getTime() ?? null)) {
+      throw AppError.conflict("Milestone payment status or received date disagrees with recorded receipts. Review the existing discrepancy before recording changes.");
+    }
+  }
+}
+
+async function reconcilePaymentTargets(tx: Prisma.TransactionClient, invoiceIds: (string | null | undefined)[], phaseIds: (string | null | undefined)[]) {
+  for (const id of Array.from(new Set(invoiceIds.filter((value): value is string => Boolean(value))))) {
+    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id } });
+    const aggregate = await tx.payment.aggregate({ where: { invoiceId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true } });
+    const paid = aggregate._sum.amount || new Prisma.Decimal(0);
+    const status = paid.gt(0)
+      ? (paid.gte(invoice.totalAmount) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID)
+      : (invoice.status === InvoiceStatus.DRAFT ? InvoiceStatus.DRAFT : invoice.dueDate && invoice.dueDate < new Date() ? InvoiceStatus.OVERDUE : InvoiceStatus.SENT);
+    await tx.invoice.update({ where: { id }, data: { status } });
+  }
+  for (const id of Array.from(new Set(phaseIds.filter((value): value is string => Boolean(value))))) {
+    const { data } = await getPhasePaymentState(tx, id);
+    await tx.projectPhase.update({ where: { id }, data });
+  }
+}
+
+/** Record a payment and reconcile its invoice/milestone atomically. */
+export async function createPayment(user: AuthUser, input: unknown) {
+  await requireCoFounder(user);
+  const data = paymentCreateSchema.parse(input);
+  const payment = await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const links = await validatePaymentLinks(tx, data);
+    await assertInvoiceReconciled(tx, [links.invoiceId]);
+    await assertPhasesReconciled(tx, [links.phaseId]);
+    const created = await tx.payment.create({ data: {
+      ...data, ...links, amount: new Prisma.Decimal(data.amount), paymentDate: new Date(data.paymentDate), recordedById: user.id,
+    } });
+    await reconcilePaymentTargets(tx, [links.invoiceId], [links.phaseId]);
+    await tx.activityLog.create({ data: {
+      userId: user.id, action: ActivityAction.PAYMENT_CREATED, entityType: EntityType.PAYMENT, entityId: created.id,
+      metadata: { amount: data.amount, clientId: data.clientId, invoiceId: links.invoiceId, phaseId: links.phaseId },
+    } });
+    if (data.status === PaymentStatus.PAID || data.status === PaymentStatus.PARTIAL) {
+      const founders = await tx.user.findMany({ where: { role: "CO_FOUNDER", isActive: true }, select: { id: true } });
+      await tx.notification.createMany({ data: founders.map((founder) => ({
+        userId: founder.id, type: NotificationType.PAYMENT_RECEIVED, title: "Payment Recorded",
+        message: `Payment of ₹${data.amount} recorded.`, entityType: EntityType.PAYMENT, entityId: created.id,
+      })) });
+    }
+    return created;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  return getPaymentById(user, payment.id);
+}
+
+/** Updating a linked payment reconciles both its former and current targets. */
+export async function updatePayment(user: AuthUser, paymentId: string, input: unknown) {
+  await requireCoFounder(user);
+  const changes = paymentUpdateSchema.parse(input);
+  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const existing = await tx.payment.findUnique({ where: { id: paymentId } });
+    if (!existing) throw AppError.notFound("Payment record not found.");
+    const data = paymentCreateSchema.parse({ ...existing, ...changes, amount: changes.amount ?? Number(existing.amount), paymentDate: changes.paymentDate ?? existing.paymentDate.toISOString() });
+    const links = await validatePaymentLinks(tx, data);
+    await assertInvoiceReconciled(tx, [existing.invoiceId, links.invoiceId]);
+    await assertPhasesReconciled(tx, [existing.phaseId, links.phaseId]);
+    await tx.payment.update({ where: { id: paymentId }, data: {
+      ...data, ...links, amount: new Prisma.Decimal(data.amount), paymentDate: new Date(data.paymentDate),
+    } });
+    await reconcilePaymentTargets(tx, [existing.invoiceId, links.invoiceId], [existing.phaseId, links.phaseId]);
+    await tx.activityLog.create({ data: {
+      userId: user.id, action: ActivityAction.PAYMENT_UPDATED, entityType: EntityType.PAYMENT, entityId: paymentId,
+      metadata: { changes: Object.keys(changes) },
+    } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
   return getPaymentById(user, paymentId);
 }
 
@@ -692,11 +710,18 @@ export async function deleteExpense(user: AuthUser, expenseId: string) {
 export async function deletePayment(user: AuthUser, paymentId: string) {
   await requireCoFounder(user);
 
-  const existing = await prisma.payment.findUnique({ where: { id: paymentId } });
-  if (!existing) throw AppError.notFound("Payment record not found.");
-
-  await prisma.payment.delete({ where: { id: paymentId } });
-
+  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    const existing = await tx.payment.findUnique({ where: { id: paymentId } });
+    if (!existing) throw AppError.notFound("Payment record not found.");
+    await assertInvoiceReconciled(tx, [existing.invoiceId]);
+    await assertPhasesReconciled(tx, [existing.phaseId]);
+    await tx.payment.delete({ where: { id: paymentId } });
+    await reconcilePaymentTargets(tx, [existing.invoiceId], [existing.phaseId]);
+    await tx.activityLog.create({ data: {
+      userId: user.id, action: ActivityAction.PAYMENT_UPDATED, entityType: EntityType.PAYMENT, entityId: paymentId,
+      metadata: { operation: "DELETE", invoiceId: existing.invoiceId, phaseId: existing.phaseId },
+    } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
   return { success: true, id: paymentId };
 }
 

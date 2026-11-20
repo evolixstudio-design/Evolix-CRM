@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { phaseId: string } }
+  { params }: { params: Promise<{ phaseId: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -22,7 +22,7 @@ export async function PATCH(
       );
     }
 
-    const updatedProject = await updateProjectPhase(user, params.phaseId, validation.data);
+    const updatedProject = await updateProjectPhase(user, (await params).phaseId, validation.data);
 
     return NextResponse.json({
       success: true,
@@ -35,12 +35,12 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { phaseId: string } }
+  { params }: { params: Promise<{ phaseId: string }> }
 ) {
   try {
     const user = await requireCoFounder();
 
-    const updatedProject = await deleteProjectPhase(user, params.phaseId);
+    const updatedProject = await deleteProjectPhase(user, (await params).phaseId);
 
     return NextResponse.json({
       success: true,

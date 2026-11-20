@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string; componentId: string } }
+  { params }: { params: Promise<{ id: string; componentId: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -29,7 +29,7 @@ export async function PUT(
       );
     }
 
-    const updated = await updateSiteComponent(user, params.componentId, validation.data);
+    const updated = await updateSiteComponent(user, (await params).componentId, validation.data);
 
     return NextResponse.json({
       success: true,
@@ -43,7 +43,7 @@ export async function PUT(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string; componentId: string } }
+  { params }: { params: Promise<{ id: string; componentId: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -51,7 +51,7 @@ export async function DELETE(
       throw AppError.unauthorized("Authentication required");
     }
 
-    const deleted = await deleteSiteComponent(user, params.componentId);
+    const deleted = await deleteSiteComponent(user, (await params).componentId);
 
     return NextResponse.json({
       success: true,

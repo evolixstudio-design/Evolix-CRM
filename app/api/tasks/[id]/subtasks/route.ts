@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
@@ -17,7 +17,7 @@ export async function POST(
       throw AppError.unprocessableEntity("Subtask title is required");
     }
 
-    const updatedTask = await createSubtask(user, params.id, body.title);
+    const updatedTask = await createSubtask(user, (await params).id, body.title);
 
     return NextResponse.json({
       success: true,

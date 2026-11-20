@@ -41,6 +41,7 @@ interface SalarySetting {
   calculationBasis: string;
   scheduledDaysBasis: number;
   pfDeduction: boolean;
+  pfEmployeeRate: string | number;
   ptDeduction: boolean;
   ptMonthlyAmount: string | number;
   tdsMonthlyAmount: string | number;
@@ -100,6 +101,7 @@ interface Payslip {
   paymentStatus: "UNPAID" | "PROCESSING" | "PAID";
   paymentMethod?: string | null;
   paymentReference?: string | null;
+  payrollRun?: { month: number; year: number };
   user?: {
     id: string;
     name: string;
@@ -130,10 +132,22 @@ export default function PayrollPage() {
   const [formHra, setFormHra] = React.useState<string>("0");
   const [formSpecialAllowance, setFormSpecialAllowance] = React.useState<string>("0");
   const [formScheduledDays, setFormScheduledDays] = React.useState<number>(26);
+  const [formCalculationBasis, setFormCalculationBasis] = React.useState("FIXED_26_DAYS");
+  const [formEffectiveDate, setFormEffectiveDate] = React.useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
   const [formPfDeduction, setFormPfDeduction] = React.useState<boolean>(false);
+  const [formPfRate, setFormPfRate] = React.useState("12");
+  const [formPtAmount, setFormPtAmount] = React.useState("200");
   const [formPtDeduction, setFormPtDeduction] = React.useState<boolean>(false);
   const [formTdsDeduction, setFormTdsDeduction] = React.useState<string>("0");
   const [formReason, setFormReason] = React.useState<string>("");
+
+  const openNewSalarySetting = () => {
+    setSelectedSettingUser(""); setFormBaseSalary("0"); setFormHra("0"); setFormSpecialAllowance("0");
+    setFormScheduledDays(26); setFormCalculationBasis("FIXED_26_DAYS");
+    setFormEffectiveDate(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    setFormPfDeduction(false); setFormPtDeduction(false); setFormPfRate("12"); setFormPtAmount("200");
+    setFormTdsDeduction("0"); setFormReason(""); setIsSalaryModalOpen(true);
+  };
 
   // Detailed Payslip Modal
   const [inspectPayslip, setInspectPayslip] = React.useState<Payslip | null>(null);
@@ -319,13 +333,17 @@ export default function PayrollPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: selectedSettingUser,
-          baseSalary: parseFloat(formBaseSalary) || 0,
-          hra: parseFloat(formHra) || 0,
-          specialAllowance: parseFloat(formSpecialAllowance) || 0,
+          baseSalary: formBaseSalary,
+          hra: formHra,
+          specialAllowance: formSpecialAllowance,
           scheduledDaysBasis: formScheduledDays,
+          calculationBasis: formCalculationBasis,
+          effectiveDate: `${formEffectiveDate}T00:00:00+05:30`,
           pfDeduction: formPfDeduction,
+          pfEmployeeRate: Number(formPfRate),
+          ptMonthlyAmount: formPtAmount,
           ptDeduction: formPtDeduction,
-          tdsMonthlyAmount: parseFloat(formTdsDeduction) || 0,
+          tdsMonthlyAmount: formTdsDeduction,
           reason: formReason || "Founder compensation update",
         }),
       });
@@ -416,10 +434,7 @@ export default function PayrollPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                setSelectedSettingUser("");
-                setIsSalaryModalOpen(true);
-              }}
+              onClick={openNewSalarySetting}
               className="text-xs rounded-xl font-semibold border-stone-300"
             >
               <Plus className="h-3.5 w-3.5 mr-1 text-stone-600" />
@@ -621,6 +636,16 @@ export default function PayrollPage() {
                         {selectedRun.status === "APPROVED" && (
                           <Button
                             size="sm"
+                            variant="outline"
+                            onClick={() => handleUpdateStatus(selectedRun.id, "UNDER_REVIEW")}
+                            className="text-xs rounded-xl font-semibold"
+                          >
+                            Return to review (clears approval)
+                          </Button>
+                        )}
+                        {selectedRun.status === "APPROVED" && (
+                          <Button
+                            size="sm"
                             onClick={() => handleUpdateStatus(selectedRun.id, "LOCKED")}
                             className="text-xs rounded-xl font-bold bg-stone-900 hover:bg-stone-800 text-white"
                           >
@@ -700,7 +725,7 @@ export default function PayrollPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => setInspectPayslip(slip)}
+                                  onClick={() => setInspectPayslip({ ...slip, payrollRun: { month: selectedRun.month, year: selectedRun.year } })}
                                   className="text-xs h-7 px-2 font-medium text-stone-600 hover:text-stone-900"
                                 >
                                   <Eye className="h-3.5 w-3.5 mr-1" />
@@ -731,10 +756,7 @@ export default function PayrollPage() {
             </h3>
             <Button
               size="sm"
-              onClick={() => {
-                setSelectedSettingUser("");
-                setIsSalaryModalOpen(true);
-              }}
+              onClick={openNewSalarySetting}
               className="text-xs rounded-xl bg-stone-900 text-white font-bold"
             >
               <Plus className="h-3.5 w-3.5 mr-1" />
@@ -780,11 +802,11 @@ export default function PayrollPage() {
                         ₹{gross.toLocaleString("en-IN")}
                       </td>
                       <td className="py-3.5 px-4 text-stone-600">
-                        {s.calculationBasis === "FIXED_26_DAYS" ? "Fixed 26 Days" : "Calendar Days"}
+                        {s.calculationBasis === "CALENDAR_DAYS" ? "Calendar Days" : `${s.scheduledDaysBasis} approved days${s.calculationBasis === "WORKING_DAYS" ? " (calendar pending)" : ""}`}
                       </td>
                       <td className="py-3.5 px-4 text-stone-600">
-                        {s.pfDeduction ? "PF (12%) " : ""}
-                        {s.ptDeduction ? "PT (₹200) " : ""}
+                        {s.pfDeduction ? `PF (${s.pfEmployeeRate}%) ` : ""}
+                        {s.ptDeduction ? `PT (${s.ptMonthlyAmount}) ` : ""}
                         {Number(s.tdsMonthlyAmount) > 0 ? `TDS (₹${s.tdsMonthlyAmount})` : ""}
                         {!s.pfDeduction && !s.ptDeduction && Number(s.tdsMonthlyAmount) === 0 ? "None" : ""}
                       </td>
@@ -798,7 +820,11 @@ export default function PayrollPage() {
                             setFormHra(s.hra.toString());
                             setFormSpecialAllowance(s.specialAllowance.toString());
                             setFormScheduledDays(s.scheduledDaysBasis);
+                            setFormCalculationBasis(s.calculationBasis);
+                            setFormEffectiveDate(new Date(s.effectiveDate).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
                             setFormPfDeduction(s.pfDeduction);
+                            setFormPfRate(String(s.pfEmployeeRate));
+                            setFormPtAmount(String(s.ptMonthlyAmount));
                             setFormPtDeduction(s.ptDeduction);
                             setFormTdsDeduction(s.tdsMonthlyAmount.toString());
                             setIsSalaryModalOpen(true);
@@ -988,8 +1014,7 @@ export default function PayrollPage() {
                 value={formScheduledDays.toString()}
                 onChange={(e) => setFormScheduledDays(parseInt(e.target.value, 10))}
                 options={[
-                  { label: "26 Days (Standard Indian Working Days)", value: "26" },
-                  { label: "30 Days (Calendar Basis)", value: "30" },
+                  ...Array.from({ length: 31 }, (_, index) => ({ label: `${index + 1} approved days`, value: String(index + 1) })),
                 ]}
                 className="text-xs"
               />
@@ -1017,8 +1042,24 @@ export default function PayrollPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="salary-effective-date" className="text-xs font-bold text-stone-700 block mb-1">Effective date *</label>
+              <Input id="salary-effective-date" type="date" value={formEffectiveDate} onChange={(event) => setFormEffectiveDate(event.target.value)} required className="text-xs" />
+            </div>
+            <div>
+              <label htmlFor="salary-basis" className="text-xs font-bold text-stone-700 block mb-1">Calculation policy</label>
+              <Select id="salary-basis" value={formCalculationBasis} onChange={(event) => setFormCalculationBasis(event.target.value)} options={[
+                { label: "Approved fixed divisor", value: "FIXED_26_DAYS" },
+                { label: "Actual calendar days", value: "CALENDAR_DAYS" },
+                { label: "Working days (calendar pending)", value: "WORKING_DAYS" },
+              ]} className="text-xs" />
+            </div>
+          </div>
+          <p className="text-xs text-stone-500">Mid-month salary changes require separate proration review. Working-day calendars must be configured before payroll can be finalized.</p>
           <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
             <span className="text-xs font-bold text-stone-900 block">Statutory Deductions</span>
+            <p className="text-xs text-stone-500">Enable deductions only under an approved employee salary policy. Defaults do not establish applicability.</p>
             <div className="flex items-center space-x-4 text-xs text-stone-700">
               <label className="flex items-center space-x-1.5 cursor-pointer">
                 <input
@@ -1027,7 +1068,7 @@ export default function PayrollPage() {
                   onChange={(e) => setFormPfDeduction(e.target.checked)}
                   className="rounded text-stone-900"
                 />
-                <span>PF (12% of Basic)</span>
+                <span>PF (configured rate)</span>
               </label>
 
               <label className="flex items-center space-x-1.5 cursor-pointer">
@@ -1037,11 +1078,16 @@ export default function PayrollPage() {
                   onChange={(e) => setFormPtDeduction(e.target.checked)}
                   className="rounded text-stone-900"
                 />
-                <span>PT (₹200 Standard)</span>
+                <span>PT (configured amount)</span>
               </label>
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label htmlFor="salary-pf-rate" className="text-xs font-bold text-stone-700 block mb-1">PF rate (%)</label><Input id="salary-pf-rate" type="number" min="0" max="100" step="0.01" value={formPfRate} onChange={(event) => setFormPfRate(event.target.value)} className="text-xs" /></div>
+            <div><label htmlFor="salary-pt" className="text-xs font-bold text-stone-700 block mb-1">Monthly PT amount</label><Input id="salary-pt" type="number" min="0" step="0.01" value={formPtAmount} onChange={(event) => setFormPtAmount(event.target.value)} className="text-xs" /></div>
+            <div><label htmlFor="salary-tds" className="text-xs font-bold text-stone-700 block mb-1">Monthly TDS amount</label><Input id="salary-tds" type="number" min="0" step="0.01" value={formTdsDeduction} onChange={(event) => setFormTdsDeduction(event.target.value)} className="text-xs" /></div>
+          </div>
           <div>
             <label className="text-xs font-bold text-stone-700 block mb-1">Revision Reason / Note</label>
             <Input
@@ -1085,7 +1131,7 @@ export default function PayrollPage() {
               <div>
                 <h3 className="text-base font-black text-stone-900">EVOLIX STUDIO DESIGN</h3>
                 <p className="text-[11px] text-stone-500">Digital Agency &amp; Product Studio</p>
-                <p className="text-[11px] text-stone-400">Payroll Period: December 2026</p>
+                <p className="text-[11px] text-stone-400">Payroll Period: {inspectPayslip.payrollRun ? new Date(inspectPayslip.payrollRun.year, inspectPayslip.payrollRun.month - 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : "Period unavailable"}</p>
               </div>
               <div className="text-right">
                 <Badge variant="outline" className="text-[10px] font-bold border-stone-300">

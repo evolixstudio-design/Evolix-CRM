@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
 
-    const leadId = params.id;
+    const leadId = (await params).id;
     if (!leadId) {
       throw AppError.badRequest("Missing lead ID parameter.");
     }

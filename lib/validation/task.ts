@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import { TaskStatus, TaskPriority } from "@prisma/client";
 
@@ -15,9 +16,9 @@ export const taskCreateSchema = z.object({
   dueDate: z.string().datetime().optional().nullable(),
 });
 
-export const taskUpdateSchema = taskCreateSchema.partial().extend({
+export const taskUpdateSchema = patchSchema(taskCreateSchema.extend({
   declineReason: z.string().optional().nullable(),
-});
+}));
 
 export const taskDeclineSchema = z.object({
   declineReason: z.string().min(3, "A valid reason for declining is required (min 3 characters)."),

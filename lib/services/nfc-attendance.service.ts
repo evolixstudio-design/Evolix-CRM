@@ -21,6 +21,7 @@ import {
   formatISTTime,
   formatAttendance,
   ATTENDANCE_POLICY,
+  findOpenAttendance,
 } from "./attendance.service";
 
 /**
@@ -391,7 +392,7 @@ export async function getNfcTagStatus(
 
   // Retrieve user's current attendance state for the logical shift
   const shiftDate = getCurrentShiftDate();
-  const attendance = await prisma.attendance.findUnique({
+  const attendance = await findOpenAttendance(user.id) ?? await prisma.attendance.findUnique({
     where: {
       userId_date: {
         userId: user.id,
@@ -487,6 +488,8 @@ export async function processNfcTap(params: {
 
   // Concurrency-safe execution in an isolated database transaction
   return await prisma.$transaction(async (tx) => {
+    // Serialize scans across desk/exit tags for the same authenticated employee.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
     const shiftDate = getCurrentShiftDate();
     const now = new Date();
 
@@ -516,7 +519,7 @@ export async function processNfcTap(params: {
       }
 
       // Check current attendance for the shift
-      const existing = await tx.attendance.findUnique({
+      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
         where: {
           userId_date: {
             userId: user.id,
@@ -614,7 +617,7 @@ export async function processNfcTap(params: {
       });
 
       // Record successful scan log
-      await tx.nfcScanLog.create({
+      const scanLog = await tx.nfcScanLog.create({
         data: {
           tagId: tag.id,
           userId: user.id,
@@ -634,17 +637,16 @@ export async function processNfcTap(params: {
         userName: user.name,
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
-        record: formatAttendance(record),
+        record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }),
       };
     } else {
       // CHECK_OUT_ONLY (e.g. Office Exit Door)
-      const existing = await tx.attendance.findUnique({
+      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findFirst({
         where: {
-          userId_date: {
-            userId: user.id,
-            date: shiftDate,
-          },
+          userId: user.id,
+          checkIn: { gte: new Date(now.getTime() - ATTENDANCE_POLICY.maxOpenShiftMinutes * 60000), lte: now },
         },
+        orderBy: { checkIn: "desc" },
       });
 
       // Scenario: No active check-in found
@@ -655,7 +657,7 @@ export async function processNfcTap(params: {
             userId: user.id,
             action: tag.action,
             status: NfcScanStatus.REJECTED,
-            reason: "No active check-in found for today",
+            reason: "No check-in within the 24-hour pairing window; correction required for older punches",
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -665,7 +667,7 @@ export async function processNfcTap(params: {
           success: false,
           status: NfcScanStatus.REJECTED,
           action: "CHECK_OUT",
-          message: "No active shift found. You must check in before checking out.",
+          message: "No shift within 24 hours. Check in first or request an attendance correction.",
           userName: user.name,
           tagName: tag.name,
         };
@@ -732,7 +734,7 @@ export async function processNfcTap(params: {
       });
 
       // Record successful scan log
-      await tx.nfcScanLog.create({
+      const scanLog = await tx.nfcScanLog.create({
         data: {
           tagId: tag.id,
           userId: user.id,
@@ -757,7 +759,7 @@ export async function processNfcTap(params: {
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
         durationMinutes: durationMins,
-        record: formatAttendance(updated),
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
       };
     }
   });

@@ -6,6 +6,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { CallTranscriptSegment } from "../types.js";
+import { downloadSafeAudio, MAX_AUDIO_BYTES } from "./safe-audio.js";
+export { SsrfSecurityException, validateSafeAudioUrl } from "./safe-audio.js";
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -42,13 +44,6 @@ export class UnsupportedAudioFormatException extends Error {
   constructor(message: string) {
     super(message);
     this.name = "UnsupportedAudioFormatException";
-  }
-}
-
-export class SsrfSecurityException extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SsrfSecurityException";
   }
 }
 
@@ -98,46 +93,6 @@ export function validateAudioContainer(buffer: Buffer): { valid: boolean; format
     format: "unsupported",
     error: "File does not match supported audio container formats (WAV, MP3, M4A, OGG). Magic bytes rejected.",
   };
-}
-
-/**
- * Validates URLs against Server-Side Request Forgery (SSRF).
- * Blocks loopback, private RFC1918, link-local, and cloud metadata IPs.
- */
-export function validateSafeAudioUrl(urlString: string): { safe: boolean; error?: string } {
-  try {
-    const parsed = new URL(urlString);
-    if (parsed.protocol !== "https:") {
-      return { safe: false, error: "Only secure HTTPS URLs are permitted for remote audio fetch." };
-    }
-    const hostname = parsed.hostname.toLowerCase();
-    if (
-      hostname === "localhost" ||
-      hostname.endsWith(".localhost") ||
-      hostname.endsWith(".local") ||
-      hostname === "127.0.0.1" ||
-      hostname === "::1" ||
-      hostname === "0.0.0.0"
-    ) {
-      return { safe: false, error: "SSRF_BLOCKED: Access to localhost or loopback addresses is forbidden." };
-    }
-
-    const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-    const match = hostname.match(ipv4Regex);
-    if (match) {
-      const b1 = parseInt(match[1], 10);
-      const b2 = parseInt(match[2], 10);
-      if (b1 === 127) return { safe: false, error: "SSRF_BLOCKED: Loopback IP forbidden." };
-      if (b1 === 10) return { safe: false, error: "SSRF_BLOCKED: RFC1918 private IP forbidden." };
-      if (b1 === 172 && b2 >= 16 && b2 <= 31) return { safe: false, error: "SSRF_BLOCKED: RFC1918 private IP forbidden." };
-      if (b1 === 192 && b2 === 168) return { safe: false, error: "SSRF_BLOCKED: RFC1918 private IP forbidden." };
-      if (b1 === 169 && b2 === 254) return { safe: false, error: "SSRF_BLOCKED: Cloud metadata IP forbidden." };
-      if (b1 === 0) return { safe: false, error: "SSRF_BLOCKED: Zero network IP forbidden." };
-    }
-    return { safe: true };
-  } catch (err: any) {
-    return { safe: false, error: `Invalid URL format: ${err.message}` };
-  }
 }
 
 /**
@@ -238,36 +193,28 @@ export class AsrEngine {
       // 1. Resolve source to buffer
       if (typeof audioSource === "string") {
         if (audioSource.startsWith("fixture:")) {
-          const mappedPath = FIXTURE_AUDIO_MAP[audioSource];
-          if (!mappedPath || !fs.existsSync(mappedPath)) {
-            throw new Error(`Unrecognized or missing audio fixture: '${audioSource}'`);
+          if (process.env.ALLOW_AI_TEST_FIXTURES !== "true" || process.env.NODE_ENV === "production") {
+            throw new Error("Audio fixtures are disabled; an explicit non-production test fixture flag is required.");
           }
+          const mappedPath = FIXTURE_AUDIO_MAP[audioSource];
+          if (!mappedPath || !fs.existsSync(mappedPath)) throw new Error("Unrecognized or missing audio fixture.");
+          if (fs.statSync(mappedPath).size > MAX_AUDIO_BYTES) throw new Error("Audio exceeds the 25MB size limit.");
           audioBuffer = fs.readFileSync(mappedPath);
         } else if (audioSource.startsWith("data:audio/")) {
-          const base64Data = audioSource.split(",")[1];
-          audioBuffer = Buffer.from(base64Data, "base64");
-        } else if (fs.existsSync(audioSource)) {
-          audioBuffer = fs.readFileSync(audioSource);
+          const prefixEnd = audioSource.indexOf(",");
+          if (prefixEnd < 0 || audioSource.length - prefixEnd - 1 > Math.ceil(MAX_AUDIO_BYTES / 3) * 4) throw new Error("Audio data URI exceeds the 25MB size limit.");
+          const match = /^data:audio\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(audioSource);
+          if (!match || match[1].length % 4 !== 0) throw new Error("Audio data URI must contain valid base64 audio.");
+          audioBuffer = Buffer.from(match[1], "base64");
         } else if (audioSource.startsWith("https://")) {
-          const ssrfCheck = validateSafeAudioUrl(audioSource);
-          if (!ssrfCheck.safe) {
-            throw new SsrfSecurityException(ssrfCheck.error || "SSRF blocked");
-          }
-          const res = await fetch(audioSource);
-          if (!res.ok) {
-            throw new Error(`Failed to fetch audio stream: HTTP ${res.status}`);
-          }
-          const arrayBuf = await res.arrayBuffer();
-          if (arrayBuf.byteLength > 25 * 1024 * 1024) {
-            throw new Error("Audio recording exceeds 25MB safety buffer limit.");
-          }
-          audioBuffer = Buffer.from(arrayBuf);
+          audioBuffer = await downloadSafeAudio(audioSource);
         } else {
-          throw new Error(`Invalid audio source: '${audioSource}'`);
+          throw new Error("Invalid audio source; arbitrary local filesystem paths are not permitted.");
         }
       } else {
         audioBuffer = audioSource;
       }
+      if (audioBuffer.length > MAX_AUDIO_BYTES) throw new Error("Audio exceeds the 25MB size limit.");
 
       // 2. Validate Container Magic Bytes
       const formatCheck = validateAudioContainer(audioBuffer);
@@ -293,6 +240,7 @@ export class AsrEngine {
         : undefined;
 
       const args = [
+        "-X", "utf8",
         scriptPath,
         "--audio", tempFilePath,
         "--model", modelSize,

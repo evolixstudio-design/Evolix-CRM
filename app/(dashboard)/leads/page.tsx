@@ -632,6 +632,7 @@ export default function LeadsPage() {
         onStatusChange={handleStatusChange}
         onAssignChange={handleAssignChange}
         onAddActivity={handleAddActivity}
+        onAiSummaryApproved={handleViewDetails}
         onConvertLead={(lead) => setConvertTargetLead(lead)}
         onLogCall={(lead) => handleOpenLogCall(lead)}
         onAddFollowUp={(lead) => handleOpenAddFollowUp(lead)}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppPlatformService } from "@/lib/services/whatsapp";
+import { AppError, handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,9 @@ export async function GET(req: NextRequest) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  const expectedToken =
-    process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || "evolix_verify_token_dev_secret";
+  const expectedToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
 
-  if (mode === "subscribe" && token === expectedToken) {
+  if (expectedToken && mode === "subscribe" && token === expectedToken) {
     // Challenge must be returned as plain text with HTTP 200
     return new NextResponse(challenge || "", {
       status: 200,
@@ -41,7 +41,11 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
+    if (Number(req.headers.get("content-length") || 0) > 1_048_576) {
+      throw AppError.badRequest("Webhook payload exceeds the supported size.");
+    }
     const rawBody = await req.text();
+    if (Buffer.byteLength(rawBody, "utf8") > 1_048_576) throw AppError.badRequest("Webhook payload exceeds the supported size.");
 
     // Check Meta signature (X-Hub-Signature-256) or Gateway signature (X-Webhook-Signature)
     const signature =
@@ -55,12 +59,8 @@ export async function POST(req: NextRequest) {
       processed: result.processedCount,
       ignored: result.ignoredCount,
     });
-  } catch (error: any) {
-    const status = error.message?.includes("signature") ? 401 : 400;
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to process webhook event" },
-      { status }
-    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }
 

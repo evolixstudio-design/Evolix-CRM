@@ -7,12 +7,12 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
 
-    const updatedTask = await acceptTask(user, params.id);
+    const updatedTask = await acceptTask(user, (await params).id);
 
     return NextResponse.json({
       success: true,

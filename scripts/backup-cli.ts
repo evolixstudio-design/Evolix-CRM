@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { BackupService, BackupPayload } from "../lib/services/backup.service";
+import { BackupService, RESTORE_DISABLED_MESSAGE } from "../lib/services/backup.service";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -40,7 +40,7 @@ async function main() {
     const defaultFilename = `evolix-backup-${timestamp}.json`;
     const outputPath = outputArg ? path.resolve(process.cwd(), outputArg) : path.join(backupsDir, defaultFilename);
 
-    console.log(`\n⏳ Exporting full database records across all 28 tables...`);
+    console.log(`\n⏳ Exporting partial legacy CRM records (not a complete recovery point)...`);
     const backup = await BackupService.createBackup({
       modules: ["all"],
       user: {
@@ -51,7 +51,7 @@ async function main() {
     });
 
     fs.writeFileSync(outputPath, JSON.stringify(backup, null, 2), "utf-8");
-    console.log(`✅ Backup successfully created!`);
+    console.log(`✅ Partial JSON export created; store securely because JSON is not encrypted.`);
     console.log(`📁 File saved to: ${outputPath}`);
     console.log(`📦 Total Records Exported: ${backup.metadata.totalRecords}`);
     console.log(`🔒 SHA-256 Checksum: ${backup.metadata.checksum}\n`);
@@ -59,56 +59,8 @@ async function main() {
   }
 
   if (command === "import" || command === "restore") {
-    const fileArg = args.find((a) => a.startsWith("--file="))?.split("=")[1];
-    const modeArg = args.find((a) => a.startsWith("--mode="))?.split("=")[1]?.toUpperCase();
-    const mode = modeArg === "MERGE" ? "MERGE" : "CLEAN_RESTORE";
-
-    if (!fileArg) {
-      console.error("❌ Error: Please specify backup file using --file=path/to/backup.json");
-      process.exit(1);
-    }
-
-    const filePath = path.resolve(process.cwd(), fileArg);
-    if (!fs.existsSync(filePath)) {
-      console.error(`❌ Error: Backup file not found at: ${filePath}`);
-      process.exit(1);
-    }
-
-    console.log(`\n📖 Reading backup file: ${filePath}`);
-    const fileContent = fs.readFileSync(filePath, "utf-8");
-    const payload: BackupPayload = JSON.parse(fileContent);
-
-    console.log(`🔍 Inspecting backup integrity...`);
-    const inspection = BackupService.inspectBackup(payload);
-    if (!inspection.isValid) {
-      console.error(`❌ Invalid backup format: ${inspection.notes.join("; ")}`);
-      process.exit(1);
-    }
-
-    console.log(`📦 Found ${inspection.totalRecords} records created on ${inspection.generatedAt}`);
-    console.log(`⚡ Execution Mode: ${mode === "CLEAN_RESTORE" ? "CLEAN RESTORE (Wipe & Restore)" : "MERGE (Upsert)"}`);
-    console.log(`\n⏳ Restoring records in topological order...`);
-
-    const result = await BackupService.restoreBackup(payload, {
-      mode,
-      preserveUsers: true,
-      actingUserEmail: "cli@evolix.io",
-    });
-
-    if (!result.success) {
-      console.error(`❌ Restore failed: ${result.errors.join("; ")}`);
-      process.exit(1);
-    }
-
-    console.log(`\n🎉 DATABASE RESTORE COMPLETED SUCCESSFULLY!`);
-    console.log(`⏱️ Duration: ${(result.durationMs / 1000).toFixed(2)}s`);
-    console.log(`📥 Total Records Inserted: ${result.totalInserted}`);
-    console.log(`🔄 Total Records Updated : ${result.totalUpdated}`);
-    if (result.warnings.length > 0) {
-      console.log(`⚠️ Warnings (${result.warnings.length}):`);
-      result.warnings.slice(0, 5).forEach((w) => console.log(`   - ${w}`));
-    }
-    console.log("-----------------------------------------\n");
+    console.error(RESTORE_DISABLED_MESSAGE);
+    process.exitCode = 1;
     return;
   }
 
@@ -118,13 +70,12 @@ Usage:
   npx tsx scripts/backup-cli.ts <command> [options]
 
 Commands:
-  stats                                   Show row counts across all 28 tables
-  export [--output=filepath.json]         Export all data to a JSON backup file
-  import --file=filepath.json [--mode=clean|merge]   Restore data from JSON backup file
+  stats                                   Show row counts across supported legacy tables
+  export [--output=filepath.json]         Export supported legacy CRM tables (partial, unencrypted)
+  import / restore                        Disabled; use an isolated Neon recovery branch
 
 Examples:
-  npm run db:backup
-  npm run db:restore -- --file=backups/my-backup.json --mode=clean
+  npx tsx scripts/backup-cli.ts export --output=D:/secure-output/partial-export.json
   npx tsx scripts/backup-cli.ts stats
 `);
 }

@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
@@ -22,7 +22,7 @@ export async function PATCH(
     const baseUrl = `${url.protocol}//${url.host}`;
     const body = await request.json();
 
-    const updated = await updateNfcTag(user, params.id, body, baseUrl);
+    const updated = await updateNfcTag(user, (await params).id, body, baseUrl);
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     return handleApiError(error);
@@ -35,11 +35,11 @@ export async function PATCH(
  */
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
-    const result = await deleteNfcTag(user, params.id);
+    const result = await deleteNfcTag(user, (await params).id);
     return NextResponse.json({ success: true, data: result });
   } catch (error) {
     return handleApiError(error);

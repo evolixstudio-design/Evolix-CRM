@@ -181,7 +181,7 @@ export async function getProjects(
 
   const where: Prisma.ProjectWhereInput = {};
 
-  if (user.role === "INTERN") {
+  if (user.role !== "CO_FOUNDER") {
     where.OR = [
       { ownerId: user.id },
       { members: { some: { userId: user.id } } },
@@ -190,12 +190,11 @@ export async function getProjects(
 
   if (options.search) {
     const q = options.search.trim();
-    where.OR = [
-      ...(where.OR || []),
+    where.AND = [{ OR: [
       { name: { contains: q, mode: "insensitive" } },
       { description: { contains: q, mode: "insensitive" } },
       { client: { name: { contains: q, mode: "insensitive" } } },
-    ];
+    ] }];
   }
 
   if (options.status) where.status = options.status;
@@ -276,6 +275,7 @@ export async function getProjects(
           },
         },
         tasks: {
+          where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
           select: { id: true, status: true },
         },
         _count: {
@@ -370,7 +370,7 @@ export async function getProjectById(user: AuthUser, projectId: string): Promise
         },
       },
       tasks: {
-        where: user.role === "INTERN" ? { assignedToId: user.id } : undefined,
+        where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
         select: {
           id: true,
           title: true,

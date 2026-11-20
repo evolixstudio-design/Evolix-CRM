@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -29,7 +29,7 @@ export async function POST(
       );
     }
 
-    const member = await grantCredentialAccess(user, params.id, {
+    const member = await grantCredentialAccess(user, (await params).id, {
       userId: validation.data.userId,
       role: validation.data.role,
       notes: validation.data.notes ?? null,
@@ -47,7 +47,7 @@ export async function POST(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -62,7 +62,7 @@ export async function DELETE(
       throw AppError.badRequest("Missing required query parameter: userId");
     }
 
-    const result = await revokeCredentialAccess(user, params.id, userId);
+    const result = await revokeCredentialAccess(user, (await params).id, userId);
 
     return NextResponse.json({
       success: true,

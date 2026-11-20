@@ -26,7 +26,7 @@ loadEnvFile(path.resolve(process.cwd(), ".env"));
 export const config: WorkerConfig = {
   evolixApiUrl: (process.env.EVOLIX_API_URL || "http://localhost:3000").replace(/\/$/, ""),
   workerId: process.env.AI_WORKER_ID || `win-laptop-${process.pid}`,
-  workerSecret: process.env.AI_WORKER_SECRET || "evolix-local-ai-worker-dev-secret-key-2026",
+  workerSecret: process.env.AI_WORKER_SECRET || "",
   ollamaBaseUrl: (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/$/, ""),
   ollamaModel: process.env.OLLAMA_TEXT_MODEL || "qwen3.5:4b",
   pollIntervalSeconds: parseInt(process.env.AI_POLL_INTERVAL_SECONDS || "5", 10),

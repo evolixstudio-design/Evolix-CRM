@@ -1,10 +1,11 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
-import { QuotationStatus } from "@prisma/client";
+import { QuotationStatus, ProjectServiceType } from "@prisma/client";
 
 export const quotationItemSchema = z.object({
   description: z.string().min(1, "Item description is required"),
   quantity: z.number().int().min(1, "Quantity must be at least 1").default(1),
-  unitRate: z.number().min(0, "Unit rate must be >= 0").default(0),
+  unitRate: z.number().min(0, "Unit rate must be >= 0").max(9999999999.99).multipleOf(0.01).default(0),
 });
 
 export const quotationCreateSchema = z.object({
@@ -14,9 +15,9 @@ export const quotationCreateSchema = z.object({
   companyName: z.string().optional().nullable(),
   email: z.string().email("Invalid email").optional().nullable().or(z.literal("")),
   phone: z.string().optional().nullable(),
-  status: z.nativeEnum(QuotationStatus).default(QuotationStatus.DRAFT),
+  status: z.nativeEnum(QuotationStatus).refine((status) => status !== QuotationStatus.CONVERTED, "Use quotation conversion to create a linked project.").default(QuotationStatus.DRAFT),
   currency: z.string().default("INR"),
-  discountAmount: z.number().min(0).default(0),
+  discountAmount: z.number().min(0).max(9999999999.99).multipleOf(0.01).default(0),
   taxRate: z.number().min(0).max(100).default(0),
   validUntil: z.string().datetime().optional().nullable(),
   terms: z.string().optional().nullable(),
@@ -24,7 +25,7 @@ export const quotationCreateSchema = z.object({
   items: z.array(quotationItemSchema).min(1, "At least one item is required in a quotation"),
 });
 
-export const quotationUpdateSchema = quotationCreateSchema.partial();
+export const quotationUpdateSchema = patchSchema(quotationCreateSchema);
 
 export const quotationStatusUpdateSchema = z.object({
   status: z.nativeEnum(QuotationStatus),
@@ -38,3 +39,9 @@ export const quotationQuerySchema = z.object({
   leadId: z.string().optional(),
   clientId: z.string().optional(),
 });
+
+export const quotationConversionSchema = z.object({
+  serviceType: z.nativeEnum(ProjectServiceType).default(ProjectServiceType.OTHER),
+});
+
+export const quotationClientLinkSchema = z.object({ clientId: z.string().uuid("Select a valid CRM client.") });

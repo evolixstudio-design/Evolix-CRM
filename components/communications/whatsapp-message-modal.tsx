@@ -126,9 +126,11 @@ export function WhatsAppMessageModal({
     if (preparedCommId) {
       try {
         setLoading(true);
-        await fetch(`/api/communications/${preparedCommId}/mark-sent`, {
+        const response = await fetch(`/api/communications/${preparedCommId}/mark-sent`, {
           method: "POST",
         });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error?.message || "Failed to mark sent");
         setIsSent(true);
         onSentConfirmed?.();
       } catch (err: any) {

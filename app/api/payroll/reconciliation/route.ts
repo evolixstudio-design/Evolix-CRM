@@ -11,8 +11,8 @@ export async function GET(request: Request) {
     await requireCoFounder(user);
 
     const url = new URL(request.url);
-    const month = parseInt(url.searchParams.get("month") || "", 10);
-    const year = parseInt(url.searchParams.get("year") || "", 10);
+    const month = Number(url.searchParams.get("month"));
+    const year = Number(url.searchParams.get("year"));
 
     if (isNaN(month) || month < 1 || month > 12) {
       throw AppError.badRequest("Valid month (1-12) is required.");

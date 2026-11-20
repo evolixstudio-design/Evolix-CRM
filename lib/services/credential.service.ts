@@ -12,6 +12,7 @@ import {
   credentialUpdateSchema,
   credentialQuerySchema,
   containsRawSecret,
+  containsRawSecretValue,
 } from "@/lib/validation/credential";
 import { z } from "zod";
 
@@ -315,7 +316,9 @@ export async function createCredential(user: AuthUser, data: CredentialCreateInp
   // Security zero-secret enforcement
   if (
     containsRawSecret(data.accountTitle) ||
-    containsRawSecret(data.providerName) ||
+    containsRawSecretValue(data.providerName) ||
+    containsRawSecretValue(data.vaultItemReference) ||
+    containsRawSecretValue(data.vaultItemUrl) ||
     containsRawSecret(data.loginUsernameOrEmail) ||
     containsRawSecret(data.notes) ||
     containsRawSecret(data.accountOwner)
@@ -436,7 +439,9 @@ export async function updateCredential(
   // Security zero-secret enforcement
   if (
     containsRawSecret(data.accountTitle) ||
-    containsRawSecret(data.providerName) ||
+    containsRawSecretValue(data.providerName) ||
+    containsRawSecretValue(data.vaultItemReference) ||
+    containsRawSecretValue(data.vaultItemUrl) ||
     containsRawSecret(data.loginUsernameOrEmail) ||
     containsRawSecret(data.notes) ||
     containsRawSecret(data.accountOwner)

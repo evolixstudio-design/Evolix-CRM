@@ -6,7 +6,7 @@ export const aiJobStatusSchema = z.nativeEnum(AiJobStatus);
 
 export const aiJobCreateSchema = z.object({
   taskType: aiTaskTypeSchema,
-  payload: z.record(z.any()).refine(
+  payload: z.record(z.string(), z.any()).refine(
     (val) => JSON.stringify(val).length <= 50000,
     { message: "Payload size exceeds 50KB limit" }
   ),
@@ -34,7 +34,7 @@ export type AiWorkerHeartbeatInput = z.infer<typeof aiWorkerHeartbeatSchema>;
 export const aiWorkerCompleteSchema = z.object({
   jobId: z.string().uuid(),
   leaseToken: z.string().uuid(),
-  result: z.record(z.any()),
+  result: z.record(z.string(), z.any()),
 });
 
 export type AiWorkerCompleteInput = z.infer<typeof aiWorkerCompleteSchema>;
@@ -60,6 +60,10 @@ export const leadSummaryResultSchema = z.object({
 });
 
 export type LeadSummaryResult = z.infer<typeof leadSummaryResultSchema>;
+
+export const aiLeadSummaryApprovalSchema = z.object({
+  content: z.string().trim().min(1, "Review text is required.").max(20_000),
+}).strict();
 
 export const callTranscriptSegmentSchema = z.object({
   speaker: z.string(),
@@ -116,7 +120,7 @@ export const callSummaryPayloadSchema = z.object({
   audioUrl: z.string().optional(),
   durationSeconds: z.number().positive().optional(),
   consentObtained: z.literal(true, {
-    errorMap: () => ({ message: "Call recording transcription requires explicit participant consent." }),
+    error: "Call recording transcription requires explicit participant consent.",
   }),
   languageHint: z.enum(["auto", "hi", "en", "hinglish"]).default("auto").optional(),
 });

@@ -35,6 +35,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { LeadStatus, LeadPriority, LeadActivityType } from "@prisma/client";
 import { getSourceConfig } from "@/lib/lead-source-utils";
 import { NoteAttachments } from "@/components/ui/note-attachments";
+import { formatLeadSummaryNote } from "@/lib/utils/ai-summary";
 
 export interface LeadDetailsModalProps {
   isOpen: boolean;
@@ -45,6 +46,7 @@ export interface LeadDetailsModalProps {
   onAssignChange: (leadId: string, founderId: string | null) => Promise<void>;
   onAddActivity: (leadId: string, type: LeadActivityType, content: string, metadata?: any) => Promise<void>;
   onConvertLead: (lead: LeadItem) => void;
+  onAiSummaryApproved?: (leadId: string) => Promise<void>;
   onLogCall?: (lead: LeadItem) => void;
   onAddFollowUp?: (lead: LeadItem) => void;
   onScheduleMeeting?: (lead: LeadItem) => void;
@@ -61,6 +63,7 @@ export function LeadDetailsModal({
   onAssignChange,
   onAddActivity,
   onConvertLead,
+  onAiSummaryApproved,
   onLogCall,
   onAddFollowUp,
   onScheduleMeeting,
@@ -77,6 +80,13 @@ export function LeadDetailsModal({
   const [aiError, setAiError] = React.useState<string | null>(null);
   const [isSavingToNotes, setIsSavingToNotes] = React.useState(false);
   const [savedToNotes, setSavedToNotes] = React.useState(false);
+  const [aiJob, setAiJob] = React.useState<{ id: string; leadId: string } | null>(null);
+  const [reviewedAiNote, setReviewedAiNote] = React.useState("");
+  const [aiSaveError, setAiSaveError] = React.useState<string | null>(null);
+  const aiPoll = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const callPoll = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeLead = React.useRef({ id: lead?.id, open: isOpen });
+  activeLead.current = { id: lead?.id, open: isOpen };
 
   // AI Call Intelligence State
   const [showCallAiSection, setShowCallAiSection] = React.useState(false);
@@ -158,17 +168,36 @@ Action Items:
     setAiResult(null);
     setAiError(null);
     setSavedToNotes(false);
+    setAiJob(null);
+    setReviewedAiNote("");
+    setAiSaveError(null);
+    setIsSavingToNotes(false);
+    if (aiPoll.current) clearInterval(aiPoll.current);
+    if (callPoll.current) clearInterval(callPoll.current);
+    aiPoll.current = null;
+    callPoll.current = null;
+    setCallAiJobId(null);
     setCallAiStatus("IDLE");
     setCallAiResult(null);
     setCallAiError(null);
     setSavedCallNotes(false);
     setIsEditingCallNotes(false);
     setEditedCallNotes("");
-  }, [lead?.id]);
+    return () => {
+      if (aiPoll.current) clearInterval(aiPoll.current);
+      if (callPoll.current) clearInterval(callPoll.current);
+    };
+  }, [lead?.id, isOpen]);
+
+  React.useEffect(() => () => { activeLead.current.open = false; }, []);
 
   const handleGenerateAiSummary = async () => {
     if (!lead) return;
+    const targetLeadId = lead.id;
     setAiError(null);
+    setAiSaveError(null);
+    setAiJob(null);
+    setReviewedAiNote("");
     setAiStatus("QUEUED");
     setSavedToNotes(false);
 
@@ -187,13 +216,16 @@ Action Items:
         throw new Error(data.error?.message || "Failed to create AI summary job.");
       }
 
+      if (activeLead.current.id !== targetLeadId || !activeLead.current.open) return;
       const jobId = data.data.id;
+      setAiJob({ id: jobId, leadId: targetLeadId });
 
       // Poll until completed or failed
       const interval = setInterval(async () => {
         try {
           const pollRes = await fetch(`/api/ai/jobs/${jobId}`);
           const pollData = await pollRes.json();
+          if (activeLead.current.id !== targetLeadId || !activeLead.current.open) { clearInterval(interval); return; }
           if (pollRes.ok && pollData.success) {
             const currentJob = pollData.data;
             setAiStatus(currentJob.status);
@@ -201,6 +233,7 @@ Action Items:
             if (currentJob.status === "COMPLETED") {
               clearInterval(interval);
               setAiResult(currentJob.result);
+              setReviewedAiNote(formatLeadSummaryNote(currentJob.result));
             } else if (currentJob.status === "FAILED") {
               clearInterval(interval);
               setAiError(currentJob.errorMessage || "Local AI worker failed to generate summary.");
@@ -210,25 +243,36 @@ Action Items:
           // Ignore transient poll errors
         }
       }, 3000);
+      aiPoll.current = interval;
     } catch (err: any) {
+      if (activeLead.current.id !== targetLeadId || !activeLead.current.open) return;
       setAiStatus("FAILED");
       setAiError(err.message || "Could not queue AI summary.");
     }
   };
 
   const handleSaveSummaryToNotes = async () => {
-    if (!lead || !aiResult) return;
-    const confirmed = window.confirm("Save this AI-generated lead summary into the Lead's interaction history as a verified note?");
+    if (!lead || !aiJob || aiJob.leadId !== lead.id || !reviewedAiNote.trim()) return;
+    const targetLeadId = lead.id;
+    const targetJobId = aiJob.id;
+    const confirmed = window.confirm("Approve this reviewed AI summary and save it to the original lead's notes?");
     if (!confirmed) return;
 
     setIsSavingToNotes(true);
+    setAiSaveError(null);
     try {
-      const formattedNote = `[AI LEAD DOSSIER]\n${aiResult.summary}\n\n• Requirements: ${(aiResult.customerRequirements || []).join(", ") || "None stated"}\n• Services: ${(aiResult.servicesRequested || []).join(", ") || "General"}\n• Budget: ${aiResult.budget || "Not explicitly specified"}\n• Suggested Follow-up: ${aiResult.suggestedFollowUp}\n• Action Items: ${(aiResult.actionItems || []).join("; ") || "None"}`;
-
-      await onAddActivity(lead.id, LeadActivityType.NOTE, formattedNote);
+      const response = await fetch(`/api/ai/jobs/${targetJobId}/approve`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: reviewedAiNote.trim() }),
+      });
+      const result = await response.json();
+      if (activeLead.current.id !== targetLeadId || !activeLead.current.open) return;
+      if (!response.ok || !result.success) throw new Error(result.error?.message || "The summary could not be saved.");
       setSavedToNotes(true);
+      await onAiSummaryApproved?.(targetLeadId);
+    } catch (error) {
+      if (activeLead.current.id === targetLeadId && activeLead.current.open) setAiSaveError(error instanceof Error ? error.message : "The summary could not be saved.");
     } finally {
-      setIsSavingToNotes(false);
+      if (activeLead.current.id === targetLeadId && activeLead.current.open) setIsSavingToNotes(false);
     }
   };
 
@@ -554,7 +598,7 @@ Action Items:
                     variant="primary"
                     size="sm"
                     onClick={handleSaveSummaryToNotes}
-                    disabled={isSavingToNotes || savedToNotes}
+                    disabled={isSavingToNotes || savedToNotes || !aiJob || !reviewedAiNote.trim()}
                     className="h-8 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
                   >
                     {savedToNotes ? (
@@ -565,7 +609,7 @@ Action Items:
                     ) : (
                       <>
                         <FileText className="h-3.5 w-3.5 mr-1" />
-                        {isSavingToNotes ? "Saving..." : "Save to Notes"}
+                        {isSavingToNotes ? "Saving..." : "Approve & Save to Notes"}
                       </>
                     )}
                   </Button>
@@ -614,6 +658,10 @@ Action Items:
             {/* Completed Result Dossier */}
             {aiStatus === "COMPLETED" && aiResult && (
               <div className="space-y-3.5 text-xs">
+                <label className="block font-medium">Review note before approval
+                  <textarea aria-label="Reviewed AI lead summary" value={reviewedAiNote} onChange={(event) => setReviewedAiNote(event.target.value)} disabled={isSavingToNotes || savedToNotes} maxLength={20_000} rows={8} className="mt-2 w-full rounded-lg border border-indigo-200 bg-white p-3 text-xs text-slate-900 dark:bg-slate-900 dark:text-slate-100" />
+                </label>
+                {aiSaveError && <p role="alert" className="text-rose-700">{aiSaveError}</p>}
                 {/* Executive Summary */}
                 <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-indigo-50 dark:border-slate-800 shadow-2xs">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 dark:text-indigo-400 block mb-1">

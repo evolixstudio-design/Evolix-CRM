@@ -108,6 +108,7 @@ export class MockSandboxWhatsAppProvider implements IWhatsAppProvider {
       return false;
     }
     const expectedHash = signatureHeader.slice(7);
+    if (!/^[a-f0-9]{64}$/i.test(expectedHash)) return false;
     const computedHmac = crypto.createHmac("sha256", this.appSecret).update(rawBody).digest("hex");
 
     return crypto.timingSafeEqual(

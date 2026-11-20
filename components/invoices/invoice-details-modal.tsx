@@ -79,12 +79,13 @@ export function InvoiceDetailsModal({
             <div className="w-36">
               <Select
                 value={invoice.status}
+                disabled={invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.PARTIALLY_PAID}
+                aria-label="Invoice status; paid status is derived from payments"
                 onChange={handleStatusSelect}
                 options={[
+                  ...(invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.PARTIALLY_PAID ? [{ label: invoice.status === InvoiceStatus.PAID ? "Paid (from payments)" : "Partially paid (from payments)", value: invoice.status }] : []),
                   { label: "Draft", value: InvoiceStatus.DRAFT },
                   { label: "Sent", value: InvoiceStatus.SENT },
-                  { label: "Partially Paid", value: InvoiceStatus.PARTIALLY_PAID },
-                  { label: "Paid", value: InvoiceStatus.PAID },
                   { label: "Overdue", value: InvoiceStatus.OVERDUE },
                   { label: "Cancelled", value: InvoiceStatus.CANCELLED },
                 ]}
@@ -92,6 +93,13 @@ export function InvoiceDetailsModal({
             </div>
           </div>
         </div>
+
+        {invoice.requiresReconciliation && (
+          <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            This invoice status disagrees with its recorded receipts or has an overpayment. Review the payment history before changing records. Existing transactions have been preserved.
+          </p>
+        )}
+        <p className="text-xs text-slate-600">Received: {invoice.currency} {invoice.receivedAmount?.toLocaleString("en-IN") ?? "Unavailable"} · Outstanding: {invoice.currency} {invoice.outstandingAmount?.toLocaleString("en-IN") ?? "Unavailable"}. Paid status is calculated from payment records in Finance.</p>
 
         {/* Client & Project Connection Card */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 bg-white">

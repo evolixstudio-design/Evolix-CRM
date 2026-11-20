@@ -52,7 +52,7 @@ export async function POST(req: Request) {
 
     const isSecure = process.env.NODE_ENV === "production";
 
-    const cookieStore = cookies();
+    const cookieStore = await cookies();
     cookieStore.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       secure: isSecure,

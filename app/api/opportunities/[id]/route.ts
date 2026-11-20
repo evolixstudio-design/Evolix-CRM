@@ -5,10 +5,10 @@ import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     await requireUser();
-    const data = await getOpportunityById(params.id);
+    const data = await getOpportunityById((await params).id);
     if (!data) {
       return NextResponse.json({ success: false, error: "Opportunity not found" }, { status: 404 });
     }

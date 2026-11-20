@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
@@ -23,7 +23,7 @@ export async function POST(
       );
     }
 
-    const updatedTask = await addTaskComment(user, params.id, validation.data.content);
+    const updatedTask = await addTaskComment(user, (await params).id, validation.data.content);
 
     return NextResponse.json(
       {

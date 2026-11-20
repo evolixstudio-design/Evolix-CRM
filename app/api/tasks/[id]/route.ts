@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireAuth();
+    const user = await requireAuth(undefined, req);
 
-    const task = await getTaskById(user, params.id);
+    const task = await getTaskById(user, (await params).id);
 
     return NextResponse.json({
       success: true,
@@ -26,10 +26,10 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireAuth();
+    const user = await requireAuth(undefined, req);
 
     const body = await req.json();
     const validation = taskUpdateSchema.safeParse(body);
@@ -41,7 +41,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateTask(user, params.id, validation.data);
+    const updated = await updateTask(user, (await params).id, validation.data);
 
     return NextResponse.json({
       success: true,
@@ -54,12 +54,12 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
+    const user = await requireCoFounder(undefined, req);
 
-    const result = await deleteTask(user, params.id);
+    const result = await deleteTask(user, (await params).id);
 
     return NextResponse.json({
       success: true,

@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   FileText,
   Plus,
@@ -30,6 +31,8 @@ import { formatDate } from "@/lib/utils";
 export default function QuotationsPage() {
   const [quotations, setQuotations] = React.useState<QuotationItem[]>([]);
   const [leads, setLeads] = React.useState<any[]>([]);
+  const [convertedProject, setConvertedProject] = React.useState<{ id: string; name: string } | null>(null);
+  const [convertingId, setConvertingId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
@@ -163,25 +166,43 @@ export default function QuotationsPage() {
     }
   };
 
+  const handleLinkClient = async (id: string, clientId: string) => {
+    try {
+      const response = await fetch(`/api/quotations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId }) });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error?.message || "Could not link CRM client.");
+      setSelectedQuotation(result.data);
+      await fetchQuotations();
+      setToast({ type: "success", title: "Client linked", message: "The quotation is linked to the selected CRM client." });
+    } catch (error) {
+      setToast({ type: "error", title: "Client link failed", message: error instanceof Error ? error.message : "Could not link CRM client." });
+    }
+  };
+
   const handleConvertToProject = async (id: string) => {
+    if (convertingId) return;
+    setConvertingId(id);
     try {
       const res = await fetch(`/api/quotations/${id}/convert`, { method: "POST" });
       const json = await res.json();
 
       if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Conversion Failed", message: json.error?.message || "Failed to convert quotation to project data." });
+        setToast({ type: "error", title: "Conversion Failed", message: json.error?.message || "Failed to create the project." });
         return;
       }
 
       setToast({
         type: "success",
         title: "Quotation Converted",
-        message: `Accepted quotation ${json.data.quotationNumber} converted into project preparation payload cleanly.`,
+        message: `Project ${json.data.projectName} is ready in Planning.`,
       });
+      setConvertedProject({ id: json.data.projectId, name: json.data.projectName });
       setIsDetailsOpen(false);
       fetchQuotations();
     } catch {
       setToast({ type: "error", title: "Error", message: "Network error converting quotation." });
+    } finally {
+      setConvertingId(null);
     }
   };
 
@@ -408,16 +429,18 @@ export default function QuotationsPage() {
 
                   <td className="p-3.5 text-right">
                     <div className="flex items-center justify-end space-x-1">
+                      {q.convertedProjectId && <Link href={`/projects?projectId=${q.convertedProjectId}`} className="px-2 text-xs font-semibold text-purple-800 underline">Open project</Link>}
                       {q.status === "ACCEPTED" && (
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => handleConvertToProject(q.id)}
+                          onClick={() => { if (q.clientId) void handleConvertToProject(q.id); else { setSelectedQuotation(q); setIsDetailsOpen(true); } }}
+                          disabled={Boolean(convertingId)}
                           className="h-7 text-[11px] text-[#c2410c] border-[#fed7aa] bg-[#fff7ed] hover:bg-[#ffedd5] rounded-xl"
-                          title="Convert to Project Data"
+                          title={q.clientId ? "Create linked project" : "Link a CRM client before conversion"}
                         >
                           <ArrowRight className="h-3 w-3 mr-1" />
-                          Convert
+                          {q.clientId ? "Convert" : "Link client"}
                         </Button>
                       )}
 
@@ -492,6 +515,8 @@ export default function QuotationsPage() {
         </div>
       )}
 
+      {convertedProject && <p role="status" className="rounded-lg border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950">Project created: <Link href={`/projects?projectId=${convertedProject.id}`} className="font-semibold underline">{convertedProject.name}</Link></p>}
+
       {/* Form Drawer & Details Modals */}
       <QuotationFormModal
         isOpen={isFormOpen}
@@ -507,6 +532,8 @@ export default function QuotationsPage() {
         quotation={selectedQuotation}
         onStatusChange={handleStatusChange}
         onConvertToProject={handleConvertToProject}
+        onLinkClient={handleLinkClient}
+        isLoading={Boolean(convertingId)}
       />
 
       {isPreviewDocOpen && selectedQuotation && (

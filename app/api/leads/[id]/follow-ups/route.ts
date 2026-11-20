@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
 
-    const followUps = await getLeadFollowUps(user, { leadId: params.id, view: "all" });
+    const followUps = await getLeadFollowUps(user, { leadId: (await params).id, view: "all" });
 
     return NextResponse.json({
       success: true,
@@ -26,7 +26,7 @@ export async function GET(
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -41,7 +41,7 @@ export async function POST(
       );
     }
 
-    const followUp = await createLeadFollowUp(user, params.id, validation.data);
+    const followUp = await createLeadFollowUp(user, (await params).id, validation.data);
 
     return NextResponse.json(
       {

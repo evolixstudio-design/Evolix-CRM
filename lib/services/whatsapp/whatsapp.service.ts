@@ -7,6 +7,7 @@ import {
   CommunicationChannel,
   ActivityAction,
   EntityType,
+  Prisma,
 } from "@prisma/client";
 import { IWhatsAppProvider } from "./provider.interface";
 import { MetaCloudWhatsAppProvider } from "./meta-cloud.provider";
@@ -24,6 +25,8 @@ import {
 } from "./types";
 import { WhatsAppPricingService, MetaMessageCategory } from "./pricing";
 import crypto from "crypto";
+import { AppError } from "@/lib/errors";
+import { withSequenceRetry } from "@/lib/db/sequence";
 
 export class WhatsAppPlatformService {
   private static cachedProvider: { type: WhatsAppProviderType; instance: IWhatsAppProvider } | null = null;
@@ -110,7 +113,7 @@ export class WhatsAppPlatformService {
       where: {
         channel: CommunicationChannel.WHATSAPP,
         direction: "INBOUND",
-        recipientPhone: { contains: normalized.slice(-10) },
+        recipientPhone: { in: [normalized, `+${normalized}`] },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -139,356 +142,119 @@ export class WhatsAppPlatformService {
     };
   }
 
-  /**
-   * Send a direct text message with consent validation and idempotency
-   */
+  /** One leased dispatch path for direct messages and templates, including retries. */
   public static async sendMessage(params: SendWhatsAppMessageParams): Promise<SendWhatsAppResult> {
-    const { valid, normalized, e164Formatted, error: phoneErr } = normalizeWhatsAppNumber(params.recipientPhone);
-    if (!valid) {
-      return {
-        success: false,
-        provider: WhatsAppProviderType.META_CLOUD_API,
-        status: WhatsAppDeliveryStatus.FAILED,
-        recipientPhone: params.recipientPhone,
-        error: phoneErr || "Invalid recipient phone number",
-      };
-    }
-
-    // 1. Consent Enforcement
-    const consent = await WhatsAppConsentService.checkConsent(normalized, false);
-    if (!consent.allowed) {
-      return {
-        success: false,
-        provider: WhatsAppProviderType.META_CLOUD_API,
-        status: WhatsAppDeliveryStatus.FAILED,
-        recipientPhone: normalized,
-        error: `Message blocked by Consent Engine: ${consent.reason}`,
-      };
-    }
-
-    const provider = await this.getActiveProvider();
-
-    // 2. Meta Customer Service Window Enforcement (24-Hour Policy)
-    // Free-form messages are strictly prohibited outside 24h window; no caller bypass allowed.
-    if (provider.name === WhatsAppProviderType.META_CLOUD_API) {
-      const windowStatus = await this.getCustomerServiceWindowStatus(normalized);
-      if (!windowStatus.inWindow) {
-        return {
-          success: false,
-          provider: provider.name,
-          status: WhatsAppDeliveryStatus.FAILED,
-          recipientPhone: normalized,
-          errorCode: 131047,
-          error: "Meta Business Messaging Policy (Error 131047): More than 24 hours have passed since the customer's last inbound message. Free-form text messages are disallowed outside the customer-service window. Please use an approved WhatsApp template instead.",
-        };
-      }
-    }
-
-    // 3. Idempotency Check
-    const idempotencyKey = params.idempotencyKey || `msg_${normalized}_${crypto.createHash("md5").update(params.message).digest("hex")}_${Date.now()}`;
-    const existingAttempt = await prisma.whatsAppMessageAttempt.findUnique({
-      where: { idempotencyKey },
-    });
-
-    if (existingAttempt) {
-      return {
-        success: existingAttempt.status !== WhatsAppDeliveryStatus.FAILED,
-        messageId: existingAttempt.id,
-        providerMessageId: existingAttempt.providerMessageId || undefined,
-        provider: existingAttempt.provider,
-        status: existingAttempt.status,
-        communicationLogId: existingAttempt.communicationLogId || undefined,
-        recipientPhone: normalized,
-        error: existingAttempt.lastError || undefined,
-      };
-    }
-
-    // 4. Create CommunicationLog & Message Attempt
-    const commLog = await prisma.communicationLog.create({
-      data: {
-        channel: CommunicationChannel.WHATSAPP,
-        recipientName: params.recipientName || `Contact (+${normalized})`,
-        recipientPhone: e164Formatted,
-        renderedBody: params.message,
-        status: CommunicationStatus.PREPARED,
-        direction: "OUTBOUND",
-        preparedById: params.preparedById,
-        clientId: params.clientId,
-        leadId: params.leadId,
-        projectId: params.projectId,
-        opportunityId: params.opportunityId,
-      },
-    });
-
-    const costEstimate = WhatsAppPricingService.calculateCost({
-      phone: normalized,
-      category: "SERVICE",
-    });
-
-    const attempt = await prisma.whatsAppMessageAttempt.create({
-      data: {
-        idempotencyKey,
-        communicationLogId: commLog.id,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.PENDING,
-        recipientPhone: normalized,
-        direction: "OUTBOUND",
-        messageBody: params.message,
-        category: "SERVICE",
-        costEstimate: costEstimate.costUsd,
-        currency: "USD",
-      },
-    });
-
-    // 4. Dispatch via Provider
-    const result = await provider.sendMessage({
-      normalizedPhone: normalized,
-      message: params.message,
-      idempotencyKey,
-    });
-
-    if (result.success && result.providerMessageId) {
-      await prisma.$transaction([
-        prisma.whatsAppMessageAttempt.update({
-          where: { id: attempt.id },
-          data: {
-            status: WhatsAppDeliveryStatus.SENT,
-            providerMessageId: result.providerMessageId,
-            sentAt: new Date(),
-          },
-        }),
-        prisma.communicationLog.update({
-          where: { id: commLog.id },
-          data: {
-            status: CommunicationStatus.SENT,
-            providerMessageId: result.providerMessageId,
-            sentAt: new Date(),
-          },
-        }),
-        prisma.activityLog.create({
-          data: {
-            userId: params.preparedById,
-            action: ActivityAction.COMMUNICATION_SENT,
-            entityType: EntityType.COMMUNICATION,
-            entityId: commLog.id,
-            metadata: {
-              provider: provider.name,
-              providerMessageId: result.providerMessageId,
-              recipientPhone: e164Formatted,
-            },
-          },
-        }),
-      ]);
-
-      return {
-        success: true,
-        messageId: attempt.id,
-        providerMessageId: result.providerMessageId,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.SENT,
-        communicationLogId: commLog.id,
-        recipientPhone: normalized,
-      };
-    } else {
-      await prisma.$transaction([
-        prisma.whatsAppMessageAttempt.update({
-          where: { id: attempt.id },
-          data: {
-            status: WhatsAppDeliveryStatus.FAILED,
-            lastError: result.error || "Provider transmission rejected",
-          },
-        }),
-        prisma.communicationLog.update({
-          where: { id: commLog.id },
-          data: {
-            status: CommunicationStatus.FAILED,
-            errorMessage: result.error || "Provider transmission rejected",
-          },
-        }),
-      ]);
-
-      return {
-        success: false,
-        messageId: attempt.id,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.FAILED,
-        communicationLogId: commLog.id,
-        recipientPhone: normalized,
-        error: result.error || "Failed to dispatch message via provider.",
-        errorCode: result.errorCode,
-      };
-    }
+    return this.submitOutbound(params);
   }
 
-  /**
-   * Send an approved template message with parameters
-   */
   public static async sendTemplate(params: SendWhatsAppTemplateParams): Promise<SendWhatsAppResult> {
-    const { valid, normalized, e164Formatted } = normalizeWhatsAppNumber(params.recipientPhone);
-    if (!valid) {
-      return {
-        success: false,
-        provider: WhatsAppProviderType.META_CLOUD_API,
-        status: WhatsAppDeliveryStatus.FAILED,
-        recipientPhone: params.recipientPhone,
-        error: "Invalid recipient phone number format.",
-      };
-    }
-
-    // 1. Consent Enforcement
-    const consent = await WhatsAppConsentService.checkConsent(normalized, false);
-    if (!consent.allowed) {
-      return {
-        success: false,
-        provider: WhatsAppProviderType.META_CLOUD_API,
-        status: WhatsAppDeliveryStatus.FAILED,
-        recipientPhone: normalized,
-        error: `Template message blocked by Consent Engine: ${consent.reason}`,
-      };
-    }
-
-    // 2. Resolve Template Definition
-    const template = await prisma.messageTemplate.findUnique({
-      where: { key: params.templateName },
-    });
-
-    let renderedBody = "";
-    if (template) {
-      renderedBody = template.body;
-      for (const [k, v] of Object.entries(params.variables)) {
-        renderedBody = renderedBody.replace(new RegExp(`{{\\s*${k}\\s*}}`, "g"), String(v ?? ""));
+    const template = await prisma.messageTemplate.findUnique({ where: { key: params.templateName } });
+    if (!template?.isActive) throw AppError.badRequest("Select an active WhatsApp template. Meta approval must be verified with the provider.");
+    let renderedBody = template.body;
+    const variableOrder = Array.from(new Set(Array.from(template.body.matchAll(/{{\s*([\w]+)\s*}}/g), (match) => match[1])));
+    for (const key of variableOrder) {
+      if (params.variables[key] === undefined || params.variables[key] === null) {
+        throw AppError.badRequest(`Template variable ${key} is required.`);
       }
-    } else {
-      renderedBody = `[Template: ${params.templateName}] ${JSON.stringify(params.variables)}`;
     }
+    for (const [key, value] of Object.entries(params.variables)) {
+      // Replace literal placeholders; variable names are not regular expressions.
+      renderedBody = renderedBody.replace(/{{\s*([\w]+)\s*}}/g, (placeholder, name) =>
+        name === key ? String(value ?? "") : placeholder);
+    }
+    return this.submitOutbound({
+      ...params, message: renderedBody, templateId: template.id,
+      templateLanguageCode: params.languageCode || "en",
+      templateParameters: variableOrder.map((key) => ({ type: "text", text: String(params.variables[key]) })),
+    });
+  }
 
-    // 3. Format parameters for Meta Cloud API
-    const metaParams = Object.values(params.variables).map((val) => ({
-      type: "text",
-      text: String(val ?? ""),
-    }));
-
-    const idempotencyKey = params.idempotencyKey || `tpl_${normalized}_${params.templateName}_${Date.now()}`;
+  private static async submitOutbound(params: SendWhatsAppMessageParams & {
+    templateName?: string; templateId?: string; templateLanguageCode?: string;
+    templateParameters?: Array<{ type: string; text: string }>; category?: MetaMessageCategory;
+  }): Promise<SendWhatsAppResult> {
+    const phone = normalizeWhatsAppNumber(params.recipientPhone);
+    if (!phone.valid) throw AppError.badRequest("Invalid recipient phone number.");
+    const consent = await WhatsAppConsentService.checkConsent(phone.normalized, false);
+    if (!consent.allowed) throw AppError.badRequest(consent.reason || "WhatsApp consent is required.");
     const provider = await this.getActiveProvider();
-
-    // 4. Create CommunicationLog & Message Attempt
-    const commLog = await prisma.communicationLog.create({
-      data: {
-        channel: CommunicationChannel.WHATSAPP,
-        recipientName: params.recipientName || `Contact (+${normalized})`,
-        recipientPhone: e164Formatted,
-        renderedBody,
-        status: CommunicationStatus.PREPARED,
-        direction: "OUTBOUND",
-        preparedById: params.preparedById,
-        templateId: template?.id,
-        clientId: params.clientId,
-        leadId: params.leadId,
-        projectId: params.projectId,
-        opportunityId: params.opportunityId,
-      },
-    });
-
-    let category: MetaMessageCategory = params.category || "UTILITY";
-    const tplUpper = params.templateName.toUpperCase();
-    if (!params.category) {
-      if (tplUpper.includes("OTP") || tplUpper.includes("AUTH")) {
-        category = "AUTHENTICATION";
-      } else if (tplUpper.includes("MARKETING") || tplUpper.includes("PROMO") || tplUpper.includes("OFFER")) {
-        category = "MARKETING";
-      } else {
-        category = "UTILITY";
+    if (!params.templateName && provider.name === WhatsAppProviderType.META_CLOUD_API &&
+        !(await this.getCustomerServiceWindowStatus(phone.normalized)).inWindow) {
+      throw AppError.badRequest("The 24-hour customer service window is closed. Select an approved WhatsApp template.");
+    }
+    const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
+    const resultFor = async (id: string): Promise<SendWhatsAppResult> => {
+      const attempt = await prisma.whatsAppMessageAttempt.findUniqueOrThrow({
+        where: { id }, include: { communicationLog: true },
+      });
+      if (attempt.communicationLog?.preparedById !== params.preparedById ||
+          attempt.recipientPhone !== phone.normalized || attempt.messageBody !== params.message ||
+          attempt.templateName !== (params.templateName || null) ||
+          (params.templateName && (attempt.templateLanguageCode !== params.templateLanguageCode ||
+            JSON.stringify((attempt.templateParameters as Array<{ type: string; text?: string }> | null)?.map((value) => [value.type, value.text])) !==
+              JSON.stringify(params.templateParameters?.map((value) => [value.type, value.text]))))) {
+        throw AppError.conflict("This idempotency key belongs to a different message.");
       }
+      const accepted = ["PENDING", "CLAIMED", "SUBMITTING", "SENT", "DELIVERED", "READ"].includes(attempt.status);
+      return { success: accepted, messageId: attempt.id, providerMessageId: attempt.providerMessageId || undefined,
+        provider: attempt.provider, status: attempt.status, communicationLogId: attempt.communicationLogId || undefined,
+        recipientPhone: phone.normalized, error: accepted ? undefined : attempt.lastError || "Dispatch needs review." };
+    };
+    const existing = await prisma.whatsAppMessageAttempt.findUnique({ where: { idempotencyKey } });
+    if (existing) return resultFor(existing.id);
+    const workerId = `direct_${crypto.randomUUID()}`;
+    const category = params.templateName ? params.category || "UTILITY" : "SERVICE";
+    let attempt;
+    try {
+      if (params.communicationLogId) {
+        attempt = await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+          const existingAttempt = await tx.whatsAppMessageAttempt.findUnique({ where: { idempotencyKey } });
+          if (existingAttempt) return existingAttempt;
+          const reserved = await tx.communicationLog.updateMany({
+            where: { id: params.communicationLogId, preparedById: params.preparedById, channel: "WHATSAPP",
+              direction: "OUTBOUND", status: "PREPARED", providerMessageId: null, attempts: { none: {} } },
+            data: { updatedAt: new Date() },
+          });
+          if (!reserved.count) throw AppError.conflict("This communication has already been sent or requires reconciliation.");
+          return tx.whatsAppMessageAttempt.create({ data: {
+            communicationLogId: params.communicationLogId, idempotencyKey, provider: provider.name,
+            status: WhatsAppDeliveryStatus.CLAIMED, recipientPhone: phone.normalized, direction: "OUTBOUND", messageBody: params.message,
+            templateName: params.templateName, templateLanguageCode: params.templateLanguageCode,
+            templateParameters: params.templateParameters, category,
+            costEstimate: WhatsAppPricingService.calculateCost({ phone: phone.normalized, category }).costUsd,
+            currency: "USD", claimedByWorkerId: workerId, claimedAt: new Date(), leaseExpiresAt: new Date(Date.now() + 60_000),
+          } });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+      } else {
+      const log = await prisma.communicationLog.create({
+        data: {
+          channel: CommunicationChannel.WHATSAPP, recipientName: params.recipientName || "WhatsApp contact",
+          recipientPhone: phone.e164Formatted, renderedBody: params.message, status: CommunicationStatus.PREPARED,
+          direction: "OUTBOUND", preparedById: params.preparedById, clientId: params.clientId,
+          leadId: params.leadId, projectId: params.projectId, opportunityId: params.opportunityId,
+          templateId: params.templateId,
+          attempts: { create: {
+            idempotencyKey, provider: provider.name, status: WhatsAppDeliveryStatus.CLAIMED,
+            recipientPhone: phone.normalized, direction: "OUTBOUND", messageBody: params.message,
+            templateName: params.templateName, templateLanguageCode: params.templateLanguageCode,
+            templateParameters: params.templateParameters, category,
+            costEstimate: WhatsAppPricingService.calculateCost({ phone: phone.normalized, category }).costUsd,
+            currency: "USD", claimedByWorkerId: workerId, claimedAt: new Date(),
+            leaseExpiresAt: new Date(Date.now() + 60_000),
+          } },
+        }, include: { attempts: true },
+      });
+      attempt = log.attempts[0];
+      }
+    } catch (error) {
+      // The nested write rolls back the log when a concurrent request wins the unique key.
+      if ((error as { code?: string }).code !== "P2002") throw error;
+      const winner = await prisma.whatsAppMessageAttempt.findUnique({ where: { idempotencyKey } });
+      if (!winner) throw error;
+      return resultFor(winner.id);
     }
-
-    const costEstimate = WhatsAppPricingService.calculateCost({
-      phone: normalized,
-      category,
-    });
-
-    const attempt = await prisma.whatsAppMessageAttempt.create({
-      data: {
-        idempotencyKey,
-        communicationLogId: commLog.id,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.PENDING,
-        recipientPhone: normalized,
-        direction: "OUTBOUND",
-        messageBody: renderedBody,
-        templateName: params.templateName,
-        category,
-        costEstimate: costEstimate.costUsd,
-        currency: "USD",
-      },
-    });
-
-    // 5. Dispatch
-    const result = await provider.sendTemplate({
-      normalizedPhone: normalized,
-      templateName: params.templateName,
-      languageCode: params.languageCode || "en",
-      parameters: metaParams,
-      idempotencyKey,
-    });
-
-    if (result.success && result.providerMessageId) {
-      await prisma.$transaction([
-        prisma.whatsAppMessageAttempt.update({
-          where: { id: attempt.id },
-          data: {
-            status: WhatsAppDeliveryStatus.SENT,
-            providerMessageId: result.providerMessageId,
-            sentAt: new Date(),
-          },
-        }),
-        prisma.communicationLog.update({
-          where: { id: commLog.id },
-          data: {
-            status: CommunicationStatus.SENT,
-            providerMessageId: result.providerMessageId,
-            sentAt: new Date(),
-          },
-        }),
-      ]);
-
-      return {
-        success: true,
-        messageId: attempt.id,
-        providerMessageId: result.providerMessageId,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.SENT,
-        communicationLogId: commLog.id,
-        recipientPhone: normalized,
-      };
-    } else {
-      await prisma.$transaction([
-        prisma.whatsAppMessageAttempt.update({
-          where: { id: attempt.id },
-          data: {
-            status: WhatsAppDeliveryStatus.FAILED,
-            lastError: result.error || "Template dispatch rejected",
-          },
-        }),
-        prisma.communicationLog.update({
-          where: { id: commLog.id },
-          data: {
-            status: CommunicationStatus.FAILED,
-            errorMessage: result.error || "Template dispatch rejected",
-          },
-        }),
-      ]);
-
-      return {
-        success: false,
-        messageId: attempt.id,
-        provider: provider.name,
-        status: WhatsAppDeliveryStatus.FAILED,
-        communicationLogId: commLog.id,
-        recipientPhone: normalized,
-        error: result.error || "Failed to dispatch template via provider.",
-        errorCode: result.errorCode,
-      };
-    }
+    await this.processClaimedAttempt(attempt, provider);
+    return resultFor(attempt.id);
   }
 
   /**
@@ -504,14 +270,14 @@ export class WhatsAppPlatformService {
     // 1. Signature Verification
     const isSignatureValid = provider.verifyWebhookSignature(rawBody, signatureHeader);
     if (!isSignatureValid) {
-      throw new Error("Invalid webhook signature (HMAC SHA-256 verification failed).");
+      throw AppError.unauthorized("Invalid webhook signature (HMAC SHA-256 verification failed).");
     }
 
     let payload: any;
     try {
       payload = JSON.parse(rawBody);
     } catch {
-      throw new Error("Malformed JSON in webhook request body.");
+      throw AppError.badRequest("Malformed JSON in webhook request body.");
     }
 
     const events = provider.parseWebhookPayload(payload);
@@ -519,18 +285,19 @@ export class WhatsAppPlatformService {
     let ignoredCount = 0;
 
     for (const ev of events) {
+      try {
+        const applied = await prisma.$transaction(async (tx) => {
       // 2. Replay Protection: Check if eventId already processed
-      const existing = await prisma.whatsAppWebhookEvent.findUnique({
+      const existing = await tx.whatsAppWebhookEvent.findUnique({
         where: { eventId: ev.eventId },
       });
 
       if (existing) {
-        ignoredCount++;
-        continue;
+        return false;
       }
 
       // Record Event
-      await prisma.whatsAppWebhookEvent.create({
+      await tx.whatsAppWebhookEvent.create({
         data: {
           eventId: ev.eventId,
           eventType: ev.eventType,
@@ -542,7 +309,7 @@ export class WhatsAppPlatformService {
 
       // 3. Process Status Updates (Strict Forward-Only State Progression)
       if (ev.providerMessageId && ev.status) {
-        let attempt = await prisma.whatsAppMessageAttempt.findUnique({
+        let attempt = await tx.whatsAppMessageAttempt.findUnique({
           where: { providerMessageId: ev.providerMessageId },
           include: { communicationLog: true },
         });
@@ -551,22 +318,17 @@ export class WhatsAppPlatformService {
         // Match strictly by validated opaque callback data (biz_opaque_callback_data).
         // NEVER guess based on recipient phone and timestamp.
         if (!attempt && ev.bizOpaqueCallbackData) {
-          const candidate = await prisma.whatsAppMessageAttempt.findUnique({
+          const candidate = await tx.whatsAppMessageAttempt.findUnique({
             where: { id: ev.bizOpaqueCallbackData },
             include: { communicationLog: true },
           });
 
           if (candidate) {
             // Verify destination phone matches to guarantee security and correlation
-            const { normalized: candidatePhone } = normalizeWhatsAppNumber(candidate.recipientPhone);
-            const { normalized: eventPhone } = normalizeWhatsAppNumber(ev.recipientPhone || "");
-            if (
-              !eventPhone ||
-              candidatePhone === eventPhone ||
-              candidatePhone.endsWith(eventPhone) ||
-              eventPhone.endsWith(candidatePhone)
-            ) {
-              attempt = await prisma.whatsAppMessageAttempt.update({
+            const candidatePhone = normalizeWhatsAppNumber(candidate.recipientPhone);
+            const eventPhone = normalizeWhatsAppNumber(ev.recipientPhone || "");
+            if (candidatePhone.valid && eventPhone.valid && candidatePhone.normalized === eventPhone.normalized) {
+              attempt = await tx.whatsAppMessageAttempt.update({
                 where: { id: candidate.id },
                 data: {
                   providerMessageId: ev.providerMessageId,
@@ -584,6 +346,11 @@ export class WhatsAppPlatformService {
         if (attempt) {
           const updateData: any = {};
           const commUpdate: any = {};
+          if (ev.providerMessageId) commUpdate.providerMessageId = ev.providerMessageId;
+          if (attempt.sentAt && !attempt.communicationLog?.sentAt) commUpdate.sentAt = attempt.sentAt;
+          if (ev.status === WhatsAppDeliveryStatus.SENT && attempt.communicationLog?.status === CommunicationStatus.PREPARED) {
+            commUpdate.status = CommunicationStatus.SENT;
+          }
 
           const DELIVERY_STATUS_RANK: Record<WhatsAppDeliveryStatus, number> = {
             [WhatsAppDeliveryStatus.PENDING]: 0,
@@ -602,12 +369,10 @@ export class WhatsAppPlatformService {
           const newAttemptRank = DELIVERY_STATUS_RANK[ev.status] ?? 0;
 
           // Prevent state regressions: late DELIVERED event must NEVER downgrade READ
-          if (newAttemptRank > currentAttemptRank && currentAttemptRank >= 0) {
+          if (newAttemptRank > 0 && newAttemptRank > currentAttemptRank) {
             updateData.status = ev.status;
           } else if (
-            (attempt.status === WhatsAppDeliveryStatus.PENDING ||
-              attempt.status === WhatsAppDeliveryStatus.UNKNOWN_OUTCOME) &&
-            ev.status === WhatsAppDeliveryStatus.FAILED
+            currentAttemptRank < 2 && ev.status === WhatsAppDeliveryStatus.FAILED
           ) {
             updateData.status = WhatsAppDeliveryStatus.FAILED;
           }
@@ -632,14 +397,14 @@ export class WhatsAppPlatformService {
           }
 
           if (Object.keys(updateData).length > 0) {
-            await prisma.whatsAppMessageAttempt.update({
+            await tx.whatsAppMessageAttempt.update({
               where: { id: attempt.id },
               data: updateData,
             });
           }
 
           if (attempt.communicationLogId && Object.keys(commUpdate).length > 0) {
-            await prisma.communicationLog.update({
+            await tx.communicationLog.update({
               where: { id: attempt.communicationLogId },
               data: commUpdate,
             });
@@ -652,49 +417,35 @@ export class WhatsAppPlatformService {
         const { normalized, e164Formatted } = normalizeWhatsAppNumber(ev.recipientPhone);
 
         // Check STOP/START keywords
-        await WhatsAppConsentService.processInboundTextKeywords(normalized, ev.inboundText);
+        await WhatsAppConsentService.processInboundTextKeywords(normalized, ev.inboundText, tx);
 
-        // Link to Lead or Client by normalized phone digits
-        const candidateLeads = await prisma.lead.findMany({
-          where: { phone: { not: null } },
-          select: { id: true, phone: true, assignedToId: true },
-          take: 50,
-          orderBy: { createdAt: "desc" },
+        // Exact validated matching over all records. Ambiguous contacts remain unlinked for review.
+        const matches = (raw: string | null) => {
+          const candidate = normalizeWhatsAppNumber(raw || "");
+          return candidate.valid && candidate.normalized === normalized;
+        };
+        const candidateLeads = await tx.lead.findMany({
+          where: { phone: { not: null } }, select: { id: true, phone: true, assignedToId: true },
         });
-
-        const matchingLead = candidateLeads.find((l) => {
-          if (!l.phone) return false;
-          const { normalized: lNorm } = normalizeWhatsAppNumber(l.phone);
-          return lNorm === normalized || lNorm.endsWith(normalized) || normalized.endsWith(lNorm);
+        const candidateClients = await tx.client.findMany({
+          where: { OR: [{ phone: { not: null } }, { whatsapp: { not: null } }] },
+          select: { id: true, phone: true, whatsapp: true, assignedToId: true },
         });
-
-        let matchingClient = null;
-        if (!matchingLead) {
-          const candidateClients = await prisma.client.findMany({
-            where: {
-              OR: [{ phone: { not: null } }, { whatsapp: { not: null } }],
-            },
-            select: { id: true, phone: true, whatsapp: true, assignedToId: true },
-            take: 50,
-            orderBy: { createdAt: "desc" },
-          });
-
-          matchingClient = candidateClients.find((c) => {
-            const raw = c.whatsapp || c.phone;
-            if (!raw) return false;
-            const { normalized: cNorm } = normalizeWhatsAppNumber(raw);
-            return cNorm === normalized || cNorm.endsWith(normalized) || normalized.endsWith(cNorm);
-          }) || null;
-        }
+        const leads = candidateLeads.filter((lead) => matches(lead.phone));
+        const clients = candidateClients.filter((client) => matches(client.whatsapp) || matches(client.phone));
+        const unambiguous = leads.length + clients.length === 1;
+        const matchingLead = unambiguous ? leads[0] : undefined;
+        const matchingClient = unambiguous ? clients[0] : undefined;
 
         // System user fallback for inbound message preparer
-        const fallbackUser = await prisma.user.findFirst({
-          where: { isActive: true },
+        const fallbackUser = await tx.user.findFirst({
+          where: { isActive: true, role: "CO_FOUNDER" },
           select: { id: true },
         });
 
+        if (!fallbackUser) throw new Error("An active founder is required to retain an inbound message.");
         if (fallbackUser) {
-          await prisma.communicationLog.create({
+          await tx.communicationLog.create({
             data: {
               channel: CommunicationChannel.WHATSAPP,
               recipientName: ev.senderName || `WhatsApp User (+${normalized})`,
@@ -711,7 +462,16 @@ export class WhatsAppPlatformService {
         }
       }
 
-      processedCount++;
+      return true;
+        }, { maxWait: 10_000, timeout: 20_000 });
+        if (applied) processedCount++; else ignoredCount++;
+      } catch (error) {
+        // A concurrent identical event is harmless only when its transaction committed.
+        if ((error as { code?: string }).code === "P2002" &&
+            await prisma.whatsAppWebhookEvent.findUnique({ where: { eventId: ev.eventId } })) {
+          ignoredCount++;
+        } else { throw error; }
+      }
     }
 
     return { processedCount, ignoredCount, events };
@@ -904,6 +664,30 @@ export class WhatsAppPlatformService {
     outcome: "SENT" | "FAILED" | "UNKNOWN_OUTCOME" | "DEAD_LETTER" | "ALREADY_SENT" | "LEASE_EXPIRED";
     error?: string;
   }> {
+    const owned = await prisma.whatsAppMessageAttempt.findFirst({ where: {
+      id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId,
+      status: WhatsAppDeliveryStatus.CLAIMED, leaseExpiresAt: { gt: new Date() },
+    } });
+    if (!owned) return { attemptId: attempt.id, outcome: "LEASE_EXPIRED" };
+    const consent = await WhatsAppConsentService.checkConsent(attempt.recipientPhone, false);
+    const blockedReason = !consent.allowed ? "CONSENT_REQUIRED"
+      : provider.name !== attempt.provider ? "PROVIDER_CHANGED"
+      : attempt.templateName && !Array.isArray(attempt.templateParameters) ? "TEMPLATE_PAYLOAD_REQUIRES_REVIEW" : null;
+    if (blockedReason) {
+      await prisma.$transaction(async (tx) => {
+        const changed = await tx.whatsAppMessageAttempt.updateMany({ where: {
+          id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId,
+          status: WhatsAppDeliveryStatus.CLAIMED, leaseExpiresAt: { gt: new Date() },
+        }, data: { status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED, isDeadLetter: true,
+          deadLetterReason: blockedReason, lastError: consent.reason || blockedReason,
+          claimedByWorkerId: null, leaseExpiresAt: null } });
+        if (changed.count && attempt.communicationLogId) await tx.communicationLog.update({
+          where: { id: attempt.communicationLogId },
+          data: { status: CommunicationStatus.FAILED, errorMessage: consent.reason || blockedReason },
+        });
+      });
+      return { attemptId: attempt.id, outcome: "DEAD_LETTER", error: blockedReason };
+    }
     // 1. Reconcile: If providerMessageId exists already, do not re-dispatch
     if (attempt.providerMessageId) {
       await prisma.whatsAppMessageAttempt.updateMany({
@@ -982,7 +766,8 @@ export class WhatsAppPlatformService {
         result = await provider.sendTemplate({
           normalizedPhone: attempt.recipientPhone,
           templateName: attempt.templateName,
-          parameters: [],
+          languageCode: attempt.templateLanguageCode || "en",
+          parameters: Array.isArray(attempt.templateParameters) ? attempt.templateParameters : [],
           idempotencyKey: attempt.idempotencyKey,
           bizOpaqueCallbackData: attempt.id,
           signal: options?.signal,
@@ -997,41 +782,26 @@ export class WhatsAppPlatformService {
         });
       }
 
+      if (result.success && !result.providerMessageId) throw new Error("Provider acceptance requires reconciliation.");
       if (result.success && result.providerMessageId) {
-        const updateSent = await prisma.whatsAppMessageAttempt.updateMany({
-          where: {
-            id: attempt.id,
-            claimedByWorkerId: attempt.claimedByWorkerId,
-            status: WhatsAppDeliveryStatus.SUBMITTING,
-            leaseExpiresAt: { gt: new Date() },
-          },
-          data: {
-            status: WhatsAppDeliveryStatus.SENT,
-            providerMessageId: result.providerMessageId,
-            attemptCount: nextAttemptCount,
-            sentAt: new Date(),
-            claimedByWorkerId: null,
-            leaseExpiresAt: null,
-            lastError: null,
-          },
-        });
-
-        if (updateSent.count === 0) {
-          console.warn(`[WORKER FENCING] Attempt ${attempt.id} lease expired before completion. Stale update dropped.`);
-          return { attemptId: attempt.id, outcome: "LEASE_EXPIRED" };
-        }
-
-        if (attempt.communicationLogId) {
-          await prisma.communicationLog.update({
-            where: { id: attempt.communicationLogId },
-            data: {
-              status: CommunicationStatus.SENT,
-              providerMessageId: result.providerMessageId,
-              sentAt: new Date(),
+        const saved = await prisma.$transaction(async (tx) => {
+          const changed = await tx.whatsAppMessageAttempt.updateMany({ where: {
+            id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId,
+            status: WhatsAppDeliveryStatus.SUBMITTING, leaseExpiresAt: { gt: new Date() },
+          }, data: {
+            status: WhatsAppDeliveryStatus.SENT, providerMessageId: result.providerMessageId,
+            attemptCount: nextAttemptCount, sentAt: new Date(), claimedByWorkerId: null,
+            leaseExpiresAt: null, lastError: null,
+          } });
+          if (!changed.count) return false;
+          if (attempt.communicationLogId) await tx.communicationLog.update({
+            where: { id: attempt.communicationLogId }, data: {
+              status: CommunicationStatus.SENT, providerMessageId: result.providerMessageId, sentAt: new Date(),
             },
           });
-        }
-        return { attemptId: attempt.id, outcome: "SENT" };
+          return true;
+        });
+        return { attemptId: attempt.id, outcome: saved ? "SENT" : "LEASE_EXPIRED" };
       } else {
         // Provider returned an explicit rejection
         const isTerminal =
@@ -1105,64 +875,15 @@ export class WhatsAppPlatformService {
           return { attemptId: attempt.id, outcome: "FAILED", error: result.error };
         }
       }
-    } catch (err: any) {
-      // Handle the "Lost Response" problem cleanly:
-      // When Meta/provider accepts a message but HTTP connection drops or times out before Evolix OS
-      // receives the 200 OK + wamid, do NOT assume failure and do NOT blindly retry.
-      const isTimeout =
-        err.name === "AbortError" ||
-        err.code === "UND_ERR_CONNECT_TIMEOUT" ||
-        /timeout|timed out|aborted|ETIMEDOUT|ECONNRESET/i.test(err.message || "");
-
-      if (isTimeout) {
-        await prisma.whatsAppMessageAttempt.updateMany({
-          where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
-          data: {
-            status: WhatsAppDeliveryStatus.UNKNOWN_OUTCOME,
-            claimedByWorkerId: null,
-            leaseExpiresAt: null,
-            lastError: `HTTP request timed out / connection dropped during submission (${err.message}). Outcome unknown; awaiting webhook reconciliation.`,
-          },
-        });
-        return { attemptId: attempt.id, outcome: "UNKNOWN_OUTCOME", error: err.message };
-      }
-
-      // Other unexpected runtime exceptions
-      const isTerminal = nextAttemptCount >= (attempt.maxRetries || 3);
-      if (isTerminal) {
-        await prisma.whatsAppMessageAttempt.updateMany({
-          where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
-          data: {
-            status: WhatsAppDeliveryStatus.PERMANENTLY_FAILED,
-            isDeadLetter: true,
-            deadLetterReason: "MAX_RETRIES_EXCEEDED",
-            attemptCount: nextAttemptCount,
-            claimedByWorkerId: null,
-            leaseExpiresAt: null,
-            lastError: err.message || "Outbox dispatch exception",
-          },
-        });
-        return { attemptId: attempt.id, outcome: "DEAD_LETTER", error: err.message };
-      } else {
-        const backoffSec = Math.min(
-          300,
-          Math.pow(2, nextAttemptCount) * 15 + Math.floor(Math.random() * 5)
-        );
-        const nextRetryAt = new Date(Date.now() + backoffSec * 1000);
-
-        await prisma.whatsAppMessageAttempt.updateMany({
-          where: { id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId },
-          data: {
-            status: WhatsAppDeliveryStatus.FAILED,
-            attemptCount: nextAttemptCount,
-            nextRetryAt,
-            claimedByWorkerId: null,
-            leaseExpiresAt: null,
-            lastError: err.message || "Outbox dispatch exception",
-          },
-        });
-        return { attemptId: attempt.id, outcome: "FAILED", error: err.message };
-      }
+    } catch {
+      // Any exception after submission may hide provider acceptance, including a database failure.
+      await prisma.whatsAppMessageAttempt.updateMany({ where: {
+        id: attempt.id, claimedByWorkerId: attempt.claimedByWorkerId, status: WhatsAppDeliveryStatus.SUBMITTING,
+      }, data: {
+        status: WhatsAppDeliveryStatus.UNKNOWN_OUTCOME, claimedByWorkerId: null, leaseExpiresAt: null,
+        attemptCount: nextAttemptCount, lastError: "Submission outcome unknown; await verified provider reconciliation before retrying.",
+      } });
+      return { attemptId: attempt.id, outcome: "UNKNOWN_OUTCOME", error: "Submission outcome requires review." };
     }
   }
 

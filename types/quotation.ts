@@ -37,6 +37,7 @@ export interface QuotationItemData {
 export interface QuotationItem {
   id: string;
   quotationNumber: string;
+  convertedProjectId?: string | null;
   leadId: string | null;
   lead: LeadSummary | null;
   clientId: string | null;

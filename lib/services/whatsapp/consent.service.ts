@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { WhatsAppConsentStatus } from "@prisma/client";
+import { Prisma, WhatsAppConsentStatus } from "@prisma/client";
 import { normalizeWhatsAppNumber } from "./phone.utils";
 
 const OPT_OUT_KEYWORDS = ["stop", "unsubscribe", "optout", "opt out", "cancel", "halt"];
@@ -8,12 +8,11 @@ const OPT_IN_KEYWORDS = ["start", "unstop", "subscribe", "optin", "opt in", "yes
 export class WhatsAppConsentService {
   /**
    * Verify if a normalized phone number is allowed to receive WhatsApp messages.
-   * If no explicit consent record exists in the DB, it defaults to OPTED_IN for existing CRM contacts
-   * or records an initial inquiry consent.
+   * Missing consent evidence never grants permission to send.
    */
   static async checkConsent(rawPhone: string, isTransactional = false): Promise<{
     allowed: boolean;
-    status: WhatsAppConsentStatus;
+    status: WhatsAppConsentStatus | null;
     reason?: string;
   }> {
     const { valid, normalized } = normalizeWhatsAppNumber(rawPhone);
@@ -26,8 +25,7 @@ export class WhatsAppConsentService {
     });
 
     if (!consent) {
-      // Default to OPTED_IN for CRM communications until customer opts out
-      return { allowed: true, status: WhatsAppConsentStatus.OPTED_IN };
+      return { allowed: false, status: null, reason: "No recorded WhatsApp consent. Record opt-in evidence before sending." };
     }
 
     if (consent.status === WhatsAppConsentStatus.OPTED_OUT) {
@@ -59,11 +57,11 @@ export class WhatsAppConsentService {
     notes?: string;
     clientId?: string;
     leadId?: string;
-  }) {
+  }, db: Prisma.TransactionClient = prisma) {
     const { valid, normalized } = normalizeWhatsAppNumber(params.phone);
     if (!valid) throw new Error("Invalid phone number format for consent record.");
 
-    return prisma.whatsAppConsent.upsert({
+    return db.whatsAppConsent.upsert({
       where: { phoneNumber: normalized },
       create: {
         phoneNumber: normalized,
@@ -88,7 +86,7 @@ export class WhatsAppConsentService {
   /**
    * Automatically process inbound message text to handle STOP / START compliance
    */
-  static async processInboundTextKeywords(phone: string, text: string): Promise<WhatsAppConsentStatus | null> {
+  static async processInboundTextKeywords(phone: string, text: string, db: Prisma.TransactionClient = prisma): Promise<WhatsAppConsentStatus | null> {
     const normalizedText = text.trim().toLowerCase();
     const { valid, normalized } = normalizeWhatsAppNumber(phone);
     if (!valid) return null;
@@ -99,7 +97,7 @@ export class WhatsAppConsentService {
         status: WhatsAppConsentStatus.OPTED_OUT,
         consentSource: "INBOUND_KEYWORD_STOP",
         notes: `Customer sent keyword: "${text.trim()}"`,
-      });
+      }, db);
       return WhatsAppConsentStatus.OPTED_OUT;
     }
 
@@ -109,7 +107,7 @@ export class WhatsAppConsentService {
         status: WhatsAppConsentStatus.OPTED_IN,
         consentSource: "INBOUND_KEYWORD_START",
         notes: `Customer sent re-engagement keyword: "${text.trim()}"`,
-      });
+      }, db);
       return WhatsAppConsentStatus.OPTED_IN;
     }
 

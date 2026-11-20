@@ -11,11 +11,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
-    const contract = await getRecurringContractById(user, params.id);
+    const contract = await getRecurringContractById(user, (await params).id);
 
     return NextResponse.json({
       success: true,
@@ -28,7 +28,7 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -36,7 +36,7 @@ export async function PATCH(
 
     const updatedContract = await updateRecurringContractStatus(
       user,
-      params.id,
+      (await params).id,
       body.status || "ACTIVE"
     );
 
@@ -51,11 +51,11 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
-    const result = await deleteRecurringContract(user, params.id);
+    const result = await deleteRecurringContract(user, (await params).id);
 
     return NextResponse.json({
       success: true,

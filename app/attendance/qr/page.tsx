@@ -67,14 +67,6 @@ function QrCheckInPageContent() {
         }
       }
 
-      // If not logged in, fetch quick team member list for 1-tap select
-      const teamRes = await fetch("/api/auth/quick-members").catch(() => null);
-      if (teamRes && teamRes.ok) {
-        const teamJson = await teamRes.json();
-        if (teamJson.success && teamJson.data) {
-          setTeamMembers(teamJson.data);
-        }
-      }
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred.");
     } finally {
@@ -94,13 +86,17 @@ function QrCheckInPageContent() {
     const targetEmail = selectedMember ? selectedMember.email : email;
 
     try {
+      const login = await fetch("/api/auth/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail, password }),
+      });
+      const loginResult = await login.json();
+      if (!login.ok || !loginResult.success) throw new Error(loginResult.error?.message || "Sign in with your email and password.");
       const res = await fetch("/api/attendance/qr-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           token,
-          email: targetEmail,
-          password,
           notes: "Mobile Phone Camera Scan",
         }),
       });

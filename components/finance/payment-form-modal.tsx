@@ -31,6 +31,9 @@ export function PaymentFormModal({
 
   const [clientId, setClientId] = React.useState("");
   const [projectId, setProjectId] = React.useState("");
+  const [invoiceId, setInvoiceId] = React.useState("");
+  const [invoices, setInvoices] = React.useState<{ id: string; invoiceNumber: string; projectId: string | null }[]>([]);
+  const [invoiceError, setInvoiceError] = React.useState<string | null>(null);
   const [amount, setAmount] = React.useState("");
   const [paymentDate, setPaymentDate] = React.useState("");
   const [method, setMethod] = React.useState<PaymentMethod>(PaymentMethod.BANK_TRANSFER);
@@ -42,6 +45,7 @@ export function PaymentFormModal({
     if (payment) {
       setClientId(payment.clientId || "");
       setProjectId(payment.projectId || "");
+      setInvoiceId(payment.invoiceId || "");
       setAmount(payment.amount !== undefined ? String(payment.amount) : "");
       setPaymentDate(payment.paymentDate ? payment.paymentDate.split("T")[0] : "");
       setMethod(payment.method || PaymentMethod.BANK_TRANSFER);
@@ -51,6 +55,7 @@ export function PaymentFormModal({
     } else {
       setClientId(clients[0]?.id || "");
       setProjectId("");
+      setInvoiceId("");
       setAmount("");
       setPaymentDate(new Date().toISOString().split("T")[0]);
       setMethod(PaymentMethod.BANK_TRANSFER);
@@ -60,11 +65,27 @@ export function PaymentFormModal({
     }
   }, [payment, isOpen, clients]);
 
+  React.useEffect(() => {
+    if (!isOpen || !clientId) { setInvoices([]); return; }
+    const controller = new AbortController();
+    setInvoiceError(null);
+    fetch(`/api/invoices?clientId=${encodeURIComponent(clientId)}&limit=500`, { signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error("Could not load invoices.");
+        setInvoices(result.data.invoices || []);
+      })
+      .catch((error) => { if (error.name !== "AbortError") { setInvoices([]); setInvoiceError("Could not load client invoices. Reopen the form to retry."); } });
+    return () => controller.abort();
+  }, [clientId, isOpen]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
       clientId,
       projectId: projectId || null,
+      invoiceId: invoiceId || null,
+      phaseId: payment?.phaseId || null,
       amount: parseFloat(amount),
       paymentDate: new Date(paymentDate).toISOString(),
       method,
@@ -90,7 +111,7 @@ export function PaymentFormModal({
         <Select
           label="Client Account *"
           value={clientId}
-          onChange={(e) => setClientId(e.target.value)}
+          onChange={(e) => { setClientId(e.target.value); setProjectId(""); setInvoiceId(""); }}
           options={clients.map((c) => ({ label: c.name, value: c.id }))}
           required
         />
@@ -98,15 +119,34 @@ export function PaymentFormModal({
         <Select
           label="Associated Project"
           value={projectId}
-          onChange={(e) => setProjectId(e.target.value)}
+          onChange={(e) => { setProjectId(e.target.value); setInvoiceId(""); }}
           placeholder="No specific project"
           options={projects.map((p) => ({ label: p.name, value: p.id }))}
         />
+
+        <Select
+          label="Invoice (optional)"
+          value={invoiceId}
+          onChange={(event) => {
+            setInvoiceId(event.target.value);
+            const selected = invoices.find((invoice) => invoice.id === event.target.value);
+            if (selected?.projectId) setProjectId(selected.projectId);
+          }}
+          options={[
+            { label: "No invoice linked", value: "" },
+            ...(invoiceId && !invoices.some((invoice) => invoice.id === invoiceId) ? [{ label: "Current linked invoice", value: invoiceId }] : []),
+            ...invoices.filter((invoice) => !projectId || !invoice.projectId || invoice.projectId === projectId).map((invoice) => ({ label: invoice.invoiceNumber, value: invoice.id })),
+          ]}
+          error={invoiceError || undefined}
+        />
+        <p className="text-xs text-slate-600">Received payments update the linked invoice balance automatically. Existing discrepancies require reconciliation.</p>
 
         <div className="grid grid-cols-2 gap-3">
           <Input
             label="Amount (INR ₹) *"
             type="number"
+            min="0.01"
+            step="0.01"
             placeholder="5000"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}

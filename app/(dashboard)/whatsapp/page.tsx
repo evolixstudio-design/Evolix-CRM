@@ -16,6 +16,7 @@ import {
   User,
   Building,
   ArrowUpRight,
+  ArrowLeft,
   Lock,
   RefreshCw,
   Sparkles,
@@ -30,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Link from "next/link";
+import { normalizeWhatsAppNumber } from "@/lib/services/whatsapp/phone.utils";
 
 interface ConversationItem {
   phone: string;
@@ -79,8 +81,14 @@ export default function WhatsAppWorkspacePage() {
   const [loading, setLoading] = React.useState(true);
   const [conversations, setConversations] = React.useState<ConversationItem[]>([]);
   const [activePhone, setActivePhone] = React.useState<string | null>(null);
+  const [mobileThreadOpen, setMobileThreadOpen] = React.useState(false);
   const [activeMessages, setActiveMessages] = React.useState<MessageLogItem[]>([]);
   const [loadingMessages, setLoadingMessages] = React.useState(false);
+  const [messagesError, setMessagesError] = React.useState<string | null>(null);
+  const currentPhone = React.useRef<string | null>(null);
+  const messageLoadGeneration = React.useRef(0);
+  const messageLoadController = React.useRef<AbortController | null>(null);
+  const inbox = React.useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
 
   // Composer state
@@ -93,14 +101,36 @@ export default function WhatsAppWorkspacePage() {
   const [sendResult, setSendResult] = React.useState<any>(null);
 
   // Consent state for active contact
-  const [activeConsent, setActiveConsent] = React.useState<{ allowed: boolean; status: string; reason?: string } | null>(null);
+  const [activeConsent, setActiveConsent] = React.useState<{ allowed: boolean; status: string | null; reason?: string } | null>(null);
   const [updatingConsent, setUpdatingConsent] = React.useState(false);
+  const [consentEvidence, setConsentEvidence] = React.useState("");
+  const dispatchKey = React.useRef({ fingerprint: "", key: "" });
+  const withDispatchKey = (payload: Record<string, unknown>) => {
+    const fingerprint = JSON.stringify(payload);
+    if (dispatchKey.current.fingerprint !== fingerprint) dispatchKey.current = { fingerprint, key: crypto.randomUUID() };
+    return { ...payload, idempotencyKey: dispatchKey.current.key };
+  };
 
   // Overview / Settings state
   const [overview, setOverview] = React.useState<any>(null);
   const [templates, setTemplates] = React.useState<any[]>([]);
   const [savingSettings, setSavingSettings] = React.useState(false);
   const [settingsSuccess, setSettingsSuccess] = React.useState(false);
+
+  const selectConversation = React.useCallback((phone: string, openThread = false) => {
+    if (openThread) setMobileThreadOpen(true);
+    if (currentPhone.current === phone) return;
+    if (openThread) setMessageBody("");
+    currentPhone.current = phone;
+    messageLoadGeneration.current++;
+    messageLoadController.current?.abort();
+    setActivePhone(phone);
+    setActiveMessages([]);
+    setActiveConsent(null);
+    setMessagesError(null);
+    setConsentEvidence("");
+    setLoadingMessages(true);
+  }, []);
 
   // Load Overview & Conversations
   const loadOverviewAndConversations = React.useCallback(async () => {
@@ -123,8 +153,8 @@ export default function WhatsAppWorkspacePage() {
       }
       if (convJson.success && Array.isArray(convJson.data)) {
         setConversations(convJson.data);
-        if (convJson.data.length > 0 && !activePhone) {
-          setActivePhone(convJson.data[0].phone);
+        if (convJson.data.length > 0 && !currentPhone.current) {
+          selectConversation(convJson.data[0].phone);
         }
       }
       if (tplJson.success && Array.isArray(tplJson.data)) {
@@ -135,7 +165,7 @@ export default function WhatsAppWorkspacePage() {
     } finally {
       setLoading(false);
     }
-  }, [activePhone]);
+  }, [selectConversation]);
 
   React.useEffect(() => {
     loadOverviewAndConversations();
@@ -143,39 +173,51 @@ export default function WhatsAppWorkspacePage() {
 
   // Load messages for active conversation
   const loadActiveConversationMessages = React.useCallback(async (phone: string) => {
+    if (currentPhone.current !== phone) return;
+    messageLoadController.current?.abort();
+    const controller = new AbortController();
+    messageLoadController.current = controller;
+    const generation = ++messageLoadGeneration.current;
+    const isCurrent = () => !controller.signal.aborted && currentPhone.current === phone && messageLoadGeneration.current === generation;
     try {
       setLoadingMessages(true);
-      const res = await fetch(`/api/whatsapp/messages?phone=${encodeURIComponent(phone)}&limit=50`);
-      const json = await res.json();
-      if (json.success && json.data?.messages) {
-        // Sort chronologically ascending for chat view
-        const sorted = [...json.data.messages].reverse();
-        setActiveMessages(sorted);
+      setActiveConsent(null);
+      setMessagesError(null);
+      const conversation = conversations.find((item) => item.phone === phone);
+      const consentQuery = new URLSearchParams({ phone });
+      if (conversation?.client?.id) consentQuery.set("clientId", conversation.client.id);
+      if (conversation?.lead?.id) consentQuery.set("leadId", conversation.lead.id);
+      const [res, consentRes] = await Promise.all([
+        fetch(`/api/whatsapp/messages?phone=${encodeURIComponent(phone)}&limit=50`, { signal: controller.signal }),
+        fetch(`/api/whatsapp/consent?${consentQuery}`, { signal: controller.signal }),
+      ]);
+      const [json, consentJson] = await Promise.all([res.json(), consentRes.json()]);
+      if (!res.ok || !json.success || !Array.isArray(json.data?.messages) || !consentRes.ok || !consentJson.success || !consentJson.data) {
+        throw new Error("Conversation messages or consent could not be loaded.");
       }
-
-      // Check consent
-      const consentRes = await fetch(`/api/whatsapp/consent?phone=${encodeURIComponent(phone)}`);
-      const consentJson = await consentRes.json();
-      if (consentJson.success && consentJson.data) {
-        setActiveConsent(consentJson.data);
-      }
-    } catch (err) {
-      console.error("Failed to load messages for conversation:", err);
+      if (!isCurrent()) return;
+      setActiveMessages([...json.data.messages].reverse());
+      setActiveConsent(consentJson.data);
+    } catch {
+      if (isCurrent()) setMessagesError("This conversation could not be loaded. Please try again.");
     } finally {
-      setLoadingMessages(false);
+      if (isCurrent()) setLoadingMessages(false);
     }
-  }, []);
+  }, [conversations]);
 
   React.useEffect(() => {
     if (activePhone) {
-      loadActiveConversationMessages(activePhone);
+      void loadActiveConversationMessages(activePhone);
     }
+    return () => { messageLoadController.current?.abort(); };
   }, [activePhone, loadActiveConversationMessages]);
 
   // Handle Send Direct Message from Chat view
   const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePhone || !messageBody.trim()) return;
+    const sendingPhone = activePhone;
+    const submittedBody = messageBody;
 
     try {
       setSending(true);
@@ -184,22 +226,25 @@ export default function WhatsAppWorkspacePage() {
       const res = await fetch("/api/whatsapp/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: JSON.stringify(withDispatchKey({
           phone: activePhone,
           message: messageBody.trim(),
           recipientName: currentConv?.contactName || "Contact",
           clientId: currentConv?.client?.id,
           leadId: currentConv?.lead?.id,
-        }),
+        })),
       });
 
       const json = await res.json();
       if (json.success) {
-        setMessageBody("");
-        loadActiveConversationMessages(activePhone);
+        dispatchKey.current = { fingerprint: "", key: "" };
+        if (currentPhone.current === sendingPhone) {
+          setMessageBody((draft) => draft === submittedBody ? "" : draft);
+          void loadActiveConversationMessages(sendingPhone);
+        }
         loadOverviewAndConversations();
       } else {
-        alert(json.error || "Failed to dispatch message.");
+        alert(typeof json.error === "string" ? json.error : json.error?.message || "Failed to dispatch message.");
       }
     } catch (err: any) {
       alert(err.message || "Failed to dispatch message.");
@@ -212,6 +257,8 @@ export default function WhatsAppWorkspacePage() {
   const handleDispatchComposer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientPhone.trim()) return;
+    const conversationAtSend = currentPhone.current;
+    const submittedBody = messageBody;
 
     try {
       setSending(true);
@@ -221,6 +268,9 @@ export default function WhatsAppWorkspacePage() {
         phone: recipientPhone.trim(),
         recipientName: recipientName.trim() || undefined,
       };
+      const contact = conversations.find((item) => item.phone === normalizeWhatsAppNumber(recipientPhone).normalized);
+      payload.clientId = contact?.client?.id;
+      payload.leadId = contact?.lead?.id;
 
       if (selectedTemplateKey) {
         payload.templateKey = selectedTemplateKey;
@@ -232,14 +282,17 @@ export default function WhatsAppWorkspacePage() {
       const res = await fetch("/api/whatsapp/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(withDispatchKey(payload)),
       });
 
       const json = await res.json();
       setSendResult(json);
 
       if (json.success) {
-        setMessageBody("");
+        dispatchKey.current = { fingerprint: "", key: "" };
+        if (currentPhone.current === conversationAtSend) {
+          setMessageBody((draft) => draft === submittedBody ? "" : draft);
+        }
         loadOverviewAndConversations();
       }
     } catch (err: any) {
@@ -252,6 +305,8 @@ export default function WhatsAppWorkspacePage() {
   // Toggle consent for current contact
   const handleToggleConsent = async (targetStatus: "OPTED_IN" | "OPTED_OUT" | "TRANSACTIONAL_ONLY") => {
     if (!activePhone) return;
+    const generation = messageLoadGeneration.current;
+    if (consentEvidence.trim().length < 5) { alert("Record the customer's consent evidence or opt-out reason first."); return; }
     try {
       setUpdatingConsent(true);
       const res = await fetch("/api/whatsapp/consent", {
@@ -260,17 +315,20 @@ export default function WhatsAppWorkspacePage() {
         body: JSON.stringify({
           phone: activePhone,
           status: targetStatus,
-          notes: "Updated by team member via WhatsApp Chat Studio",
+          notes: consentEvidence.trim(),
+          clientId: conversations.find((item) => item.phone === activePhone)?.client?.id,
+          leadId: conversations.find((item) => item.phone === activePhone)?.lead?.id,
         }),
       });
       const json = await res.json();
       if (json.success) {
+        if (currentPhone.current !== activePhone || messageLoadGeneration.current !== generation) return;
         setActiveConsent({
           allowed: targetStatus !== "OPTED_OUT",
           status: targetStatus,
           reason: targetStatus === "OPTED_OUT" ? "Manually opted out by user" : undefined,
         });
-      }
+      } else { alert(json.error?.message || json.error || "Consent could not be updated."); }
     } catch (err) {
       console.error("Failed to update consent:", err);
     } finally {
@@ -356,6 +414,10 @@ export default function WhatsAppWorkspacePage() {
   };
 
   const activeConv = Array.isArray(conversations) ? conversations.find((c) => c.phone === activePhone) : undefined;
+  const providerName = overview?.provider || null;
+  const isMockProvider = providerName === "MOCK_SANDBOX";
+  const connectionLabel = !overview ? "Not checked" : isMockProvider ? "Mock provider — no delivery"
+    : overview.connected ? "Connection check passed" : overview.isConfigured ? "Configured; not connected" : "Not configured";
   const filteredConversations = (Array.isArray(conversations) ? conversations : []).filter((c) => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
@@ -382,11 +444,11 @@ export default function WhatsAppWorkspacePage() {
                   WhatsApp Communications Hub
                 </h1>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ffedd5] text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c] border border-[#fdba74]/50">
-                  Sprint 5 Platform
+                  WhatsApp Studio
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Official Meta Cloud API messaging adapter, consent guard, and real-time CRM communication stream
+                CRM conversations, approved templates and consent controls
               </p>
             </div>
           </div>
@@ -396,15 +458,15 @@ export default function WhatsAppWorkspacePage() {
               <Phone className="h-3.5 w-3.5 text-[#ea580c]" />
               <span className="text-slate-500">Sender:</span>
               <span className="font-bold text-slate-800 dark:text-slate-200">
-                +91 {overview?.senderPhone || "7566035253"}
+                {overview?.senderPhone ? normalizeWhatsAppNumber(overview.senderPhone).e164Formatted || overview.senderPhone : "Not configured"}
               </span>
             </div>
 
             <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#faf9f6] dark:bg-[#1f2937] border border-slate-200 dark:border-slate-700 text-xs">
-              <Radio className="h-3.5 w-3.5 text-emerald-500" />
+              <Radio className="h-3.5 w-3.5 text-slate-500" />
               <span className="text-slate-500">Provider:</span>
-              <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                {overview?.provider || "META_CLOUD_API"}
+              <span className="font-bold text-slate-700 dark:text-slate-300">
+                {providerName || "Not checked"}
               </span>
             </div>
 
@@ -424,22 +486,22 @@ export default function WhatsAppWorkspacePage() {
         {/* Diagnostic Metrics Bento Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 text-xs">
           <div className="p-3 rounded-2xl bg-[#faf9f6] dark:bg-[#1e293b]/50 border border-slate-100 dark:border-slate-800">
-            <span className="text-slate-500 dark:text-slate-400">Sent Today</span>
+            <span className="text-slate-500 dark:text-slate-400">Recorded sends today</span>
             <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
               {overview?.stats?.messagesSentToday ?? 0}
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-[#faf9f6] dark:bg-[#1e293b]/50 border border-slate-100 dark:border-slate-800">
-            <span className="text-slate-500 dark:text-slate-400">Total Logged Dispatches</span>
+            <span className="text-slate-500 dark:text-slate-400">Total logged messages</span>
             <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
               {overview?.stats?.totalMessagesLogged ?? 0}
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-[#faf9f6] dark:bg-[#1e293b]/50 border border-slate-100 dark:border-slate-800">
             <span className="text-slate-500 dark:text-slate-400">Connection State</span>
-            <div className="flex items-center space-x-1.5 mt-1 font-semibold text-emerald-700 dark:text-emerald-400">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span>{overview?.connected ? "Live & Ready" : "Verified Adapter"}</span>
+            <div role="status" aria-label="WhatsApp connection status" className="flex items-center space-x-1.5 mt-1 font-semibold text-slate-700 dark:text-slate-300">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${overview?.connected && !isMockProvider ? "bg-emerald-500" : "bg-amber-500"}`} />
+              <span>{connectionLabel}</span>
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-[#faf9f6] dark:bg-[#1e293b]/50 border border-slate-100 dark:border-slate-800">
@@ -451,7 +513,7 @@ export default function WhatsAppWorkspacePage() {
                 }`}
               />
               <span className={overview?.isLiveSendingEnabled ? "text-emerald-700" : "text-amber-700"}>
-                {overview?.isLiveSendingEnabled ? "Live Broadcast ON" : "Safe Sandbox Mode"}
+                {isMockProvider ? "Mock simulation" : overview?.isLiveSendingEnabled ? "Sending enabled" : "Sending disabled"}
               </span>
             </div>
           </div>
@@ -459,7 +521,7 @@ export default function WhatsAppWorkspacePage() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center space-x-2 border-b border-slate-200 dark:border-slate-800 text-sm font-medium">
+      <div className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap border-b border-slate-200 dark:border-slate-800 text-sm font-medium">
         <button
           onClick={() => setActiveTab("chat")}
           className={`pb-3 px-4 flex items-center space-x-2 border-b-2 transition-all ${
@@ -516,9 +578,9 @@ export default function WhatsAppWorkspacePage() {
 
       {/* TAB 1: Chat Studio (3-column responsive layout) */}
       {activeTab === "chat" && (
-        <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden h-[700px] grid grid-cols-1 lg:grid-cols-12">
+        <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden h-[min(700px,75dvh)] min-h-[360px] lg:h-[700px] grid grid-cols-1 lg:grid-cols-12">
           {/* Col 1: Conversation List (3.5 cols) */}
-          <div className="lg:col-span-4 border-r border-slate-100 dark:border-slate-800 flex flex-col h-full bg-[#faf9f6]/50 dark:bg-[#111827]">
+          <div ref={inbox} className={`${mobileThreadOpen ? "hidden lg:flex" : "flex"} lg:col-span-4 min-h-0 min-w-0 border-r border-slate-100 dark:border-slate-800 flex-col h-full bg-[#faf9f6]/50 dark:bg-[#111827]`}>
             <div className="p-4 border-b border-slate-100 dark:border-slate-800">
               <div className="relative">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -536,10 +598,13 @@ export default function WhatsAppWorkspacePage() {
                 filteredConversations.map((c) => {
                   const isActive = c.phone === activePhone;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={c.phone}
-                      onClick={() => setActivePhone(c.phone)}
-                      className={`p-3.5 transition-colors cursor-pointer flex items-start space-x-3 ${
+                      aria-label={`Open conversation with ${c.contactName || c.phone}`}
+                      aria-pressed={isActive}
+                      onClick={() => selectConversation(c.phone, true)}
+                      className={`w-full text-left p-3.5 transition-colors cursor-pointer flex items-start space-x-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-600 ${
                         isActive
                           ? "bg-[#ffedd5]/60 dark:bg-[#ea580c]/10 border-l-4 border-[#ea580c]"
                           : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
@@ -582,7 +647,7 @@ export default function WhatsAppWorkspacePage() {
                           {c.lastMessage?.body || "No recent messages"}
                         </p>
                       </div>
-                    </div>
+                    </button>
                   );
                 })
               ) : (
@@ -594,17 +659,25 @@ export default function WhatsAppWorkspacePage() {
           </div>
 
           {/* Col 2: Chat Stream (5.5 cols) */}
-          <div className="lg:col-span-5 flex flex-col h-full bg-[#fdfdfc] dark:bg-[#0c121e]">
+          <div className={`${mobileThreadOpen ? "flex" : "hidden lg:flex"} lg:col-span-5 min-h-0 min-w-0 flex-col h-full bg-[#fdfdfc] dark:bg-[#0c121e]`}>
             {activeConv ? (
               <>
+                <div className="lg:hidden border-b p-2">
+                  <Button type="button" variant="ghost" className="min-h-11" onClick={() => {
+                    setMobileThreadOpen(false);
+                    requestAnimationFrame(() => inbox.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus());
+                  }}>
+                    <ArrowLeft className="h-4 w-4 mr-2" aria-hidden="true" />Back to inbox
+                  </Button>
+                </div>
                 {/* Chat Top Header */}
                 <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-[#111827]">
-                  <div className="flex items-center space-x-3">
-                    <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-[#ea580c] to-[#f97316] text-white flex items-center justify-center font-bold text-xs shadow-sm">
+                  <div className="flex min-w-0 items-center space-x-3">
+                    <div className="h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br from-[#ea580c] to-[#f97316] text-white flex items-center justify-center font-bold text-xs shadow-sm">
                       {(activeConv.contactName || activeConv.phone || "WA").slice(0, 2).toUpperCase()}
                     </div>
-                    <div>
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-xs font-bold text-slate-900 dark:text-white">
                         {activeConv.contactName || activeConv.phone || "Contact"}
                       </h3>
                       <p className="text-[10px] font-mono text-slate-500">
@@ -624,15 +697,20 @@ export default function WhatsAppWorkspacePage() {
                             : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400"
                         }`}
                       >
-                        {activeConsent.status}
+                        {activeConsent.status || "NO CONSENT EVIDENCE"}
                       </span>
                     )}
                   </div>
                 </div>
 
                 {/* Messages Stream */}
-                <div className="flex-1 p-4 overflow-y-auto space-y-3">
-                  {loadingMessages ? (
+                <div role="log" aria-label="Conversation messages" aria-busy={loadingMessages} className="flex-1 min-h-0 p-4 overflow-y-auto space-y-3">
+                  {messagesError ? (
+                    <div role="alert" className="space-y-2 rounded-xl border border-rose-200 p-3 text-sm text-rose-700">
+                      <p>{messagesError}</p>
+                      <Button type="button" variant="outline" onClick={() => activePhone && void loadActiveConversationMessages(activePhone)}>Retry loading conversation</Button>
+                    </div>
+                  ) : loadingMessages ? (
                     <div className="flex items-center justify-center h-48 text-xs text-slate-400">
                       <RefreshCw className="h-4 w-4 animate-spin mr-2" />
                       Loading messages...
@@ -653,7 +731,7 @@ export default function WhatsAppWorkspacePage() {
                                 : "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-tl-none"
                             }`}
                           >
-                            <p className="whitespace-pre-wrap">{m.renderedBody}</p>
+                            <p className="whitespace-pre-wrap break-words">{m.renderedBody}</p>
                             <div
                               className={`flex items-center justify-end space-x-1.5 text-[10px] mt-1.5 ${
                                 isOutbound ? "text-orange-100" : "text-slate-400"
@@ -704,13 +782,13 @@ export default function WhatsAppWorkspacePage() {
                         ? "Recipient opted out of WhatsApp messages."
                         : `Message +${activeConv.phone}...`
                     }
-                    disabled={sending || activeConsent?.status === "OPTED_OUT"}
+                    disabled={sending || !activeConsent?.allowed}
                     className="flex-1 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"
                   />
                   <Button
                     type="submit"
                     variant="primary"
-                    disabled={sending || !messageBody.trim() || activeConsent?.status === "OPTED_OUT"}
+                    disabled={sending || !messageBody.trim() || !activeConsent?.allowed}
                     className="bg-[#ea580c] hover:bg-[#c2410c] text-white rounded-xl text-xs px-4"
                   >
                     <Send className="h-3.5 w-3.5 mr-1" />
@@ -727,7 +805,7 @@ export default function WhatsAppWorkspacePage() {
           </div>
 
           {/* Col 3: CRM Context & Consent Card (3 cols) */}
-          <div className="lg:col-span-3 border-l border-slate-100 dark:border-slate-800 p-5 bg-white dark:bg-[#111827] overflow-y-auto space-y-5 text-xs">
+          <div className="hidden lg:block lg:col-span-3 min-h-0 min-w-0 border-l border-slate-100 dark:border-slate-800 p-5 bg-white dark:bg-[#111827] overflow-y-auto space-y-5 text-xs">
             {activeConv ? (
               <>
                 <div>
@@ -803,12 +881,13 @@ export default function WhatsAppWorkspacePage() {
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] text-slate-500">Current Status:</span>
                       <span className="font-bold text-xs uppercase text-[#ea580c]">
-                        {activeConsent?.status || "OPTED_IN"}
+                        {activeConsent?.status || "UNKNOWN — SENDING BLOCKED"}
                       </span>
                     </div>
 
                     <div className="flex flex-col space-y-1.5">
-                      <span className="text-[10px] text-slate-400">Override Consent:</span>
+                      <Input label="Consent evidence or opt-out reason" value={consentEvidence} onChange={(event) => setConsentEvidence(event.target.value)} placeholder="When and how did the customer give permission?" />
+                      <span className="text-[10px] text-slate-400">Record consent:</span>
                       <div className="grid grid-cols-2 gap-1.5">
                         <Button
                           variant="outline"
@@ -943,7 +1022,8 @@ export default function WhatsAppWorkspacePage() {
                 {sendResult.success ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    <span>Message Dispatched Successfully!</span>
+                    <span>{sendResult.data?.provider === "MOCK_SANDBOX" ? "Sandbox simulation — no customer delivery" :
+                      ["SENT", "DELIVERED", "READ"].includes(sendResult.data?.status) ? "Provider accepted the message" : "Message queued for dispatch"}</span>
                   </>
                 ) : (
                   <>
@@ -955,7 +1035,7 @@ export default function WhatsAppWorkspacePage() {
               <p className="text-[11px]">
                 {sendResult.success
                   ? `Provider Message ID: ${sendResult.data?.providerMessageId || sendResult.data?.messageId}`
-                  : sendResult.error || "Failed to dispatch message."}
+                  : (typeof sendResult.error === "string" ? sendResult.error : sendResult.error?.message) || "Failed to dispatch message."}
               </p>
             </div>
           )}

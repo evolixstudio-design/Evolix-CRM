@@ -744,6 +744,7 @@ model Project {
   communications        CommunicationLog[]
   sites                 Site[]
   credentialLinks       CredentialProject[]
+  sourceQuotation       Quotation?         @relation("ConvertedQuotationProject")
 
   @@index([clientId])
   @@index([status])
@@ -1270,6 +1271,8 @@ model WhatsAppMessageAttempt {
   direction          String                 @default("OUTBOUND")
   messageBody        String
   templateName       String?
+  templateLanguageCode String?
+  templateParameters Json?
   category           String?
   costEstimate       Float?
   confirmedCost      Float?
@@ -1322,6 +1325,7 @@ model Quotation {
   quotationNumber String          @unique
   leadId          String?         @db.Uuid
   clientId        String?         @db.Uuid
+  convertedProjectId String?      @unique @db.Uuid
   opportunityId   String?         @db.Uuid
   createdById     String          @db.Uuid
 
@@ -1348,6 +1352,7 @@ model Quotation {
   client          Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
   opportunity     Opportunity?    @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
   createdBy       User            @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  convertedProject Project?       @relation("ConvertedQuotationProject", fields: [convertedProjectId], references: [id], onDelete: Restrict)
   items           QuotationItem[]
   changeRequests  ChangeRequest[]
 
@@ -1697,6 +1702,7 @@ model CredentialRegistry {
   authorizedUsers       CredentialAccessMember[]       @relation("CredentialGrants")
   linkedComponents      SiteComponent[]                @relation("ComponentLinkedCredential")
   linkedDomains         DomainRecord[]                 @relation("DomainLinkedCredential")
+  encryptedSecret       CredentialSecret?
 
   @@index([category])
   @@index([providerName])
@@ -1704,6 +1710,20 @@ model CredentialRegistry {
   @@index([verificationStatus])
   @@index([isArchived])
   @@map("credential_registries")
+}
+
+// Dedicated secret material is never included in registry metadata DTOs or legacy JSON exports.
+model CredentialSecret {
+  credentialId String @id @db.Uuid
+  keyVersion   String
+  ciphertext   String
+  iv           String
+  authTag      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  credential   CredentialRegistry @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@map("credential_secrets")
 }
 
 model CredentialClient {

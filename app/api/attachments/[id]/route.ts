@@ -7,12 +7,12 @@ export const dynamic = "force-dynamic";
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
 
-    const result = await deleteAttachment(user, params.id);
+    const result = await deleteAttachment(user, (await params).id);
 
     return NextResponse.json({
       success: true,

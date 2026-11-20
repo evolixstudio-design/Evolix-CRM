@@ -5,24 +5,24 @@ import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     await requireUser();
-    const data = await listOpportunities({ clientId: params.id });
+    const data = await listOpportunities({ clientId: (await params).id });
     return NextResponse.json({ success: true, data });
   } catch (error) {
     return handleApiError(error);
   }
 }
 
-export async function POST(req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
     const body = await req.json();
 
     const opportunity = await createOpportunity(
       {
-        clientId: params.id,
+        clientId: (await params).id,
         relatedProjectId: body.relatedProjectId,
         title: body.title,
         description: body.description,

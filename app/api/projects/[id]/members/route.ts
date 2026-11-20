@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -25,7 +25,7 @@ export async function POST(
 
     const updated = await addProjectMember(
       user,
-      params.id,
+      (await params).id,
       validation.data.userId,
       validation.data.role
     );
@@ -41,7 +41,7 @@ export async function POST(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -53,7 +53,7 @@ export async function DELETE(
       throw AppError.unprocessableEntity("userId parameter is required");
     }
 
-    const updated = await removeProjectMember(user, params.id, memberUserId);
+    const updated = await removeProjectMember(user, (await params).id, memberUserId);
 
     return NextResponse.json({
       success: true,

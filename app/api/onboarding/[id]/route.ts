@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
@@ -23,7 +23,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateOnboarding(user, params.id, validation.data);
+    const updated = await updateOnboarding(user, (await params).id, validation.data);
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { ZodError } from "zod";
 
-export type HttpStatusCode = 400 | 401 | 403 | 404 | 409 | 422 | 500;
+export type HttpStatusCode = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 503;
 
 export type ErrorCode =
   | "BAD_REQUEST"
@@ -9,6 +10,7 @@ export type ErrorCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "VALIDATION_ERROR"
+  | "SERVICE_UNAVAILABLE"
   | "INTERNAL_SERVER_ERROR";
 
 export class AppError extends Error {
@@ -57,9 +59,19 @@ export class AppError extends Error {
   static internal(message = "An unexpected error occurred"): AppError {
     return new AppError(message, 500, "INTERNAL_SERVER_ERROR");
   }
+
+  static serviceUnavailable(message = "The service is temporarily unavailable."): AppError {
+    return new AppError(message, 503, "SERVICE_UNAVAILABLE");
+  }
 }
 
 export function handleApiError(error: unknown): NextResponse {
+  if (error instanceof ZodError) {
+    return NextResponse.json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "Invalid request data.", fields: error.flatten().fieldErrors },
+    }, { status: 422 });
+  }
   if (error instanceof AppError) {
     return NextResponse.json(
       {
@@ -76,6 +88,12 @@ export function handleApiError(error: unknown): NextResponse {
 
   // Handle known Prisma errors cleanly without exposing raw queries or stack traces
   const prismaErr = error as { code?: string; meta?: Record<string, unknown>; message?: string };
+  if (["P1001", "P1002", "P2024"].includes(prismaErr?.code || "") ||
+      (error instanceof Error && error.name === "PrismaClientInitializationError")) {
+    return NextResponse.json({ success: false, error: {
+      code: "SERVICE_UNAVAILABLE", message: "The database is temporarily unavailable. Try again shortly.",
+    } }, { status: 503, headers: { "Retry-After": "5" } });
+  }
   if (prismaErr && typeof prismaErr.code === "string") {
     if (prismaErr.code === "P2002") {
       return NextResponse.json(
@@ -101,6 +119,12 @@ export function handleApiError(error: unknown): NextResponse {
         { status: 400 }
       );
     }
+    if (prismaErr.code === "P2034") {
+      return NextResponse.json({
+        success: false,
+        error: { code: "CONFLICT", message: "Another request changed this record. Refresh and try again." },
+      }, { status: 409 });
+    }
     if (prismaErr.code === "P2025") {
       return NextResponse.json(
         {
@@ -117,7 +141,10 @@ export function handleApiError(error: unknown): NextResponse {
 
   // Catch database / Prisma or unknown unexpected errors
   // Do NOT expose raw database queries, stack traces, or internal error objects to users
-  console.error("Unhandled Server Error:", error);
+  console.error("Unhandled Server Error", {
+    name: error instanceof Error ? error.name : "UnknownError",
+    code: prismaErr?.code,
+  });
 
   return NextResponse.json(
     {

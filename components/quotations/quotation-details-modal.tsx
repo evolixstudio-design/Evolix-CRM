@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +18,7 @@ export interface QuotationDetailsModalProps {
   quotation: QuotationItem | null;
   onStatusChange: (id: string, newStatus: QuotationStatus) => Promise<void>;
   onConvertToProject?: (id: string) => Promise<void>;
+  onLinkClient?: (id: string, clientId: string) => Promise<void>;
   isLoading?: boolean;
 }
 
@@ -25,9 +28,29 @@ export function QuotationDetailsModal({
   quotation,
   onStatusChange,
   onConvertToProject,
+  onLinkClient,
   isLoading = false,
 }: QuotationDetailsModalProps) {
   const [isPreviewOpen, setIsPreviewOpen] = React.useState(false);
+  const [clientId, setClientId] = React.useState("");
+  const [clientSearch, setClientSearch] = React.useState("");
+  const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
+  const [clientError, setClientError] = React.useState<string | null>(null);
+  const [isLinking, setIsLinking] = React.useState(false);
+  React.useEffect(() => { setClientId(quotation?.clientId || ""); }, [quotation?.id, quotation?.clientId]);
+  React.useEffect(() => {
+    if (!isOpen || !quotation || quotation.status === QuotationStatus.CONVERTED) return;
+    const controller = new AbortController();
+    setClientError(null);
+    fetch(`/api/clients?limit=100&search=${encodeURIComponent(clientSearch)}`, { signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error("Could not load CRM clients.");
+        setClients(result.data.clients || []);
+      }).catch((error) => { if (error.name !== "AbortError") setClientError("Could not load CRM clients. Close and reopen this quotation to retry."); });
+    return () => controller.abort();
+  }, [isOpen, quotation, clientSearch]);
+
 
   if (!quotation) return null;
 
@@ -97,6 +120,8 @@ export function QuotationDetailsModal({
               <div className="w-36">
                 <Select
                   value={quotation.status}
+                  aria-label="Quotation status"
+                  disabled={quotation.status === QuotationStatus.CONVERTED}
                   onChange={handleStatusSelect}
                   options={[
                     { label: "Draft", value: QuotationStatus.DRAFT },
@@ -105,7 +130,7 @@ export function QuotationDetailsModal({
                     { label: "Accepted", value: QuotationStatus.ACCEPTED },
                     { label: "Rejected", value: QuotationStatus.REJECTED },
                     { label: "Expired", value: QuotationStatus.EXPIRED },
-                    { label: "Converted", value: QuotationStatus.CONVERTED },
+                    ...(quotation.status === QuotationStatus.CONVERTED ? [{ label: "Converted", value: QuotationStatus.CONVERTED }] : []),
                   ]}
                 />
               </div>
@@ -116,7 +141,7 @@ export function QuotationDetailsModal({
                   variant="primary"
                   size="sm"
                   onClick={() => onConvertToProject(quotation.id)}
-                  disabled={isLoading}
+                  disabled={isLoading || !quotation.clientId || isLinking}
                   className="bg-purple-600 hover:bg-purple-700 text-white font-bold"
                 >
                   <ArrowRight className="h-4 w-4 mr-1.5" />
@@ -125,6 +150,28 @@ export function QuotationDetailsModal({
               )}
             </div>
           </div>
+
+          {quotation.convertedProjectId ? (
+            <Link href={`/projects?projectId=${quotation.convertedProjectId}`} className="inline-flex rounded-lg bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-800 underline">Open converted project</Link>
+          ) : quotation.status === QuotationStatus.CONVERTED ? (
+            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This legacy quotation is marked converted without a linked project. Review its history before creating another project.</p>
+          ) : onLinkClient && (
+            <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+              <h3 className="text-sm font-semibold">CRM client for project conversion</h3>
+              <p className="text-xs text-slate-600">Link an existing client before converting. Create or convert the CRM client separately. The new project starts in Planning with service type Other; update the service in Projects.</p>
+              <Input label="Search CRM clients" value={clientSearch} onChange={(event) => setClientSearch(event.target.value)} />
+              <Select aria-label="CRM client for quotation" value={clientId} onChange={(event) => setClientId(event.target.value)} options={[
+                { label: "Select an existing CRM client", value: "" },
+                ...(quotation.clientId && !clients.some((client) => client.id === quotation.clientId) ? [{ label: quotation.client?.name || "Current linked client", value: quotation.clientId }] : []),
+                ...clients.map((client) => ({ label: client.name, value: client.id })),
+              ]} />
+              {clientError && <p role="alert" className="text-sm text-rose-700">{clientError}</p>}
+              <Button size="sm" disabled={!clientId || isLinking || clientId === quotation.clientId} onClick={async () => {
+                setIsLinking(true);
+                try { await onLinkClient(quotation.id, clientId); } finally { setIsLinking(false); }
+              }}>{isLinking ? "Linking…" : "Link CRM client"}</Button>
+            </section>
+          )}
 
           {/* Contact Info Card */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">

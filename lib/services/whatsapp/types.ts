@@ -22,6 +22,7 @@ export interface SendWhatsAppMessageParams {
   opportunityId?: string;
   preparedById: string;
   idempotencyKey?: string;
+  communicationLogId?: string;
   templateKey?: string;
 }
 
@@ -37,6 +38,7 @@ export interface SendWhatsAppTemplateParams {
   opportunityId?: string;
   preparedById: string;
   idempotencyKey?: string;
+  communicationLogId?: string;
   category?: "UTILITY" | "AUTHENTICATION" | "MARKETING" | "SERVICE";
 }
 

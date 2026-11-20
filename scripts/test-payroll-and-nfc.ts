@@ -1,4 +1,5 @@
 import { prisma } from "../lib/db/prisma";
+import { requireIsolatedTestDatabase } from "./require-isolated-test-database";
 import { Prisma, PayrollRunStatus, PayrollPaymentStatus, PayrollCalculationBasis } from "@prisma/client";
 import {
   generateNfcTagToken,
@@ -15,6 +16,7 @@ import {
 } from "../lib/services/payroll.service";
 
 async function runTestSuite() {
+  await requireIsolatedTestDatabase(prisma);
   console.log("==================================================");
   console.log("  EVOLIX OS — NFC & PAYROLL VERIFICATION SUITE   ");
   console.log("==================================================");
@@ -40,13 +42,13 @@ async function runTestSuite() {
   if (!founder) throw new Error("No founder found in database.");
 
   let testEmployee = await prisma.user.findFirst({
-    where: { email: "test.employee.pilot@evolix.io" },
+    where: { email: "test.employee.pilot@example.invalid" },
   });
   if (!testEmployee) {
     testEmployee = await prisma.user.create({
       data: {
         name: "Aman Sharma",
-        email: "test.employee.pilot@evolix.io",
+        email: "test.employee.pilot@example.invalid",
         role: "INTERN",
         department: "Engineering",
         isActive: true,

@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import {
   SiteType,
@@ -27,7 +28,7 @@ export const siteCreateSchema = z.object({
   domainIds: z.array(z.string().uuid()).optional().default([]),
 });
 
-export const siteUpdateSchema = siteCreateSchema.partial();
+export const siteUpdateSchema = patchSchema(siteCreateSchema);
 
 export const siteQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -55,9 +56,7 @@ export const siteEnvironmentCreateSchema = z.object({
   healthStatus: z.nativeEnum(SiteHealthStatus).default(SiteHealthStatus.UNKNOWN),
 });
 
-export const siteEnvironmentUpdateSchema = siteEnvironmentCreateSchema
-  .partial()
-  .omit({ siteId: true });
+export const siteEnvironmentUpdateSchema = patchSchema(siteEnvironmentCreateSchema.omit({ siteId: true }));
 
 export const siteComponentCreateSchema = z.object({
   siteId: z.string().uuid(),
@@ -78,9 +77,7 @@ export const siteComponentCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const siteComponentUpdateSchema = siteComponentCreateSchema
-  .partial()
-  .omit({ siteId: true });
+export const siteComponentUpdateSchema = patchSchema(siteComponentCreateSchema.omit({ siteId: true }));
 
 export const domainRecordCreateSchema = z.object({
   domainName: z
@@ -110,7 +107,7 @@ export const domainRecordCreateSchema = z.object({
   siteIds: z.array(z.string().uuid()).optional().default([]),
 });
 
-export const domainRecordUpdateSchema = domainRecordCreateSchema.partial();
+export const domainRecordUpdateSchema = patchSchema(domainRecordCreateSchema);
 
 export const domainQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),

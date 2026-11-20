@@ -189,8 +189,6 @@ export function InvoiceFormModal({
             options={[
               { label: "Draft", value: InvoiceStatus.DRAFT },
               { label: "Sent", value: InvoiceStatus.SENT },
-              { label: "Partially Paid", value: InvoiceStatus.PARTIALLY_PAID },
-              { label: "Paid", value: InvoiceStatus.PAID },
               { label: "Overdue", value: InvoiceStatus.OVERDUE },
               { label: "Cancelled", value: InvoiceStatus.CANCELLED },
             ]}

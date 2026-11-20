@@ -8,11 +8,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth(undefined, request);
-    const run = await getPayrollRunDetails(user, params.id);
+    const run = await getPayrollRunDetails(user, (await params).id);
     return NextResponse.json({ success: true, data: run });
   } catch (error) {
     return handleApiError(error);
@@ -21,7 +21,7 @@ export async function GET(
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth(undefined, request);
@@ -32,7 +32,7 @@ export async function PATCH(
       throw AppError.badRequest("Invalid target status.");
     }
 
-    const updated = await updatePayrollRunStatus(user, params.id, targetStatus);
+    const updated = await updatePayrollRunStatus(user, (await params).id, targetStatus);
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     return handleApiError(error);

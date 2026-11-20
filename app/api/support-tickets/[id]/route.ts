@@ -5,13 +5,13 @@ import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
     const body = await req.json();
 
     const ticket = await updateSupportTicketStatus(
-      params.id,
+      (await params).id,
       body.status,
       user.id,
       body.resolutionNotes

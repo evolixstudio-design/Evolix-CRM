@@ -225,9 +225,9 @@ export function CredentialListTable({
                     <td className="py-3.5 px-4 font-mono">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate max-w-[160px] text-stone-800 dark:text-stone-200">
-                          {cred.loginUsernameOrEmail}
+                          {cred.loginUsernameOrEmail || "Not applicable"}
                         </span>
-                        <button
+                        {cred.loginUsernameOrEmail && <button
                           type="button"
                           onClick={(e) => handleCopy(cred.id, cred.loginUsernameOrEmail, e)}
                           className="p-1 hover:bg-stone-200 dark:hover:bg-stone-800 rounded transition-colors text-stone-400 hover:text-stone-700"
@@ -238,7 +238,7 @@ export function CredentialListTable({
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
-                        </button>
+                        </button>}
                       </div>
                     </td>
 

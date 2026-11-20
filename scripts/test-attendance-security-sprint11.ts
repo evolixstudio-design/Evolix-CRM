@@ -12,6 +12,7 @@
  */
 
 import { prisma } from "../lib/db/prisma";
+import { requireIsolatedTestDatabase } from "./require-isolated-test-database";
 import {
   checkInUser,
   checkOutUser,
@@ -29,6 +30,7 @@ import { AuthUser } from "../types";
 import { NfcTagAction, NfcScanStatus, UserRole } from "@prisma/client";
 
 async function main() {
+  await requireIsolatedTestDatabase(prisma);
   console.log("===============================================================================");
   console.log("    EVOLIX OS — SPRINT 11 ATTENDANCE SECURITY & FRAUD PREVENTION VERIFICATION  ");
   console.log("===============================================================================\n");

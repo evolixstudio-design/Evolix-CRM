@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import { ClientStatus, OnboardingStatus, LeadSource } from "@prisma/client";
 
@@ -18,7 +19,7 @@ export const clientCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const clientUpdateSchema = clientCreateSchema.partial();
+export const clientUpdateSchema = patchSchema(clientCreateSchema);
 
 export const onboardingUpdateSchema = z.object({
   status: z.nativeEnum(OnboardingStatus).optional(),

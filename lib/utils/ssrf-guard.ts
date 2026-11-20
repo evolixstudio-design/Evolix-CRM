@@ -32,6 +32,11 @@ export function isPrivateOrReservedIPv4(ip: string): boolean {
   // 192.168.0.0/16 (Private RFC1918)
   if (a === 192 && b === 168) return true;
 
+  // IETF protocol assignments, deprecated relay addresses and network benchmarks.
+  if (a === 192 && b === 0 && c === 0) return true;
+  if (a === 192 && b === 88 && c === 99) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+
   // 100.64.0.0/10 (Carrier-grade NAT)
   if (a === 100 && b >= 64 && b <= 127) return true;
 
@@ -50,34 +55,14 @@ export function isPrivateOrReservedIPv4(ip: string): boolean {
  * Checks whether an IPv6 address is in a private, loopback, or link-local range.
  */
 export function isPrivateOrReservedIPv6(ip: string): boolean {
-  const normalized = ip.toLowerCase();
-
-  // Loopback and unspecified
-  if (normalized === "::1" || normalized === "::") return true;
-
-  // IPv4-mapped IPv6 (::ffff:127.0.0.1)
-  if (normalized.startsWith("::ffff:")) {
-    const ipv4Part = normalized.replace("::ffff:", "");
-    if (net.isIPv4(ipv4Part)) {
-      return isPrivateOrReservedIPv4(ipv4Part);
-    }
-  }
-
-  // Link-local: fe80::/10
-  if (
-    normalized.startsWith("fe8") ||
-    normalized.startsWith("fe9") ||
-    normalized.startsWith("fea") ||
-    normalized.startsWith("feb")
-  ) {
-    return true;
-  }
-
-  // Unique local: fc00::/7 (fc00:: and fd00::)
-  if (normalized.startsWith("fc") || normalized.startsWith("fd")) {
-    return true;
-  }
-
+  if (!net.isIPv6(ip) || ip.includes("%")) return true;
+  const normalized = new URL(`https://[${ip}]/`).hostname.slice(1, -1);
+  const [first, second] = normalized.split(":").map((part) => parseInt(part || "0", 16));
+  // Only ordinary global unicast is eligible; mapped/compatible IPv4, NAT64,
+  // local, multicast and other special forms are deliberately not remote targets.
+  if (first < 0x2000 || first > 0x3fff) return true;
+  if (first === 0x2002 || first === 0x3fff) return true;
+  if (first === 0x2001 && (second <= 0x1ff || second === 0xdb8)) return true;
   return false;
 }
 

@@ -204,7 +204,7 @@ export function NfcTagManagementModal({
   };
 
   const handleRotateToken = async (tagId: string, tagName: string) => {
-    if (!confirm(`Rotate token for "${tagName}"? Any physical NFC tag programmed with the old URL will stop working immediately.`)) return;
+    if (!confirm(`Rotate token for "${tagName}"? Physical NFC tags programmed with the old identifier will stop working immediately.`)) return;
     try {
       const res = await fetch(`/api/attendance/nfc/tags/${tagId}/rotate`, {
         method: "POST",
@@ -560,7 +560,7 @@ export function NfcTagManagementModal({
             </div>
 
             <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-[11px] text-amber-800 dark:text-amber-300">
-              <strong>NDEF URL Token Generation:</strong> A 64-character cryptographically random token will be generated. Program this URL onto standard NTAG213/NTAG215/NTAG216 physical tags.
+              <strong>NDEF Text identifier:</strong> A random identifier will be generated. Write it as a Text record to a compatible NFC tag, then scan inside Attendance. Use a spare tag for staging tests.
             </div>
 
             <div className="flex items-center justify-end space-x-2 pt-2">

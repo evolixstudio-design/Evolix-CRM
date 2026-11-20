@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     await requireCoFounder();
     const body = await req.json();
 
-    const backupPayload = body.backup || body;
+    const backupPayload = body && typeof body === "object" && "backup" in body ? body.backup : body;
     const summary = BackupService.inspectBackup(backupPayload);
 
     return NextResponse.json({

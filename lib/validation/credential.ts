@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import {
   CredentialCategory,
@@ -8,7 +9,12 @@ import {
 
 // Regex detecting plaintext passwords, api tokens, or private keys
 const SENSITIVE_KEYWORD_REGEX =
-  /(?:password|passwd|\bpwd\b|api[-_]?secret|private[-_]?key|bearer\s+[a-z0-9._~+/-]+|ghp_[a-z0-9]{36}|sk_live_[a-z0-9]+|begin\s+(?:rsa|dsa|ec|openssh|encrypted)?\s*private\s+key)/i;
+  /(?:\bpassword\b|\bpasswd\b|\bpwd\b|api[-_]?secret|private[-_]?key|bearer\s+[a-z0-9._~+/-]+|ghp_[a-z0-9]{36}|sk_live_[a-z0-9]+|begin\s+(?:rsa|dsa|ec|openssh|encrypted)?\s*private\s+key)/i;
+
+// Provider labels can name a password manager; reject values that resemble actual secret material.
+export function containsRawSecretValue(value?: string | null): boolean {
+  return Boolean(value && /(?:\b(?:password|passwd|pwd|api[-_]?secret|private[-_]?key)\s*[:=]\s*\S+|bearer\s+[a-z0-9._~+/-]+|ghp_[a-z0-9]{36}|sk_live_[a-z0-9]+|begin\s+(?:rsa|dsa|ec|openssh|encrypted)?\s*private\s+key)/i.test(value));
+}
 
 export function containsRawSecret(val?: string | null): boolean {
   if (!val) return false;
@@ -22,21 +28,24 @@ const VAULT_URI_REGEX =
 export const credentialCreateSchema = z.object({
   accountTitle: z
     .string()
+    .trim()
     .min(2, "Account title must be at least 2 characters")
     .refine((val) => !containsRawSecret(val), {
       message: "Security violation: Plaintext passwords or secrets are strictly forbidden.",
     }),
-  providerName: z.string().min(2, "Provider name must be at least 2 characters"),
+  providerName: z.string().trim().min(2, "Provider name must be at least 2 characters")
+    .refine((value) => !containsRawSecretValue(value), "Provider name cannot contain secret material."),
   category: z.nativeEnum(CredentialCategory),
   loginUrl: z.string().url("Login URL must be a valid URL").optional().or(z.literal("")).nullable(),
   loginUsernameOrEmail: z
     .string()
-    .min(1, "Username or email is required")
+    .trim()
     .refine((val) => !containsRawSecret(val), {
       message: "Security violation: Plaintext passwords or secrets are strictly forbidden.",
-    }),
+    }).default(""),
   vaultProvider: z.nativeEnum(VaultProvider).default(VaultProvider.BITWARDEN),
-  vaultItemReference: z.string().optional().nullable(),
+  vaultItemReference: z.string().optional().nullable()
+    .refine((value) => !containsRawSecretValue(value), "Store only a vault item reference, never its secret."),
   vaultItemUrl: z
     .string()
     .refine((val) => !val || VAULT_URI_REGEX.test(val), {
@@ -44,7 +53,8 @@ export const credentialCreateSchema = z.object({
         "Vault link must be a valid vault URI (e.g. bitwarden://, onepassword://, or https://)",
     })
     .optional()
-    .nullable(),
+    .nullable()
+    .refine((value) => !containsRawSecretValue(value), "Vault links cannot contain secret material."),
   mfaStatus: z.nativeEnum(MfaStatus).default(MfaStatus.UNKNOWN),
   accountOwner: z
     .string()
@@ -75,14 +85,14 @@ export const credentialCreateSchema = z.object({
       z.object({
         userId: z.string().uuid(),
         role: z.string().default("VIEWER"),
-        notes: z.string().optional().nullable(),
+        notes: z.string().optional().nullable().refine((value) => !containsRawSecret(value), "Access notes cannot contain secrets."),
       })
     )
     .optional()
     .default([]),
-});
+}).strict();
 
-export const credentialUpdateSchema = credentialCreateSchema.partial();
+export const credentialUpdateSchema = patchSchema(credentialCreateSchema);
 
 export const credentialQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -101,5 +111,5 @@ export const credentialQuerySchema = z.object({
 export const credentialGrantAccessSchema = z.object({
   userId: z.string().uuid("Invalid user ID"),
   role: z.string().default("VIEWER"),
-  notes: z.string().optional().nullable(),
+  notes: z.string().optional().nullable().refine((value) => !containsRawSecret(value), "Access notes cannot contain secrets."),
 });

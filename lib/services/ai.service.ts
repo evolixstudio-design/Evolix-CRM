@@ -2,31 +2,91 @@ import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { AuthUser } from "@/types";
-import { AiJobStatus, AiTaskType, Prisma } from "@prisma/client";
+import { ActivityAction, AiJobStatus, AiTaskType, EntityType, LeadActivityType, Prisma } from "@prisma/client";
+import { requireCoFounder } from "@/lib/permissions";
+import { withSequenceRetry } from "@/lib/db/sequence";
+import { formatLeadSummaryNote } from "@/lib/utils/ai-summary";
 import {
   AiJobCreateInput,
   AiWorkerClaimInput,
   AiWorkerHeartbeatInput,
   AiWorkerCompleteInput,
   AiWorkerFailInput,
+  aiLeadSummaryApprovalSchema,
+  aiWorkerCompleteSchema,
+  leadSummaryResultSchema,
 } from "@/lib/validation/ai";
 
 export class AiService {
+  /** Explicit founder review creates one audited note on the completed job's authoritative lead. */
+  public static async approveLeadSummary(actor: AuthUser, jobId: string, input: unknown) {
+    await requireCoFounder(actor);
+    const parsed = aiLeadSummaryApprovalSchema.safeParse(input);
+    if (!parsed.success || !aiWorkerCompleteSchema.shape.jobId.safeParse(jobId).success) {
+      throw AppError.unprocessableEntity("A valid job ID and reviewed note text are required; extra fields are not accepted.");
+    }
+    return withSequenceRetry(() => prisma.$transaction(async (tx) => {
+      const currentActor = await tx.user.findUnique({ where: { id: actor.id }, select: { role: true, isActive: true } });
+      if (!currentActor?.isActive || currentActor.role !== "CO_FOUNDER") throw AppError.forbidden("Only an active founder may approve AI lead notes.");
+      await tx.$queryRaw`SELECT "id" FROM "ai_jobs" WHERE "id" = ${jobId}::uuid FOR UPDATE`;
+      const job = await tx.aiJob.findUnique({ where: { id: jobId } });
+      if (!job) throw AppError.notFound("AI job not found.");
+      if (job.taskType !== AiTaskType.LEAD_SUMMARY || job.status !== AiJobStatus.COMPLETED) {
+        throw AppError.conflict("Only a completed lead-summary job can be approved here.");
+      }
+      const leadId = (job.payload as { leadId?: unknown } | null)?.leadId;
+      if (!aiWorkerCompleteSchema.shape.jobId.safeParse(leadId).success) throw AppError.conflict("The job has no valid authoritative lead association.");
+      const result = leadSummaryResultSchema.safeParse(job.result);
+      if (!result.success) throw AppError.conflict("The persisted AI result is invalid and cannot be approved.");
+      const lead = await tx.lead.findUnique({ where: { id: leadId as string }, select: { id: true } });
+      if (!lead) throw AppError.notFound("The job's original lead no longer exists.");
+      const existing = await tx.leadActivity.findFirst({ where: {
+        leadId: lead.id, type: LeadActivityType.NOTE,
+        metadata: { path: ["aiJobId"], equals: job.id },
+      }, orderBy: { createdAt: "asc" } });
+      if (existing) {
+        if (existing.content !== parsed.data.content) throw AppError.conflict("This job was already approved with different text. Its saved note has been preserved.");
+        return { activity: existing, alreadySaved: true };
+      }
+      const approvedAt = new Date().toISOString();
+      const humanEdited = parsed.data.content !== formatLeadSummaryNote(result.data);
+      const activity = await tx.leadActivity.create({ data: {
+        leadId: lead.id, userId: actor.id, type: LeadActivityType.NOTE, content: parsed.data.content,
+        metadata: { source: "AI_LEAD_INTELLIGENCE", aiJobId: job.id, verifiedLeadId: lead.id, dataIntegrityVerified: true, approvedByUserId: actor.id, approvedAt, humanEdited },
+      } });
+      await tx.activityLog.create({ data: {
+        userId: actor.id, action: ActivityAction.APPROVAL_GRANTED, entityType: EntityType.LEAD, entityId: lead.id,
+        metadata: { operation: "AI_LEAD_SUMMARY_APPROVED", aiJobId: job.id, activityId: activity.id, humanEdited },
+      } });
+      return { activity, alreadySaved: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000, maxWait: 10_000 }));
+  }
+
   /**
    * Creates a new AI job in the QUEUED state.
    * Supports idempotency via unique idempotencyKey.
    */
   public static async createJob(input: AiJobCreateInput, createdById: string) {
+    const matchesRequest = (job: { createdById: string; taskType: AiTaskType; payload: Prisma.JsonValue }) => {
+      const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+        : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, canonical(entry)])) : value;
+      if (job.createdById !== createdById || job.taskType !== input.taskType ||
+          JSON.stringify(canonical(job.payload)) !== JSON.stringify(canonical(JSON.parse(JSON.stringify(input.payload))))) {
+        throw AppError.conflict("This idempotency key belongs to a different AI request.");
+      }
+      return job;
+    };
     if (input.idempotencyKey) {
       const existing = await prisma.aiJob.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
       });
       if (existing) {
+        matchesRequest(existing);
         return existing;
       }
     }
 
-    return await prisma.aiJob.create({
+    try { return await prisma.aiJob.create({
       data: {
         taskType: input.taskType,
         payload: input.payload as Prisma.InputJsonValue,
@@ -35,7 +95,13 @@ export class AiService {
         availableAt: new Date(),
         idempotencyKey: input.idempotencyKey || null,
       },
-    });
+    }); } catch (error) {
+      if (!input.idempotencyKey || (error as { code?: string }).code !== "P2002") throw error;
+      const winner = await prisma.aiJob.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (!winner) throw error;
+      matchesRequest(winner);
+      return winner;
+    }
   }
 
   /**
@@ -163,6 +229,7 @@ export class AiService {
       WHERE id = ${input.jobId}::uuid
         AND "leaseToken" = ${input.leaseToken}
         AND status = 'PROCESSING'::"AiJobStatus"
+        AND "leaseExpiresAt" > NOW()
       RETURNING id, "leaseExpiresAt", "lastHeartbeatAt";
     `;
 
@@ -190,6 +257,7 @@ export class AiService {
       WHERE id = ${input.jobId}::uuid
         AND "leaseToken" = ${input.leaseToken}
         AND status = 'PROCESSING'::"AiJobStatus"
+        AND "leaseExpiresAt" > NOW()
       RETURNING id, status, "completedAt";
     `;
 

@@ -50,6 +50,9 @@ export interface InvoiceItem {
   taxRate: number;
   subtotal: number;
   totalAmount: number;
+  receivedAmount?: number;
+  outstandingAmount?: number;
+  requiresReconciliation?: boolean;
   terms: string | null;
   notes: string | null;
   items: InvoiceItemData[];

@@ -7,11 +7,11 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireCoFounder();
-    const result = await generateScheduledInvoices(user, params.id);
+    const result = await generateScheduledInvoices(user, (await params).id);
 
     return NextResponse.json({
       success: true,

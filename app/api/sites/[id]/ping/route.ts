@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await getCurrentUser(req);
@@ -23,7 +23,7 @@ export async function POST(
       // Body may be empty, defaults to stored site URL
     }
 
-    const result = await pingSiteHealth(user, params.id, customUrl);
+    const result = await pingSiteHealth(user, (await params).id, customUrl);
 
     return NextResponse.json({
       success: true,

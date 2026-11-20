@@ -19,6 +19,7 @@ import {
   KeyRound,
   MessageSquare,
   Receipt,
+  Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +51,7 @@ const navItems: NavItem[] = [
   { name: "Finance", href: "/finance", icon: CreditCard, roles: ["CO_FOUNDER"] },
   { name: "Audit Trail", href: "/activity", icon: BarChart3, roles: ["CO_FOUNDER"] },
   { name: "Reports & Activity", href: "/reports", icon: BarChart3 },
+  { name: "Settings", href: "/settings", icon: Settings, roles: ["CO_FOUNDER"] },
 ];
 
 export interface SidebarProps {

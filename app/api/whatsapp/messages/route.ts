@@ -3,6 +3,9 @@ import { requireAuth } from "@/lib/permissions";
 import { WhatsAppPlatformService } from "@/lib/services/whatsapp";
 import { prisma } from "@/lib/prisma";
 import { handleApiError, AppError } from "@/lib/errors";
+import { requireWhatsAppRecipientAccess } from "@/lib/services/whatsapp/recipient-access";
+import { whatsAppMessageSchema } from "@/lib/validation/whatsapp";
+import { normalizeWhatsAppNumber } from "@/lib/services/whatsapp/phone.utils";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +21,12 @@ export async function GET(req: NextRequest) {
     const clientId = searchParams.get("clientId") || undefined;
     const phone = searchParams.get("phone") || undefined;
     const search = searchParams.get("search") || undefined;
-    const limit = Math.min(Number(searchParams.get("limit") || 50), 100);
+    const limitValue = Number(searchParams.get("limit") || 50);
     const offset = Number(searchParams.get("offset") || 0);
+    if (!Number.isInteger(limitValue) || limitValue < 1 || !Number.isInteger(offset) || offset < 0) {
+      throw AppError.badRequest("Invalid pagination parameters.");
+    }
+    const limit = Math.min(limitValue, 100);
 
     const where: any = {
       channel: "WHATSAPP",
@@ -28,7 +35,9 @@ export async function GET(req: NextRequest) {
     if (leadId) where.leadId = leadId;
     if (clientId) where.clientId = clientId;
     if (phone) {
-      where.recipientPhone = { contains: phone.replace(/\D/g, "") };
+      const recipient = normalizeWhatsAppNumber(phone);
+      if (!recipient.valid) throw AppError.badRequest("A valid conversation phone number is required.");
+      where.recipientPhone = { in: [recipient.normalized, recipient.e164Formatted] };
     }
     if (search) {
       where.OR = [
@@ -44,11 +53,11 @@ export async function GET(req: NextRequest) {
       where.preparedById = user.id; // Only their own prepared messages
     } else if (user.role === "EMPLOYEE") {
       // Employees: only access leads/clients assigned to them or messages they prepared
-      where.OR = [
+      where.AND = [{ OR: [
         { lead: { assignedToId: user.id } },
         { client: { assignedToId: user.id } },
         { preparedById: user.id },
-      ];
+      ] }];
     }
 
     const [messages, totalCount] = await Promise.all([
@@ -107,7 +116,7 @@ export async function POST(req: NextRequest) {
       throw AppError.forbidden("Access denied: Interns are prohibited from dispatching WhatsApp messages.");
     }
 
-    const body = await req.json();
+    const body = whatsAppMessageSchema.parse(await req.json());
     const {
       phone,
       message,
@@ -135,33 +144,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Role-based scoping for Employees: verify assigned ownership when linking CRM records
-    if (user.role === "EMPLOYEE") {
-      if (clientId) {
-        const client = await prisma.client.findUnique({
-          where: { id: clientId },
-          select: { assignedToId: true },
-        });
-        if (!client || client.assignedToId !== user.id) {
-          throw AppError.forbidden("Access denied: You can only message clients assigned to your account.");
-        }
-      }
-      if (leadId) {
-        const lead = await prisma.lead.findUnique({
-          where: { id: leadId },
-          select: { assignedToId: true },
-        });
-        if (!lead || lead.assignedToId !== user.id) {
-          throw AppError.forbidden("Access denied: You can only message leads assigned to your account.");
-        }
-      }
-    }
+    await requireWhatsAppRecipientAccess(user, body);
 
     let result;
     if (templateKey) {
       result = await WhatsAppPlatformService.sendTemplate({
         recipientPhone: phone,
         templateName: templateKey,
+        languageCode: body.languageCode,
         variables: variables || {},
         recipientName,
         clientId,
@@ -174,7 +164,7 @@ export async function POST(req: NextRequest) {
     } else {
       result = await WhatsAppPlatformService.sendMessage({
         recipientPhone: phone,
-        message: message.trim(),
+        message: message!,
         recipientName,
         clientId,
         leadId,

@@ -5,7 +5,7 @@ import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireCoFounder();
     const body = await req.json();
@@ -18,7 +18,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     }
 
     const result = await classifyOpportunity(
-      params.id,
+      (await params).id,
       {
         classification: body.classification,
         additionalAmount: body.additionalAmount !== undefined ? Number(body.additionalAmount) : undefined,

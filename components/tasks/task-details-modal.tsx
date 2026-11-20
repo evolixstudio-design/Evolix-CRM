@@ -37,6 +37,7 @@ export function TaskDetailsModal({
   isOpen,
   onClose,
   task,
+  userRole,
   onStatusChange,
   onAcceptTask,
   onDeclineTask,
@@ -232,6 +233,7 @@ export function TaskDetailsModal({
                 variant={task.status === "ACCEPTED" ? "primary" : "ghost"}
                 size="sm"
                 onClick={() => handleStatusClick(TaskStatus.ACCEPTED)}
+                disabled={userRole !== "CO_FOUNDER" && task.status !== "ASSIGNED"}
                 className="h-7 text-xs rounded-lg"
               >
                 Accepted
@@ -240,6 +242,7 @@ export function TaskDetailsModal({
                 variant={task.status === "IN_PROGRESS" ? "primary" : "ghost"}
                 size="sm"
                 onClick={() => handleStatusClick(TaskStatus.IN_PROGRESS)}
+                disabled={userRole !== "CO_FOUNDER" && !["ACCEPTED", "BLOCKED", "WAITING_CLIENT"].includes(task.status)}
                 className="h-7 text-xs rounded-lg"
               >
                 In Progress
@@ -248,22 +251,24 @@ export function TaskDetailsModal({
                 variant={task.status === "SUBMITTED" ? "primary" : "ghost"}
                 size="sm"
                 onClick={() => handleStatusClick(TaskStatus.SUBMITTED)}
+                disabled={userRole !== "CO_FOUNDER" && !["ACCEPTED", "IN_PROGRESS", "BLOCKED", "WAITING_CLIENT"].includes(task.status)}
                 className="h-7 text-xs rounded-lg"
               >
                 Submitted
               </Button>
-              <Button
+              {userRole === "CO_FOUNDER" && <Button
                 variant={task.status === "COMPLETED" ? "primary" : "ghost"}
                 size="sm"
                 onClick={() => handleStatusClick(TaskStatus.COMPLETED)}
                 className="h-7 text-xs rounded-lg"
               >
                 Completed
-              </Button>
+              </Button>}
               <Button
                 variant={task.status === "BLOCKED" ? "destructive" : "ghost"}
                 size="sm"
                 onClick={() => handleStatusClick(TaskStatus.BLOCKED)}
+                disabled={userRole !== "CO_FOUNDER" && !["ACCEPTED", "IN_PROGRESS", "WAITING_CLIENT"].includes(task.status)}
                 className="h-7 text-xs rounded-lg"
               >
                 Blocked

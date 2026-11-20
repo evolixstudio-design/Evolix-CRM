@@ -1,0 +1,17 @@
+# Playwright matrix
+
+Live evidence is `D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-20/browser-results.json` plus the screenshots subfolder. The script records PASS/FAIL cases and errors; an absent/failing run is never counted as acceptance.
+
+Harness: built Next app on loopback, schema-only isolated Neon database, synthetic accounts, headed Chromium/Firefox/WebKit, temporary local HTTPS certificate. Certificate verification is ignored only for this local certificate; this is not deployed TLS acceptance. External customer/provider traffic is disabled/mocked.
+
+Executed viewport matrix: 360, 390, 430, 768, 820, 1024, 1280, 1440 and 1920 px. Page-load/overflow coverage spans dashboard, attendance, payroll, leads, clients, quotations, invoices, projects, tasks, finance, sites, credentials, settings, backup, WhatsApp, workboard, reports, activity, recurring, onboarding and team. Chromium covers all 21×9 combinations. Firefox and WebKit each cover five critical pages at 390px with actual authorized API responses. These are responsive smoke assertions, not full create/edit/archive workflow acceptance.
+
+Build `q5pDGnXXuDlIhEqppME5x`: **454 PASS, zero failures/errors**, exit 0. Screenshot review covered mobile dashboard, site form and WhatsApp thread. A later counter-only WhatsApp fix is separately tested and must be validated in the preview build; the earlier full matrix is not relabeled as a run against that later source. Forty-three screenshots accompany the broad run.
+
+Critical browser/API assertions include actual login and HttpOnly sessions, disabled-account rejection, anonymous QR bypass rejection without session issuance, invalid payloads, mandatory QR token, spoofed-origin NFC rejection, non-mutating legacy NFC GET, blocked legacy restore, staff team-payroll/export/cross-user-attendance denial and site-form accessibility. Founder and partner both use the actual CO_FOUNDER role; employee/intern and inactive accounts use actual schema roles.
+
+Separate real-database regression scripts cover task assignment/submission approval, attendance races/corrections, payroll calculations/locks, payment/invoice reconciliation and quotation conversion. WhatsApp provider events/dispatch are explicitly mocked. Physical NFC, real Meta, real ASR, complete sales/delivery chains, PDF/download/print and all keyboard/accessibility paths remain separate acceptance work.
+
+Focused WhatsApp browser: 26 PASS, no outbound requests/records; real API responses with controlled delays, consent/draft isolation, overlapping phone numbers, keyboard and mobile navigation. Credential browser: 17 PASS using real authentication/storage/reveal/expiry/record changes. Clipboard API and visibility event are explicitly mocked; Playwright focus emulation prevented real tab-state acceptance. Real OS clipboard/tab behavior remains NOT RUN.
+
+Initial attempts exposed missing browser revisions, inaccessible form labels, a wrong test selector, unfinished navigation requests in WebKit and strict origin checks rejecting the local TLS proxy. Product defects were fixed; harness lifecycle/readiness was corrected without filtering page errors. Matching browsers live under `D:/Codex Output/_Tool Caches/ms-playwright`. The canonical-origin guard has 13 pure assertions and does not trust forwarded host headers. Prior broad-run attempts are retained separately; no failed/skipped hardware/provider check is counted as PASS.

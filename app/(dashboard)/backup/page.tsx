@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { BackupDashboard } from "@/components/backup/backup-dashboard";
 
 export const metadata = {
-  title: "Data Backup & Migration | Evolix OS",
+  title: "Backup & Restore | Evolix OS",
 };
 
 export const dynamic = "force-dynamic";

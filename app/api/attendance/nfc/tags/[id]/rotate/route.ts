@@ -11,14 +11,14 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
     const url = new URL(request.url);
     const baseUrl = `${url.protocol}//${url.host}`;
 
-    const updated = await rotateNfcTagToken(user, params.id, baseUrl);
+    const updated = await rotateNfcTagToken(user, (await params).id, baseUrl);
     return NextResponse.json({
       success: true,
       message: "NFC tag token rotated successfully.",

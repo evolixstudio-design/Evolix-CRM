@@ -1,10 +1,13 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import { PaymentMethod, PaymentStatus } from "@prisma/client";
 
 export const paymentCreateSchema = z.object({
   clientId: z.string().uuid("Valid client ID is required"),
   projectId: z.string().uuid("Invalid project ID").optional().nullable(),
-  amount: z.number().positive("Payment amount must be greater than 0"),
+  invoiceId: z.string().uuid("Invalid invoice ID").optional().nullable(),
+  phaseId: z.string().uuid("Invalid phase ID").optional().nullable(),
+  amount: z.number().finite().positive("Payment amount must be greater than 0").max(9999999999.99).multipleOf(0.01),
   paymentDate: z.string().datetime(),
   method: z.nativeEnum(PaymentMethod).default(PaymentMethod.BANK_TRANSFER),
   status: z.nativeEnum(PaymentStatus).default(PaymentStatus.PAID),
@@ -12,7 +15,7 @@ export const paymentCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const paymentUpdateSchema = paymentCreateSchema.partial();
+export const paymentUpdateSchema = patchSchema(paymentCreateSchema);
 
 export const expenseCreateSchema = z.object({
   description: z.string().min(1, "Expense description is required"),
@@ -26,7 +29,7 @@ export const expenseCreateSchema = z.object({
   clientId: z.string().uuid("Invalid client ID").optional().nullable(),
 });
 
-export const expenseUpdateSchema = expenseCreateSchema.partial();
+export const expenseUpdateSchema = patchSchema(expenseCreateSchema);
 
 export const expenseCategoryCreateSchema = z.object({
   name: z.string().min(1, "Category name is required").max(50, "Category name is too long"),

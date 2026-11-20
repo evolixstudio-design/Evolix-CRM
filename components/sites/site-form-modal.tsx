@@ -8,9 +8,7 @@ import { Button } from "@/components/ui/button";
 import {
   SiteType,
   SiteVerificationStatus,
-  SiteHealthStatus,
 } from "@prisma/client";
-import { Globe, Server, ShieldCheck } from "lucide-react";
 
 export interface SiteFormModalProps {
   isOpen: boolean;
@@ -92,73 +90,101 @@ export function SiteFormModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditing ? "Edit Site / Product" : "Register New Site or Internal Product"}
-      description="Track deployments, environments, domains, and health monitoring."
+      title={isEditing ? "Edit Site" : "Add Site"}
+      description="Link a website to its client. Optional technical settings can be added when needed."
       className="max-w-xl"
     >
-      <form onSubmit={handleSubmit} className="p-6 space-y-4">
+      <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
+        <Input
+          id="site-name"
+          label="Site name *"
+          aria-label="Site name *"
+          placeholder="e.g. Client website"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          minLength={2}
+          required
+        />
         <div>
-          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-            Site / Product Name *
-          </label>
           <Input
-            placeholder="e.g. ClientRidge SaaS or Evolix OS Portal"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-            Primary URL *
-          </label>
-          <Input
+            id="site-primary-url"
+            label="Website URL *"
+            aria-label="Website URL *"
             type="url"
-            placeholder="https://clientridge.io or https://client.example.com"
+            placeholder="https://example.com"
             value={primaryUrl}
-            onChange={(e) => setPrimaryUrl(e.target.value)}
+            onChange={(event) => setPrimaryUrl(event.target.value)}
             required
+            aria-describedby="site-url-help"
+          />
+          <p id="site-url-help" className="mt-1 text-xs text-stone-500">Use the full address, including the primary domain. Domain registrations and hosting records are managed from the site details.</p>
+        </div>
+        {!isInternalProduct && (
+          <Select
+            id="site-client"
+            label="Client"
+            aria-label="Client"
+            value={clientId}
+            onChange={(event) => setClientId(event.target.value)}
+            options={[{ value: "", label: "No client linked" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]}
+          />
+        )}
+        <div>
+          <Select
+            id="site-verification"
+            label="Recorded verification"
+            aria-label="Recorded verification"
+            value={verificationStatus}
+            onChange={(event) => setVerificationStatus(event.target.value as SiteVerificationStatus)}
+            options={[
+              { value: SiteVerificationStatus.UNVERIFIED, label: "Not verified" },
+              { value: SiteVerificationStatus.VERIFIED, label: "Verified (manual record)" },
+              { value: SiteVerificationStatus.FAILED, label: "Failed (manual record)" },
+            ]}
+            aria-describedby="site-verification-help"
+          />
+          <p id="site-verification-help" className="mt-1 text-xs text-stone-500">This saved record does not establish current uptime, SSL validity or a successful health check.</p>
+        </div>
+        <div>
+          <label htmlFor="site-description" className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">Notes (optional)</label>
+          <textarea
+            id="site-description"
+            rows={2}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Maintenance notes or useful context"
+            className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
           />
         </div>
-
-        {/* Product Type & Internal Toggle */}
-        <div className="p-3.5 rounded-2xl bg-[#fff7ed]/50 dark:bg-stone-900 border border-[#fed7aa] dark:border-stone-800 space-y-3">
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="isInternalProduct"
-              checked={isInternalProduct}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setIsInternalProduct(checked);
-                if (checked) {
-                  setSiteType(SiteType.INTERNAL_PRODUCT);
-                  setClientId("");
-                }
-              }}
-              className="rounded text-[#ea580c] focus:ring-[#ea580c]"
-            />
-            <label
-              htmlFor="isInternalProduct"
-              className="text-xs font-bold text-stone-900 dark:text-stone-100 cursor-pointer"
-            >
-              Internal Agency Product / Proprietary Asset
-            </label>
-          </div>
-          <p className="text-[11px] text-stone-500">
-            Internal products (e.g. ClientRidge, Evolix CRM) are owned directly by Evolix Agency and have no client billing dependencies.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Site Category
-            </label>
+        <details className="rounded-xl border border-stone-200 dark:border-stone-800 p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-stone-900 dark:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">Advanced settings (optional)</summary>
+          <div className="mt-4 space-y-4">
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                id="isInternalProduct"
+                checked={isInternalProduct}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setIsInternalProduct(checked);
+                  if (checked) {
+                    setSiteType(SiteType.INTERNAL_PRODUCT);
+                    setClientId("");
+                  }
+                }}
+                className="mt-0.5 rounded text-[#ea580c] focus:ring-[#ea580c]"
+              />
+              <div>
+                <label htmlFor="isInternalProduct" className="text-xs font-semibold text-stone-700 dark:text-stone-300 cursor-pointer">Internal Evolix product</label>
+                <p className="mt-1 text-xs text-stone-500">Use for an Evolix-owned site without a client association.</p>
+              </div>
+            </div>
             <Select
+              id="site-category"
+              label="Site category"
+            aria-label="Site category"
               value={siteType}
-              onChange={(e) => setSiteType(e.target.value as SiteType)}
+              onChange={(event) => setSiteType(event.target.value as SiteType)}
               disabled={isInternalProduct}
               options={[
                 { value: SiteType.INTERNAL_PRODUCT, label: "Internal Product / SaaS" },
@@ -170,86 +196,29 @@ export function SiteFormModal({
                 { value: SiteType.OTHER, label: "Other Site" },
               ]}
             />
-          </div>
-
-          {!isInternalProduct && (
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Associated Client
-              </label>
-              <Select
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                options={[
-                  { value: "", label: "No Client Associated" },
-                  ...clients.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-              />
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Associated CRM Project
-            </label>
             <Select
+              id="site-project"
+              label="Linked CRM project"
+            aria-label="Linked CRM project"
               value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              options={[
-                { value: "", label: "No Project Link" },
-                ...projects.map((p) => ({ value: p.id, label: p.name })),
-              ]}
+              onChange={(event) => setProjectId(event.target.value)}
+              options={[{ value: "", label: "No project linked" }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
             />
+            <div>
+              <Input
+                id="site-health-url"
+                label="Health check URL (optional)"
+            aria-label="Health check URL (optional)"
+                type="url"
+                placeholder="https://example.com/api/health"
+                value={healthCheckUrl}
+                onChange={(event) => setHealthCheckUrl(event.target.value)}
+                aria-describedby="site-health-help"
+              />
+              <p id="site-health-help" className="mt-1 text-xs text-stone-500">Optional HTTPS endpoint for health checks. Saving this form does not run a check.</p>
+            </div>
           </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Initial Verification Status
-            </label>
-            <Select
-              value={verificationStatus}
-              onChange={(e) =>
-                setVerificationStatus(e.target.value as SiteVerificationStatus)
-              }
-              options={[
-                { value: SiteVerificationStatus.UNVERIFIED, label: "Unverified (Default)" },
-                { value: SiteVerificationStatus.VERIFIED, label: "Verified Active" },
-                { value: SiteVerificationStatus.FAILED, label: "Verification Failed" },
-              ]}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-            Health Check Ping URL (HTTPS Only)
-          </label>
-          <Input
-            type="url"
-            placeholder="e.g. https://clientridge.io/api/health"
-            value={healthCheckUrl}
-            onChange={(e) => setHealthCheckUrl(e.target.value)}
-          />
-          <p className="text-[10px] text-stone-400 mt-1">
-            SSRF-protected endpoint verified via DNS lookup and public IP check.
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-            Description
-          </label>
-          <textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Brief overview of the site purpose, architecture, or tech stack..."
-            className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100"
-          />
-        </div>
-
+        </details>
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
           <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
             Cancel

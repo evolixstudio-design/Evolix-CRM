@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
 
-    const client = await getClientById(user, params.id);
+    const client = await getClientById(user, (await params).id);
 
     return NextResponse.json({
       success: true,
@@ -26,7 +26,7 @@ export async function GET(
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
@@ -41,7 +41,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateClient(user, params.id, validation.data);
+    const updated = await updateClient(user, (await params).id, validation.data);
 
     return NextResponse.json({
       success: true,
@@ -54,11 +54,11 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth();
-    const result = await deleteClient(user, params.id);
+    const result = await deleteClient(user, (await params).id);
 
     return NextResponse.json({
       success: true,

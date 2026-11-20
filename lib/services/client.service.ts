@@ -29,7 +29,7 @@ function calculateClientProgress(tasks: any[]): number {
 function getClientWhereClause(user: AuthUser, options: ClientFilterOptions): Prisma.ClientWhereInput {
   const where: Prisma.ClientWhereInput = {};
 
-  if (user.role === "INTERN") {
+  if (user.role !== "CO_FOUNDER") {
     where.OR = [
       { assignedToId: user.id },
       { assignedInternId: user.id },
@@ -45,7 +45,7 @@ function getClientWhereClause(user: AuthUser, options: ClientFilterOptions): Pri
       },
       {
         tasks: {
-          some: { assignedToId: user.id },
+          some: { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] },
         },
       },
     ];
@@ -123,7 +123,7 @@ export async function getClients(
           select: { id: true, name: true, email: true, avatarUrl: true },
         },
         tasks: {
-          where: user.role === "INTERN" ? { assignedToId: user.id } : undefined,
+          where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
           select: {
             id: true,
             status: true,
@@ -260,7 +260,7 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
       },
       projects: {
         where:
-          user.role === "INTERN"
+          user.role !== "CO_FOUNDER"
             ? {
                 OR: [
                   { ownerId: user.id },
@@ -277,7 +277,7 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
         },
       },
       tasks: {
-        where: user.role === "INTERN" ? { assignedToId: user.id } : undefined,
+        where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
         select: {
           id: true,
           title: true,

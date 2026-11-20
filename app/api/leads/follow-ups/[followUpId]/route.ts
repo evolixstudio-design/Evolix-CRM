@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { followUpId: string } }
+  { params }: { params: Promise<{ followUpId: string }> }
 ) {
   try {
     const user = await requireCoFounder();
@@ -26,7 +26,7 @@ export async function PATCH(
     if (validation.data.isCompleted !== undefined) {
       const updated = await toggleFollowUpComplete(
         user,
-        params.followUpId,
+        (await params).followUpId,
         validation.data.isCompleted
       );
       return NextResponse.json({

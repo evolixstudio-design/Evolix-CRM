@@ -1,0 +1,13 @@
+# Schema upgrade rehearsal
+
+The recovered pre-change catalog has 54 public tables and no `_prisma_migrations` table. Current Prisma source has 61 models. The exact missing objects are `ai_jobs`, five payroll/leave tables, `credential_secrets`, two WhatsApp attempt payload columns and the quotation conversion link. No existing overlapping column type/nullability difference was found.
+
+Read-only `prisma migrate diff --from-schema-datasource ... --to-schema-datamodel ... --script` generated the consolidated proposed upgrade under the protected chat evidence folder. It contains additive objects, indexes and constraints; no drop operation. It is a review artifact, not a command to apply automatically to production.
+
+The selected historical AI/payroll SQL and three new migrations were rehearsed in the empty schema-only branch `br-morning-boat-azb7xjah`. A second consolidated rehearsal reset only that known empty branch's newly added objects and applied the generated proposal in one transaction. The reset script first inspected every public table and would abort if any row existed. The pre-reset schema was preserved. A separate attempted new schema-only branch was rejected by the provider's root-branch limit; no existing branch was deleted to work around it.
+
+Results: SQL apply exit 0; 61 public tables; zero unvalidated constraints; full post-upgrade Prisma diff exit 0 with `This is an empty migration.` DNS failures on earlier comparison attempts are retained separately. PostgreSQL reads used the original endpoint hostname, `verify-full` and a trusted CA bundle; one process supplied a verified proxy address to avoid the laptop resolver failure. No system DNS or production database setting changed.
+
+Evidence under `D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-20/`: `schema-drift-proposed.sql`, `consolidated-rehearsal.log`, `consolidated-post-upgrade-diff.sql`, `migration-rehearsal-catalog.json`, and `migration-rehearsal-schema-comparison.json`. Recovery catalog and schema-only SQL are retained in the owner-protected recovery folder. They contain schema, not customer rows.
+
+This verifies empty-branch schema compatibility. It does not verify production-data constraints, migration-history baselining, lock duration under load or preservation of concurrent production writes. Before production authorization, compare the current live schema again, rehearse against a restricted data-bearing clone, reconcile historical migration bookkeeping, set bounded lock/statement timeouts, and verify old-code rollback compatibility. Never run the entire historical migration directory blindly or mark migrations applied without reviewed evidence.

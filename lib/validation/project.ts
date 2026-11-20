@@ -1,3 +1,4 @@
+import { patchSchema } from "./patch";
 import { z } from "zod";
 import { ProjectServiceType, ProjectStatus, ProjectPriority, ProjectMemberRole, PhaseStatus, PaymentStatus } from "@prisma/client";
 
@@ -20,7 +21,7 @@ export const projectCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const projectUpdateSchema = projectCreateSchema.partial();
+export const projectUpdateSchema = patchSchema(projectCreateSchema);
 
 export const projectMemberAddSchema = z.object({
   userId: z.string().uuid("Valid user ID is required"),
@@ -41,7 +42,7 @@ export const projectPhaseCreateSchema = z.object({
   order: z.number().default(0),
 });
 
-export const projectPhaseUpdateSchema = projectPhaseCreateSchema.partial();
+export const projectPhaseUpdateSchema = patchSchema(projectPhaseCreateSchema);
 
 export const projectQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),

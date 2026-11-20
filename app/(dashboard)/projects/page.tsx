@@ -107,6 +107,22 @@ export default function ProjectsPage() {
     fetchProjects();
   }, [fetchProjects]);
 
+  React.useEffect(() => {
+    const projectId = new URLSearchParams(window.location.search).get("projectId");
+    if (!projectId) return;
+    const controller = new AbortController();
+    fetch(`/api/projects/${encodeURIComponent(projectId)}`, { signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error?.message || "Could not load the linked project.");
+        setSelectedProjectDetails(result.data);
+        setIsDetailsOpen(true);
+      }).catch((error) => {
+        if (error.name !== "AbortError") setToast({ type: "error", title: "Project unavailable", message: error.message });
+      });
+    return () => controller.abort();
+  }, []);
+
   const handleResetFilters = () => {
     setSearch("");
     setStatusFilter("");

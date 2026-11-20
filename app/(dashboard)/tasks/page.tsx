@@ -27,7 +27,7 @@ export default function TasksPage() {
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
 
   // Filters & State
-  const [userRole, setUserRole] = React.useState<string>("CO_FOUNDER");
+  const [userRole, setUserRole] = React.useState<string>("");
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
   const [priorityFilter, setPriorityFilter] = React.useState("");
@@ -214,6 +214,8 @@ export default function TasksPage() {
         if (selectedTaskDetails?.id === taskId) {
           setSelectedTaskDetails(json.data);
         }
+      } else {
+        setToast({ type: "error", title: "Status Change Denied", message: json.error?.message || "Task status could not be changed." });
       }
     } catch {
       setToast({ type: "error", title: "Error", message: "Failed to update task status." });

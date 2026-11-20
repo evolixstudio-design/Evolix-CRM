@@ -113,14 +113,15 @@ export async function getTasks(
 
   const where: Prisma.TaskWhereInput = {};
 
-  if (user.role === "INTERN" || options.myTasksOnly) {
+  if (user.role !== "CO_FOUNDER" || options.myTasksOnly) {
     where.OR = [
       { assignedToId: user.id },
       { assignedInternId: user.id },
+      ...(!options.myTasksOnly ? [{ createdById: user.id }] : []),
     ];
-  } else if (options.assignedToId) {
-    where.assignedToId = options.assignedToId;
   }
+  if (options.assignedToId) where.assignedToId = options.assignedToId;
+  if (options.assignedInternId) where.assignedInternId = options.assignedInternId;
 
   if (options.search) {
     const q = options.search.trim();
@@ -133,11 +134,7 @@ export async function getTasks(
       ],
     };
 
-    if (where.assignedToId) {
-      where.AND = [searchFilter];
-    } else {
-      where.OR = searchFilter.OR;
-    }
+    where.AND = [searchFilter];
   }
 
   if (options.status) where.status = options.status;
@@ -341,6 +338,7 @@ export async function getTaskById(user: AuthUser, taskId: string): Promise<TaskI
  * Create a new task (assigned to Team Leader)
  */
 export async function createTask(user: AuthUser, data: any) {
+  await requireCoFounder(user);
   if (!data.projectId || !data.clientId) {
     throw AppError.unprocessableEntity("Both Project and Client are required for a task.");
   }
@@ -352,6 +350,15 @@ export async function createTask(user: AuthUser, data: any) {
 
   if (!projectExists) throw AppError.notFound("Associated Project not found.");
   if (!clientExists) throw AppError.notFound("Associated Client not found.");
+  if (projectExists.clientId !== data.clientId) {
+    throw AppError.unprocessableEntity("Task client must match the project's client.");
+  }
+  if (data.phaseId) {
+    const phase = await prisma.projectPhase.findUnique({ where: { id: data.phaseId }, select: { projectId: true } });
+    if (!phase || phase.projectId !== data.projectId) {
+      throw AppError.unprocessableEntity("Task phase must belong to its project.");
+    }
+  }
 
   const newTask = await prisma.task.create({
     data: {
@@ -415,7 +422,7 @@ export async function createTask(user: AuthUser, data: any) {
 export async function acceptTask(user: AuthUser, taskId: string) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true },
+    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true, status: true },
   });
 
   if (!task) {
@@ -427,12 +434,17 @@ export async function acceptTask(user: AuthUser, taskId: string) {
   if (!isAssigned && user.role !== "CO_FOUNDER") {
     throw AppError.forbidden("Only the person assigned to this task can accept it.");
   }
+  if (user.role !== "CO_FOUNDER" && task.status !== TaskStatus.ASSIGNED) {
+    throw AppError.forbidden("Only a new assignment can be accepted. Reviewed tasks require founder action.");
+  }
 
   const updated = await prisma.task.update({
-    where: { id: taskId },
+    where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: TaskStatus.ASSIGNED,
+      OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
     data: {
       status: TaskStatus.ACCEPTED,
       declineReason: null,
+      completedAt: null,
     },
   });
 
@@ -463,7 +475,7 @@ export async function declineTask(user: AuthUser, taskId: string, declineReason:
 
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true },
+    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true, status: true },
   });
 
   if (!task) {
@@ -475,13 +487,18 @@ export async function declineTask(user: AuthUser, taskId: string, declineReason:
   if (!isAssigned && user.role !== "CO_FOUNDER") {
     throw AppError.forbidden("Only the person assigned to this task can decline it.");
   }
+  if (user.role !== "CO_FOUNDER" && task.status !== TaskStatus.ASSIGNED) {
+    throw AppError.forbidden("Only a new assignment can be declined. Reviewed tasks require founder action.");
+  }
 
 
   const updated = await prisma.task.update({
-    where: { id: taskId },
+    where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: TaskStatus.ASSIGNED,
+      OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
     data: {
       status: TaskStatus.DECLINED,
       declineReason: declineReason.trim(),
+      completedAt: null,
     },
   });
 
@@ -513,15 +530,43 @@ export async function updateTask(user: AuthUser, taskId: string, data: any) {
     throw AppError.notFound("Task not found.");
   }
 
+  if (user.role !== "CO_FOUNDER") {
+    if (existingTask.assignedToId !== user.id && existingTask.assignedInternId !== user.id) {
+      throw AppError.forbidden("Read access does not grant permission to update an unassigned task.");
+    }
+    if (Object.keys(data).some((key) => key !== "status")) {
+      throw AppError.forbidden("Only founders can change task details, assignments, dates, or project links.");
+    }
+    const transitions: Partial<Record<TaskStatus, TaskStatus[]>> = {
+      ASSIGNED: [TaskStatus.ACCEPTED],
+      ACCEPTED: [TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED, TaskStatus.WAITING_CLIENT, TaskStatus.SUBMITTED],
+      IN_PROGRESS: [TaskStatus.BLOCKED, TaskStatus.WAITING_CLIENT, TaskStatus.SUBMITTED],
+      BLOCKED: [TaskStatus.IN_PROGRESS, TaskStatus.WAITING_CLIENT, TaskStatus.SUBMITTED],
+      WAITING_CLIENT: [TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED, TaskStatus.SUBMITTED],
+    };
+    if (!data.status || !(transitions[existingTask.status] || []).includes(data.status)) {
+      throw AppError.forbidden("This task transition requires founder review or an accepted assignment.");
+    }
+  }
+
+  if ((data.projectId !== undefined && data.projectId !== existingTask.projectId) ||
+      (data.clientId !== undefined && data.clientId !== existingTask.clientId)) {
+    throw AppError.unprocessableEntity("A task cannot be moved to a different project or client.");
+  }
+  if (data.phaseId) {
+    const phase = await prisma.projectPhase.findUnique({ where: { id: data.phaseId }, select: { projectId: true } });
+    if (!phase || phase.projectId !== existingTask.projectId) {
+      throw AppError.unprocessableEntity("Task phase must belong to its project.");
+    }
+  }
+
   const updatePayload: Prisma.TaskUpdateInput = {};
 
   if (data.title !== undefined) updatePayload.title = data.title;
   if (data.description !== undefined) updatePayload.description = data.description;
   if (data.status !== undefined) {
     updatePayload.status = data.status;
-    if (data.status === TaskStatus.COMPLETED) {
-      updatePayload.completedAt = new Date();
-    }
+    updatePayload.completedAt = data.status === TaskStatus.COMPLETED ? new Date() : null;
   }
   if (data.priority !== undefined) updatePayload.priority = data.priority;
   if (data.startDate !== undefined) updatePayload.startDate = data.startDate ? new Date(data.startDate) : null;
@@ -538,7 +583,8 @@ export async function updateTask(user: AuthUser, taskId: string, data: any) {
   }
 
   await prisma.task.update({
-    where: { id: taskId },
+    where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: existingTask.status,
+      OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
     data: updatePayload,
   });
 

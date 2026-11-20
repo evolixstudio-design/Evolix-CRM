@@ -427,8 +427,9 @@ export async function getWhatsAppAutomationOverview() {
   const connectionStatus = await WhatsAppPlatformService.getConnectionStatus();
   const config = await WhatsAppPlatformService.getConfigDTO();
 
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const indiaDate = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const startOfDay = new Date(`${indiaDate}T00:00:00+05:30`);
+  const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60_000);
 
   const [totalLogs, sentToday, recentLogs] = await Promise.all([
     prisma.communicationLog.count({
@@ -437,7 +438,8 @@ export async function getWhatsAppAutomationOverview() {
     prisma.communicationLog.count({
       where: {
         channel: "WHATSAPP",
-        createdAt: { gte: startOfDay },
+        direction: "OUTBOUND",
+        sentAt: { gte: startOfDay, lt: endOfDay },
         status: { in: [CommunicationStatus.SENT_MANUAL, CommunicationStatus.SENT, CommunicationStatus.DELIVERED, CommunicationStatus.READ] },
       },
     }),
