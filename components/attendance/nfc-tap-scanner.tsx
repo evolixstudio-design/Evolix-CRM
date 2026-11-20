@@ -168,20 +168,24 @@ export function NfcTapScanner({
         const message = event.message;
         let extractedToken = "";
 
-        // Iterate records: check for text, URI, or raw payload
+        // Iterate records: check for opaque text, URI fallback, or raw payload
         for (const record of message.records) {
           if (record.recordType === "text") {
             const textDecoder = new TextDecoder(record.encoding || "utf-8");
-            extractedToken = textDecoder.decode(record.data);
+            const rawText = textDecoder.decode(record.data);
+            extractedToken = rawText.replace(/^(EVOLIX:TAG:|evx:|tag:)/i, "").trim();
+            if (extractedToken) break;
           } else if (record.recordType === "url") {
             const urlDecoder = new TextDecoder();
             const fullUrl = urlDecoder.decode(record.data);
             // Extract token from path without opening or redirecting
             const segments = fullUrl.split("/").filter(Boolean);
-            extractedToken = segments[segments.length - 1] || fullUrl;
+            extractedToken = (segments[segments.length - 1] || fullUrl).trim();
+            if (extractedToken) break;
           } else if (record.data) {
             const genericDecoder = new TextDecoder();
-            extractedToken = genericDecoder.decode(record.data);
+            extractedToken = genericDecoder.decode(record.data).trim();
+            if (extractedToken) break;
           }
         }
 
@@ -384,24 +388,20 @@ export function NfcTapScanner({
                 <Button
                   onClick={() => executeTap(myDeskTag.token)}
                   disabled={scanStatus === "PROCESSING"}
-                  className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9"
+                  className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 shadow-xs"
                 >
                   <LogIn className="h-3.5 w-3.5 mr-1.5" />
                   Tap My Desk
                 </Button>
               ) : (
                 <Button
-                  onClick={() => {
-                    // Trigger manual desk check-in
-                    const deskToken = "desk-default-founder";
-                    executeTap(deskToken);
-                  }}
-                  disabled={scanStatus === "PROCESSING"}
+                  disabled
                   variant="outline"
-                  className="flex-1 rounded-xl border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-bold text-xs h-9"
+                  className="flex-1 rounded-xl border-stone-200 text-stone-400 font-medium text-xs h-9"
+                  title="No assigned desk tag found for your account"
                 >
-                  <LogIn className="h-3.5 w-3.5 mr-1.5" />
-                  Desk Check-In
+                  <LogIn className="h-3.5 w-3.5 mr-1.5 text-stone-300" />
+                  No Desk Tag
                 </Button>
               )}
 
@@ -409,23 +409,20 @@ export function NfcTapScanner({
                 <Button
                   onClick={() => executeTap(exitTag.token)}
                   disabled={scanStatus === "PROCESSING"}
-                  className="flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-9"
+                  className="flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-9 shadow-xs"
                 >
                   <LogOut className="h-3.5 w-3.5 mr-1.5" />
                   Office Exit
                 </Button>
               ) : (
                 <Button
-                  onClick={() => {
-                    const exitToken = "exit-door-default";
-                    executeTap(exitToken);
-                  }}
-                  disabled={scanStatus === "PROCESSING"}
+                  disabled
                   variant="outline"
-                  className="flex-1 rounded-xl border-indigo-300 text-indigo-800 hover:bg-indigo-50 font-bold text-xs h-9"
+                  className="flex-1 rounded-xl border-stone-200 text-stone-400 font-medium text-xs h-9"
+                  title="Office Exit tag is not registered yet"
                 >
-                  <LogOut className="h-3.5 w-3.5 mr-1.5" />
-                  Exit Check-Out
+                  <LogOut className="h-3.5 w-3.5 mr-1.5 text-stone-300" />
+                  No Exit Tag
                 </Button>
               )}
             </div>

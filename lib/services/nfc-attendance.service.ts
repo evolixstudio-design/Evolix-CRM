@@ -20,6 +20,7 @@ import {
   getCurrentShiftDate,
   formatISTTime,
   formatAttendance,
+  ATTENDANCE_POLICY,
 } from "./attendance.service";
 
 /**
@@ -53,6 +54,7 @@ export function formatNfcTag(tag: any, baseUrl?: string): NfcTagItem {
     lastScannedAt: tag.lastScannedAt ? tag.lastScannedAt.toISOString() : null,
     createdAt: tag.createdAt.toISOString(),
     updatedAt: tag.updatedAt.toISOString(),
+    ndefText: tag.token,
     url: `${host}/attendance/nfc/${tag.token}`,
     _count: tag._count ? { scanLogs: tag._count.scanLogs } : undefined,
   };
@@ -700,11 +702,16 @@ export async function processNfcTap(params: {
       const durationMins = Math.max(0, Math.floor(diffMs / 60000));
 
       let newStatus: AttendanceStatus = existing.status;
-      if (durationMins < 240 && existing.status === AttendanceStatus.PRESENT) {
-        newStatus = AttendanceStatus.HALF_DAY;
+      let durationAudit = "";
+      if (durationMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
+        if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
+          newStatus = AttendanceStatus.HALF_DAY;
+        } else {
+          durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(durationMins / 60)}h ${durationMins % 60}m - Pending Founder Review]`;
+        }
       }
 
-      const checkOutNotes = `[NFC Check-Out: ${tag.name}]`;
+      const checkOutNotes = `[NFC Check-Out: ${tag.name}]${durationAudit}`;
       const updated = await tx.attendance.update({
         where: { id: existing.id },
         data: {

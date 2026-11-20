@@ -16,6 +16,7 @@ import {
   History,
   AlertTriangle,
   X,
+  Smartphone,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,8 @@ export function NfcTagManagementModal({
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [copiedToken, setCopiedToken] = React.useState<string | null>(null);
+  const [writingTagId, setWritingTagId] = React.useState<string | null>(null);
+  const [writeFeedback, setWriteFeedback] = React.useState<{ tagId: string; success: boolean; message: string } | null>(null);
 
   // Form State for New Tag
   const [name, setName] = React.useState("");
@@ -93,11 +96,54 @@ export function NfcTagManagementModal({
     }
   }, [isOpen, activeTab, fetchTags, fetchLogs]);
 
-  const handleCopyUrl = (url?: string, token?: string) => {
-    if (!url) return;
-    navigator.clipboard.writeText(url);
-    setCopiedToken(token || null);
+  const handleCopyNdefText = (token?: string) => {
+    if (!token) return;
+    navigator.clipboard.writeText(token);
+    setCopiedToken(token);
     setTimeout(() => setCopiedToken(null), 2500);
+  };
+
+  const handleWriteNdefTag = async (tag: NfcTagItem) => {
+    if (typeof window === "undefined" || !("NDEFReader" in window)) {
+      alert("Web NFC writing is supported in Chrome for Android. On PC or iOS, copy the NDEF Text Identifier and write it to the sticker using NFC Tools (Add record -> Text).");
+      return;
+    }
+
+    setWritingTagId(tag.id);
+    setWriteFeedback(null);
+
+    try {
+      // @ts-ignore
+      const ndef = new window.NDEFReader();
+      await ndef.write({
+        records: [
+          {
+            recordType: "text",
+            data: tag.token,
+          },
+        ],
+      });
+
+      setWriteFeedback({
+        tagId: tag.id,
+        success: true,
+        message: `Tag "${tag.name}" programmed successfully as an NDEF Text record! Do NOT permanently lock the tag.`,
+      });
+
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate([100, 50, 100]);
+      }
+    } catch (err: any) {
+      setWriteFeedback({
+        tagId: tag.id,
+        success: false,
+        message: err.name === "NotAllowedError"
+          ? "NFC permission denied. Please allow NFC permission in Chrome."
+          : `Failed to program tag: ${err.message}. Ensure tag is held close and not locked.`,
+      });
+    } finally {
+      setWritingTagId(null);
+    }
   };
 
   const handleInitializeDefaults = async () => {
@@ -295,7 +341,18 @@ export function NfcTagManagementModal({
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
+                <div className="p-3 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-300 flex items-start gap-2">
+                  <Smartphone className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">NDEF Text Mode (Zero Browser URL Launch)</p>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-400 mt-0.5">
+                      Tags must be programmed as <strong>NDEF Text Records</strong> (not URL/URI). Click <em>&quot;Write Tag (NFC)&quot;</em> on Android Chrome or copy the opaque text to NFC Tools. Android will never trigger unwanted URL launches when tapped. <strong>Do NOT permanently lock tags</strong> during hardware pilot testing.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {tags.map((tag) => (
                   <div
                     key={tag.id}
@@ -366,61 +423,79 @@ export function NfcTagManagementModal({
                       </div>
                     </div>
 
-                    {/* Action Buttons */}
-                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleCopyUrl(tag.url, tag.token)}
-                        className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium"
-                      >
-                        {copiedToken === tag.token ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            <span className="text-emerald-600">Copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>Copy URL</span>
-                          </>
-                        )}
-                      </Button>
+                    {/* Tag Programming Banner & Action Buttons */}
+                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      {writeFeedback && writeFeedback.tagId === tag.id && (
+                        <div
+                          className={`p-2.5 rounded-xl text-xs flex items-start gap-2 ${
+                            writeFeedback.success
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              : "bg-rose-50 text-rose-800 border border-rose-200"
+                          }`}
+                        >
+                          <span className="font-semibold">{writeFeedback.message}</span>
+                        </div>
+                      )}
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => window.open(`${tag.url}?test=true`, "_blank")}
-                        className="text-xs h-8 px-2.5 text-slate-600 hover:text-slate-900"
-                        title="Safe Test Simulation (Read-Only; does not alter attendance)"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </Button>
+                      <div className="flex items-center justify-between gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopyNdefText(tag.token)}
+                          className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-slate-300"
+                          title="Copy opaque token to paste into NFC Tools (Text record)"
+                        >
+                          {copiedToken === tag.token ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              <span className="text-emerald-600 font-bold">Copied Text!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copy NDEF Text</span>
+                            </>
+                          )}
+                        </Button>
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRotateToken(tag.id, tag.name)}
-                        className="text-xs h-8 px-2.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                        title="Rotate Token"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleWriteNdefTag(tag)}
+                          disabled={writingTagId === tag.id}
+                          className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-orange-300 text-orange-700 bg-orange-50/50 hover:bg-orange-100"
+                          title="Program this physical tag directly via Web NFC on Android"
+                        >
+                          <Smartphone className={`h-3.5 w-3.5 ${writingTagId === tag.id ? "animate-bounce" : ""}`} />
+                          <span>{writingTagId === tag.id ? "Hold Tag..." : "Write Tag (NFC)"}</span>
+                        </Button>
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteTag(tag)}
-                        className="text-xs h-8 px-2.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                        title="Delete Tag"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRotateToken(tag.id, tag.name)}
+                          className="text-xs h-8 px-2.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                          title="Rotate Token"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </Button>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDeleteTag(tag)}
+                          className="text-xs h-8 px-2.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                          title="Delete Tag"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
+          )}
           </div>
         )}
 

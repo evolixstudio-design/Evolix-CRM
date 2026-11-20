@@ -19,6 +19,7 @@ export interface NfcTagItem {
   lastScannedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  ndefText?: string;
   url?: string;
   _count?: {
     scanLogs: number;
