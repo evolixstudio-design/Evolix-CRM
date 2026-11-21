@@ -9,7 +9,7 @@
 7. Complete real Meta sandbox, physical NFC, full local daemon/call/audio, live native-backup controls, historical secret recovery and remaining payroll workflows. The owner has NFC hardware; the Meta sandbox/approved recipient is unavailable. Obtain salary/calendar/statutory policy signoff; December stays shadow/draft until approved.
 8. Founder explicitly approves production deployment, migration operations, key rotation/tag rotation and any recovery/promotion separately. No automatic bank transfer or customer test messaging is authorized.
 
-Current isolated preview: [evolix-k3nsnx7q7-evolix-studio.vercel.app](https://evolix-k3nsnx7q7-evolix-studio.vercel.app), source `dfa83a07ea31243008fa72aa60785e0c62af6a89`, READY and 19 live HTTPS checks passed. Its private deployment configuration deliberately points at synthetic data. **Never promote this deployment/configuration to production.** A production candidate requires separately reviewed schema/data/configuration and explicit founder authorization.
+Latest isolated preview: [evolix-1n3bv5wvm-evolix-studio.vercel.app](https://evolix-1n3bv5wvm-evolix-studio.vercel.app), source `5fe7c8d7467e9726b795324bf6b8e9a21801ef03`, READY, 25 core plus 33 leave HTTPS checks passed. The original phone-test preview [evolix-k3nsnx7q7-evolix-studio.vercel.app](https://evolix-k3nsnx7q7-evolix-studio.vercel.app), source `dfa83a07ea31243008fa72aa60785e0c62af6a89`, remains available for deferred physical acceptance. These private deployment configurations deliberately point at synthetic data. **Never promote these deployments/configurations to production.** A production candidate requires separately reviewed schema/data/configuration and explicit founder authorization.
 
 ## Rollback
 
