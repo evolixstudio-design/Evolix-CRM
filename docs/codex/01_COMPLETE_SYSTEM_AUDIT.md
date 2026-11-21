@@ -4,7 +4,7 @@ This is an evidence-backed stabilization audit, **not a declaration that every a
 
 ## Verified baseline and scope
 
-Original checkout: release/production-release-nov2026 at 3fd18d98cc8800be12d6bfb4a3364f42905d4c3c, clean. Actual production deployment: dpl_Ezux9YwyKLuVCnspns8k3ERihh5i from af7a5b1a6409f79a9b08ab41f9199214057fb2e9. Recovery gate and isolated native restore: [00_PRECHANGE_BACKUP_VERIFICATION.md](00_PRECHANGE_BACKUP_VERIFICATION.md).
+Original checkout: release/production-release-nov2026 at 3fd18d98cc8800be12d6bfb4a3364f42905d4c3c, clean. Production at the original audit checkpoint: dpl_Ezux9YwyKLuVCnspns8k3ERihh5i from af7a5b1a6409f79a9b08ab41f9199214057fb2e9. Recovery gate and isolated native restore: [00_PRECHANGE_BACKUP_VERIFICATION.md](00_PRECHANGE_BACKUP_VERIFICATION.md). A later founder-approved narrow QR login release is recorded in [12_FINAL_ACCEPTANCE_REPORT.md](12_FINAL_ACCEPTANCE_REPORT.md); it does not deploy this broader candidate.
 
 Baseline inventory: 26 page files, 127 API routes, 44 service files, 60 Prisma models. Current inventory: 26 pages, 131 API routes, 46 services, 61 models; original and final inventory artifacts are retained under the chat evidence folder. Graphify indexed only local `lib/` code: 723 initial nodes/1,581 edges, refreshed to 809 nodes/1,839 edges/43 communities before the final counter-only fix. It is navigation evidence, not proof of behavior; relevant callers were read before changes. No environment files, customer exports, private handoffs or live database were indexed.
 

@@ -10,7 +10,7 @@ Dependencies moved from Next 14.2.3/React 18/Zod 3 to pinned Next 15.5.29, React
 
 Initial npm audit: 13 vulnerable packages (1 critical, 11 high, 1 moderate). Final retained audit: zero known vulnerabilities, exit 0. An audit database result is not proof that the application has no vulnerabilities. Primary migration references: [Next 15 guide](https://nextjs.org/docs/15/app/guides/upgrading/version-15), [Next 15.5.29 release](https://github.com/vercel/next.js/releases/tag/v15.5.29), [Zod 4 migration](https://zod.dev/v4/changelog).
 
-Production is still on the older commit and remains exposed to defects fixed only in this branch. A founder-authorized deployment, session-secret rotation/revocation decision, historical secret review and appropriate provider/key controls remain urgent release actions. Do not print or commit recovered secrets.
+Production received only the separately founder-approved QR login containment on 2026-11-21, source `497c4adb43c48ffcdbf2700337fab28a082b95dc`. It retains the older framework and other defects repaired only in this main candidate. The broader rollout, session-secret rotation/revocation decision, historical secret review and appropriate provider/key controls remain release actions. Existing sessions were not revoked. Do not print or commit recovered secrets.
 
 ## Performance limits
 

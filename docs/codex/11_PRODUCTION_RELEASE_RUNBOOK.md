@@ -1,4 +1,4 @@
-# Release runbook — production blocked
+# Release runbook — broader production upgrade blocked
 
 1. Preserve `codex/final-crm-stabilization` and its verified source/database recovery references. Review the final diff and exact commit; do not merge/push/deploy production without founder approval.
 2. Complete local checks and browser acceptance. Keep generated artifacts and credentials outside Git. Investigate any browser/server failures and intermittent Neon connectivity.
@@ -13,6 +13,8 @@ Current isolated preview: [evolix-k3nsnx7q7-evolix-studio.vercel.app](https://ev
 
 ## Rollback
 
-Current production reference: dpl_Ezux9YwyKLuVCnspns8k3ERihh5i / af7a5b1a6409f79a9b08ab41f9199214057fb2e9. Previous provider-READY deployment: evolix-959hlnxs3-evolix-studio.vercel.app / 7a9f1df61dd2bec06f06ab669ffcd086d20c8eaa (business health not independently accepted).
+Current production reference: `dpl_2HSbexhYxVNVWzSgFa8djfKzaLBW` / `497c4adb43c48ffcdbf2700337fab28a082b95dc`, the founder-approved narrow QR login repair released on 2026-11-21. The production alias and exact source/target were verified; 12 public headed HTTPS checks passed. No schema/data migration, provider-setting change or secret rotation occurred. This does not approve the broader candidate or revoke previously minted sessions. Fresh production settings were used; an isolated preview was never promoted.
+
+Previous live reference: `dpl_Ezux9YwyKLuVCnspns8k3ERihh5i` / `af7a5b1a6409f79a9b08ab41f9199214057fb2e9`; code rollback reopens the authentication bypass. Earlier provider-READY deployment: evolix-959hlnxs3-evolix-studio.vercel.app / 7a9f1df61dd2bec06f06ab669ffcd086d20c8eaa (business health not independently accepted).
 
 Vercel rollback changes code only. Use an isolated child of br-tiny-hall-azwmly12 for database recovery validation; never overwrite newer production writes with that snapshot. Reconcile later records before any founder-approved promotion. Encrypted source/config recovery requires the same Windows identity/profile; establish an approved off-device recovery method separately.
