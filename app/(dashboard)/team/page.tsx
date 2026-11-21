@@ -22,6 +22,7 @@ export default function TeamPage() {
 
   // Modals state
   const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [creationErrors, setCreationErrors] = React.useState<Record<string, string[]>>({});
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
   const [selectedMemberDetails, setSelectedMemberDetails] = React.useState<TeamMemberItem | null>(null);
 
@@ -51,6 +52,7 @@ export default function TeamPage() {
   }, [fetchTeamMembers]);
 
   const handleCreateUserSubmit = async (formData: any) => {
+    setCreationErrors({});
     try {
       const res = await fetch("/api/team", {
         method: "POST",
@@ -59,7 +61,9 @@ export default function TeamPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Creation Failed", message: json.error?.message || "Failed to create user." });
+        const fields: Record<string, string[]> = json.error?.fields || {};
+        setCreationErrors(fields);
+        setToast({ type: "error", title: "Creation Failed", message: Object.values(fields).flat().join(" ") || json.error?.message || "Failed to create user." });
         return;
       }
       setToast({
@@ -133,7 +137,7 @@ export default function TeamPage() {
         <Button
           variant="primary"
           size="sm"
-          onClick={() => setIsFormOpen(true)}
+          onClick={() => { setCreationErrors({}); setIsFormOpen(true); }}
           className="rounded-xl"
         >
           <UserPlus className="h-4 w-4 mr-1.5" />
@@ -172,7 +176,7 @@ export default function TeamPage() {
           title="No Users Registered"
           description="Register user accounts to manage team responsibilities."
           actionLabel="Add Team Member"
-          onAction={() => setIsFormOpen(true)}
+          onAction={() => { setCreationErrors({}); setIsFormOpen(true); }}
         />
       ) : (
         <div className="border border-[#ede8df] rounded-3xl bg-white shadow-xs overflow-hidden">
@@ -187,8 +191,9 @@ export default function TeamPage() {
       {/* Modals */}
       <UserCreateModal
         isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
+        onClose={() => { setCreationErrors({}); setIsFormOpen(false); }}
         onSubmit={handleCreateUserSubmit}
+        fieldErrors={creationErrors}
       />
 
       <TeamMemberDetailsModal

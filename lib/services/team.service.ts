@@ -4,7 +4,9 @@ import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import { TeamMemberItem } from "@/types/team";
-import { UserRole, ActivityAction, EntityType } from "@prisma/client";
+import { UserRole, ActivityAction, EntityType, Prisma } from "@prisma/client";
+import { userCreateSchema } from "@/lib/validation/team";
+import { withSequenceRetry } from "@/lib/db/sequence";
 
 /**
  * DEFAULT CO-FOUNDER RESPONSIBILITIES MAPPING
@@ -216,53 +218,40 @@ export async function getTeamMemberById(user: AuthUser, targetUserId: string): P
 /**
  * Create a new Team Member account (Employee or Intern) - Co-Founder only
  */
-export async function createTeamMemberAccount(user: AuthUser, data: {
-  name: string;
-  email: string;
-  phone?: string | null;
-  department?: string | null;
-  password?: string;
-  role?: UserRole | "EMPLOYEE" | "INTERN";
-  isActive?: boolean;
-}) {
+export async function createTeamMemberAccount(user: AuthUser, input: unknown) {
   await requireCoFounder(user);
-
-  const existing = await prisma.user.findUnique({ where: { email: data.email.toLowerCase().trim() } });
-  if (existing) {
-    throw AppError.conflict("An account with this email address already exists.");
-  }
-
-  // Co-Founders cannot be created via normal team member addition
-  if (data.role === "CO_FOUNDER") {
-    throw AppError.unprocessableEntity("Co-Founder accounts cannot be created via team management.");
-  }
-
-  const assignedRole = data.role === "INTERN" ? UserRole.INTERN : UserRole.EMPLOYEE;
-  const passwordHash = await bcrypt.hash(data.password || "Password123!", 10);
-
-  const newUser = await prisma.user.create({
-    data: {
-      name: data.name.trim(),
-      email: data.email.toLowerCase().trim(),
-      phone: data.phone || null,
-      department: data.department || null,
-      passwordHash,
-      role: assignedRole,
-      isActive: data.isActive !== undefined ? data.isActive : true,
-    },
-    select: { id: true },
-  });
-
-  // Audit log
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.USER_CREATED,
-      entityType: EntityType.USER,
-      entityId: newUser.id,
-      metadata: { role: assignedRole, name: data.name, email: data.email },
-    },
-  });
+  const data = userCreateSchema.parse(input);
+  const passwordHash = await bcrypt.hash(data.password, 10);
+  const newUser = await withSequenceRetry(() => prisma.$transaction(async tx => {
+    const actor = await tx.user.findUnique({ where: { id: user.id }, select: { role: true, isActive: true } });
+    if (!actor?.isActive) throw AppError.unauthorized("An active founder account is required.");
+    if (actor.role !== "CO_FOUNDER") throw AppError.forbidden("Only founders can create team accounts.");
+    if (await tx.user.findUnique({ where: { email: data.email }, select: { id: true } })) {
+      throw AppError.conflict("An account with this email address already exists.");
+    }
+    const created = await tx.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        phone: data.phone || null,
+        department: data.department || null,
+        passwordHash,
+        role: data.role,
+        isActive: data.isActive,
+      },
+      select: { id: true },
+    });
+    await tx.activityLog.create({
+      data: {
+        userId: user.id,
+        action: ActivityAction.USER_CREATED,
+        entityType: EntityType.USER,
+        entityId: created.id,
+        metadata: { role: data.role, name: data.name, email: data.email },
+      },
+    });
+    return created;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000, maxWait: 10_000 }));
 
   return getTeamMemberById(user, newUser.id);
 }

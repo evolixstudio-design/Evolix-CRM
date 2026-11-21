@@ -5,6 +5,7 @@ Continue this tracker; do not restart discovery. Tests below are scoped assertio
 | Module | Highest original defect | Files / symbols repaired | Regression | Acceptance / remaining blocker |
 | --- | --- | --- | --- | --- |
 | Authentication | P0 QR session bypass | `app/api/attendance/qr-scan`, middleware, canonical login/cookies, public health, explicit worker secret | Auth: 14; origin: 13 | Scoped server checks pass; deployed fix/session-rotation and distributed login-abuse controls remain unaccepted |
+| Team account creation | Shared initial password / non-atomic account audit | `userCreateSchema`, `createTeamMemberAccount`, team API, `UserCreateModal`, team page | Validation: 14; real DB/API: 24; headed browser: 25 | New passwords explicit and validated; existing hashes/owner preview accounts preserved; local build `vU-IoWapPLFpSbmFu9FuN`; immutable preview predates this repair |
 | Access / tasks | P1 list/search leaks and self-approval | client/project/task/attendance services, permissions guards, task API/UI | `test-stabilization-access.ts`: 101 | Scoped synthetic DB checks pass; full browser work-delivery journey pending |
 | Backup | P1 destructive partial restore | BackupService, backup API/CLI/dashboard, Settings, native recovery adapter/panel/monitor | Backup containment PASS; native adapter: 75 mocked assertions | Native recovery rehearsed; live admin configuration, scheduling/alerts/portable export acceptance incomplete |
 | Attendance / NFC | P1 GET mutation, races, late checkout | attendance/NFC services, scanner, legacy URL, tap and auto-checkout routes | Included in access 101 | Software assertions pass; physical NFC and tag rotation not accepted |
@@ -22,7 +23,7 @@ Continue this tracker; do not restart discovery. Tests below are scoped assertio
 
 1. Finish browser failures, complete authenticated user journeys and review the resulting evidence.
 2. Reconcile production migration history and rehearse data-bearing constraints/rollback. The complete upgrade now passes an empty schema-only rehearsal and full empty Prisma diff (54→61 tables); production remains unchanged.
-3. Complete owner physical acceptance on the READY isolated preview, source `dfa83a07ea31243008fa72aa60785e0c62af6a89`; production approval remains separate and blocked.
+3. Resume owner physical acceptance later on the READY isolated preview, source `dfa83a07ea31243008fa72aa60785e0c62af6a89`; the owner has signed in but has not run the scanner. Continue independent software repairs. Production approval remains separate and blocked.
 4. Validate real Meta sandbox messaging, physical NFC/tag migration, full AI daemon and multilingual call workflows.
 5. Accept live backup administration/scheduling/alerts, key custody/historical secret recovery, shift/leave/correction workflows and payroll policy signoff.
 6. Extend UI workflows, accessibility and full cross-module acceptance; production stays blocked until required criteria pass.

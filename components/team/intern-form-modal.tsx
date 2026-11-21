@@ -12,6 +12,7 @@ export interface UserCreateModalProps {
   onClose: () => void;
   onSubmit: (formData: any) => Promise<void>;
   isLoading?: boolean;
+  fieldErrors?: Record<string, string[]>;
 }
 
 export function UserCreateModal({
@@ -19,13 +20,14 @@ export function UserCreateModal({
   onClose,
   onSubmit,
   isLoading = false,
+  fieldErrors = {},
 }: UserCreateModalProps) {
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [department, setDepartment] = React.useState("");
   const [role, setRole] = React.useState<"EMPLOYEE" | "INTERN">("EMPLOYEE");
-  const [password, setPassword] = React.useState("Password123!");
+  const [password, setPassword] = React.useState("");
   const [isActive, setIsActive] = React.useState(true);
 
   React.useEffect(() => {
@@ -35,7 +37,7 @@ export function UserCreateModal({
       setPhone("");
       setDepartment("");
       setRole("EMPLOYEE");
-      setPassword("Password123!");
+      setPassword("");
       setIsActive(true);
     }
   }, [isOpen]);
@@ -47,7 +49,7 @@ export function UserCreateModal({
       email: email.trim(),
       phone: phone || null,
       department: department || null,
-      password: password || "Password123!",
+      password,
       role,
       isActive,
     });
@@ -65,6 +67,7 @@ export function UserCreateModal({
           label="Full Name *"
           placeholder="e.g. David Miller"
           value={name}
+          error={fieldErrors.name?.join(" ")}
           onChange={(e) => setName(e.target.value)}
           required
         />
@@ -74,6 +77,7 @@ export function UserCreateModal({
           type="email"
           placeholder="david@evolix.io"
           value={email}
+          error={fieldErrors.email?.join(" ")}
           onChange={(e) => setEmail(e.target.value)}
           required
         />
@@ -117,11 +121,16 @@ export function UserCreateModal({
         <Input
           label="Initial Password *"
           type="password"
-          placeholder="Password123!"
+          placeholder="Enter a unique password or passphrase"
+          autoComplete="new-password"
+          minLength={15}
+          maxLength={72}
           value={password}
+          error={fieldErrors.password?.join(" ")}
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <p className="text-xs text-slate-500">Enter at least 15 characters, up to 72 UTF-8 bytes. No default password is supplied.</p>
 
         <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 border border-slate-100">
           <p className="font-semibold text-slate-800">Role & Access Level:</p>
