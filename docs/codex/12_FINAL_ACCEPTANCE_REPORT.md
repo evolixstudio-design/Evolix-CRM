@@ -1,6 +1,6 @@
 # Acceptance status — stabilization in progress
 
-**The broader candidate is NOT production ready. A separately approved narrow QR login repair is live.** The full founder acceptance contract remains incomplete. Physical NFC acceptance is deferred: the owner reached the dashboard but has not started the scanner. Meta sandbox/test recipient is unavailable.
+**The broader candidate is NOT production ready. A separately approved narrow QR login repair is live.** On 2026-11-21 the owner reported that the existing NFC tags work after rewriting them. This resolves the reported unrecognized-tag incident; it is owner-reported operational confirmation, not a new automated or full isolated hardware acceptance run. WhatsApp and Ollama AI remain the owner's requested follow-up areas. The broader release prerequisites below still apply; Meta sandbox/test recipient is unavailable.
 
 Main candidate branch: `codex/final-crm-stabilization`. Preserved original HEAD: `3fd18d98cc8800be12d6bfb4a3364f42905d4c3c`. On 2026-11-21 the founder explicitly approved only the narrow login repair. Production now runs `497c4adb43c48ffcdbf2700337fab28a082b95dc`, branch `codex/production-qr-auth-hotfix`, deployment `dpl_2HSbexhYxVNVWzSgFa8djfKzaLBW`. It is a fresh production build using existing provider settings, not a promoted synthetic preview. No database migration/restore, provider-setting change, secret rotation or customer messaging was performed.
 

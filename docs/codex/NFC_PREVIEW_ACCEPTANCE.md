@@ -1,6 +1,8 @@
 # Physical NFC preview acceptance
 
-Status: owner has a compatible Android phone and registered desk/exit tags; physical acceptance has not run. Use the isolated preview, never the production URL, for this check. The preview uses synthetic accounts and mock messaging.
+Status update, 2026-11-21: the owner reported that existing NFC tags work after rewriting them, resolving the reported unrecognized-tag incident. No assistant tag rewrite, registration change or attendance write was performed. The website, Android/Chrome versions and individual desk/exit/duplicate results were not separately supplied, so this does not certify the full isolated acceptance procedure below.
+
+For a separate candidate hardware acceptance run, use the isolated preview, never the production URL. The preview uses synthetic accounts and mock messaging.
 
 1. Sign in as the synthetic preview founder. Passwords are kept in the owner's DPAPI-encrypted access file; the local `Copy-PreviewPassword.ps1` helper copies the selected test password without printing it. Keep it out of chat/screenshots and clear the clipboard after use.
 2. In Attendance → NFC Desk Tags, create a personal desk tag assigned to the synthetic NFC employee and a shared exit tag. Use spare writable tags. Do not rewrite existing production tags or rotate their identifiers as part of staging acceptance.
