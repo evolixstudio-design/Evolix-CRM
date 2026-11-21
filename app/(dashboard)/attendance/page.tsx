@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Clock,
   CheckCircle2,
@@ -268,7 +269,7 @@ export default function AttendancePage() {
             </Badge>
           </div>
           <p className="text-xs text-stone-500 font-medium mt-1">
-            Real-time daily desk check-in with 9:00 PM auto-checkout • Today team overview
+            Record your arrival and departure, review attendance, and request leave.
           </p>
         </div>
 
@@ -285,6 +286,7 @@ export default function AttendancePage() {
             )}
           </div>
 
+          <Link href="/attendance/leave" className="inline-flex min-h-[44px] items-center rounded-xl border border-[#ede8df] bg-white px-3 text-sm font-medium text-stone-700 hover:bg-stone-50">Leave requests</Link>
           {/* Manual Refresh Button */}
           <Button
             variant="outline"
@@ -309,10 +311,6 @@ export default function AttendancePage() {
             </Button>
           )}
 
-          <div className="flex items-center space-x-2 text-xs bg-[#faf8f5] px-3 py-1.5 rounded-xl border border-[#ede8df] text-stone-600">
-            <Clock className="h-3.5 w-3.5 text-[#c2410c]" />
-            <span className="font-semibold">Auto-Checkout: 9:00 PM IST</span>
-          </div>
         </div>
       </div>
 
