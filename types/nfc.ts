@@ -1,6 +1,6 @@
-import { NfcTagAction, NfcScanStatus } from "@prisma/client";
+import { NfcTagAction, NfcScanStatus, AttendanceState } from "@prisma/client";
 
-export { NfcTagAction, NfcScanStatus };
+export { NfcTagAction, NfcScanStatus, AttendanceState };
 
 export interface NfcTagItem {
   id: string;
@@ -14,6 +14,7 @@ export interface NfcTagItem {
     email: string;
     role: string;
   } | null;
+  location?: string | null;
   isActive: boolean;
   description: string | null;
   lastScannedAt: string | null;
@@ -42,15 +43,32 @@ export interface NfcScanLogItem {
   createdAt: string;
 }
 
+export type NfcTapActionType =
+  | "CHECK_IN"
+  | "CHECK_OUT"
+  | "LUNCH_START"
+  | "LUNCH_END"
+  | "BREAK_START"
+  | "BREAK_END"
+  | "OVERTIME_START"
+  | "OVERTIME_END";
+
 export interface NfcTapResponse {
   success: boolean;
   status: NfcScanStatus;
-  action: "CHECK_IN" | "CHECK_OUT";
+  action: NfcTapActionType;
   message: string;
   userName?: string;
   tagName?: string;
   timestamp?: string;
   durationMinutes?: number | null;
+  currentState?: AttendanceState;
+  lunchMinutesUsed?: number;
+  lunchMinutesRemaining?: number;
+  breakMinutesUsed?: number;
+  breakMinutesRemaining?: number;
+  overtimeMinutes?: number;
+  regularMinutes?: number;
   record?: any;
   error?: string;
 }
@@ -60,16 +78,20 @@ export interface NfcTagStatusResponse {
   tag?: {
     name: string;
     action: NfcTagAction;
+    location?: string | null;
     isAssignedToCurrentUser: boolean;
     assignedUserName?: string | null;
   };
   userAttendanceState?: {
     isCheckedIn: boolean;
     isCheckedOut: boolean;
+    currentState?: AttendanceState;
     checkInTime?: string | null;
     checkOutTime?: string | null;
     canCheckIn: boolean;
     canCheckOut: boolean;
+    canLunchToggle?: boolean;
+    canBreakToggle?: boolean;
   };
   error?: string;
 }
@@ -78,6 +100,7 @@ export interface CreateNfcTagInput {
   name: string;
   action: NfcTagAction;
   assignedUserId?: string | null;
+  location?: string | null;
   description?: string | null;
 }
 
@@ -85,6 +108,7 @@ export interface UpdateNfcTagInput {
   name?: string;
   action?: NfcTagAction;
   assignedUserId?: string | null;
+  location?: string | null;
   isActive?: boolean;
   description?: string | null;
 }

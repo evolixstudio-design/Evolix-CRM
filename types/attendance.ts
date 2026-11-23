@@ -1,6 +1,20 @@
 import { UserRole } from "./index";
+import { AttendanceState, AttendanceIntervalType } from "@prisma/client";
 
 export type AttendanceStatusType = "PRESENT" | "ABSENT" | "HALF_DAY" | "LEAVE";
+export type AttendanceStateType = AttendanceState;
+
+export interface AttendanceIntervalItem {
+  id: string;
+  type: AttendanceIntervalType;
+  startTime: string;
+  endTime: string | null;
+  durationMins: number | null;
+  isPaid: boolean;
+  isFlagged: boolean;
+  flagReason: string | null;
+  notes: string | null;
+}
 
 export interface AttendanceItem {
   id: string;
@@ -15,9 +29,17 @@ export interface AttendanceItem {
   checkIn: string | null; // ISO string or HH:MM AM/PM
   checkOut: string | null;
   status: AttendanceStatusType;
+  currentState: AttendanceStateType;
   notes: string | null;
   durationMinutes: number | null;
+  regularMinutes: number;
+  lunchMinutes: number;
+  breakMinutes: number;
+  overtimeMinutes: number;
+  isCutoffProcessed: boolean;
+  cutoffProcessedAt: string | null;
   isNfcVerified?: boolean;
+  intervals?: AttendanceIntervalItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -28,7 +50,17 @@ export interface TodayAttendanceStatus {
   checkInTime: string | null;
   checkOutTime: string | null;
   status: AttendanceStatusType | null;
+  currentState: AttendanceStateType;
   durationMinutes: number | null;
+  regularMinutes: number;
+  lunchMinutesUsed: number;
+  lunchMinutesRemaining: number;
+  breakMinutesUsed: number;
+  breakMinutesRemaining: number;
+  overtimeMinutes: number;
+  activeIntervalStart: string | null;
+  activeIntervalType: AttendanceIntervalType | null;
+  intervals?: AttendanceIntervalItem[];
   record: AttendanceItem | null;
 }
 

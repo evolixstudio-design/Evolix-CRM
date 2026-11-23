@@ -112,5 +112,26 @@ The best code is the code that was never written. Solve the whole problem with t
 4. **Ruflo:**
    - Evaluation Status: Evaluated (v3.72.2). Isolated from project root to prevent Windows hook conflicts, port collisions, and memory daemon overlaps with Antigravity native tooling. Native Antigravity subagents (`research`, `self`) are prioritized for orchestration.
 
+---
+
+## 5. Sprint 11.2 — Smart NFC, Paid Breaks, Lunch & Overtime Architecture
+
+1. **Tag Topology & Hardware Standards:**
+   - **Desk Tag:** `CHECK_IN_ONLY`, personal desk check-in before 10 PM IST; overtime trigger after 10 PM IST. Single-user bound.
+   - **Shared Exit Door:** `CHECK_OUT_ONLY`, office exit door. Closes open intervals, aggregates regular/break/lunch/overtime minutes, sets `CHECKED_OUT`.
+   - **Shared Lunch Tag:** `LUNCH_TOGGLE`, cafeteria. 60-minute paid daily lunch allowance. Tap-to-start / tap-to-end; resumes `WORKING`.
+   - **Shared Break Tag:** `BREAK_TOGGLE`, pantry/break room. 30-minute cumulative daily allowance. Preserves unused minutes; flags overages for review.
+   - **Hardware Format:** Plain NDEF Text (opaque UUID token) to prevent Android OS Chrome auto-launch redirects.
+
+2. **Attendance & Overtime Ledgers:**
+   - **Ledger A (Attendance Shortfall):** Tracks unworked hours against the standard working day baseline.
+   - **Ledger B (Overtime Entries):** Tracks post-10 PM verified extra work sessions initiated via desk tags.
+   - **Ledger C (Backlog Adjustments):** Enables founders to offset Ledger A shortfalls using approved Ledger B overtime hours to protect against unjustified salary deductions.
+
+3. **Payroll Engine Integration:**
+   - All monetary calculations execute with `Prisma.Decimal` and banker's rounding (`roundDecimal`). Zero IEEE-754 floating point arithmetic.
+   - Payslips account for gross earnings, overtime pay, lunch/break minutes, backlog adjustment credits, and statutory deductions (PF, PT, TDS).
+
+
 
 

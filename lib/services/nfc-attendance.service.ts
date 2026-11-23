@@ -13,8 +13,12 @@ import {
 } from "@/types/nfc";
 import {
   AttendanceStatus,
+  AttendanceState,
+  AttendanceIntervalType,
+  OvertimeApprovalStatus,
   NfcTagAction,
   NfcScanStatus,
+  Prisma,
 } from "@prisma/client";
 import {
   getCurrentShiftDate,
@@ -22,6 +26,9 @@ import {
   formatAttendance,
   ATTENDANCE_POLICY,
   findOpenAttendance,
+  getIST10pmCutoff,
+  getISTStartOfDay,
+  getISTDateString,
 } from "./attendance.service";
 
 /**
@@ -44,12 +51,13 @@ export function formatNfcTag(tag: any, baseUrl?: string): NfcTagItem {
     assignedUserId: tag.assignedUserId,
     assignedUser: tag.assignedUser
       ? {
-          id: tag.assignedUser.id,
-          name: tag.assignedUser.name,
-          email: tag.assignedUser.email,
-          role: tag.assignedUser.role,
-        }
+        id: tag.assignedUser.id,
+        name: tag.assignedUser.name,
+        email: tag.assignedUser.email,
+        role: tag.assignedUser.role,
+      }
       : null,
+    location: tag.location || null,
     isActive: tag.isActive,
     description: tag.description,
     lastScannedAt: tag.lastScannedAt ? tag.lastScannedAt.toISOString() : null,
@@ -117,7 +125,14 @@ export async function createNfcTag(
     throw AppError.badRequest("Tag name is required.");
   }
 
-  if (input.action !== "CHECK_IN_ONLY" && input.action !== "CHECK_OUT_ONLY") {
+  const validActions = [
+    NfcTagAction.CHECK_IN_ONLY,
+    NfcTagAction.CHECK_OUT_ONLY,
+    NfcTagAction.LUNCH_TOGGLE,
+    NfcTagAction.BREAK_TOGGLE,
+  ];
+
+  if (!validActions.includes(input.action)) {
     throw AppError.badRequest("Invalid tag action type.");
   }
 
@@ -139,6 +154,7 @@ export async function createNfcTag(
       token,
       action: input.action,
       assignedUserId: input.assignedUserId || null,
+      location: input.location?.trim() || null,
       description: input.description?.trim() || null,
       isActive: true,
     },
@@ -188,6 +204,7 @@ export async function updateNfcTag(
       name: input.name !== undefined ? input.name.trim() : undefined,
       action: input.action !== undefined ? input.action : undefined,
       assignedUserId: input.assignedUserId !== undefined ? input.assignedUserId : undefined,
+      location: input.location !== undefined ? (input.location?.trim() || null) : undefined,
       isActive: input.isActive !== undefined ? input.isActive : undefined,
       description: input.description !== undefined ? input.description?.trim() : undefined,
     },
@@ -335,7 +352,22 @@ export async function initializeDefaultNfcTags(user: AuthUser, baseUrl?: string)
       name: "Office Exit Door",
       action: NfcTagAction.CHECK_OUT_ONLY,
       assignedUserId: null,
+      location: "Main Exit",
       description: "Shared check-out tag located at the main office exit",
+    },
+    {
+      name: "Office Lunch Tag",
+      action: NfcTagAction.LUNCH_TOGGLE,
+      assignedUserId: null,
+      location: "Cafeteria",
+      description: "Shared 60-minute paid lunch allowance tag (Tap to start / end lunch)",
+    },
+    {
+      name: "Office Break Tag",
+      action: NfcTagAction.BREAK_TOGGLE,
+      assignedUserId: null,
+      location: "Break Room",
+      description: "Shared 30-minute cumulative daily break allowance tag (Tap to start / end break)",
     },
   ];
 
@@ -350,6 +382,7 @@ export async function initializeDefaultNfcTags(user: AuthUser, baseUrl?: string)
           token: generateNfcTagToken(),
           action: def.action,
           assignedUserId: def.assignedUserId,
+          location: def.location || null,
           description: def.description,
           isActive: true,
         },
@@ -404,24 +437,30 @@ export async function getNfcTagStatus(
   const isCheckedIn = !!attendance?.checkIn;
   const isCheckedOut = !!attendance?.checkOut;
 
-  const canCheckIn = !isCheckedIn && tag.action === "CHECK_IN_ONLY" && isAssignedToCurrentUser;
-  const canCheckOut = isCheckedIn && !isCheckedOut && tag.action === "CHECK_OUT_ONLY";
+  const canCheckIn = !isCheckedIn && tag.action === NfcTagAction.CHECK_IN_ONLY && isAssignedToCurrentUser;
+  const canCheckOut = isCheckedIn && !isCheckedOut && tag.action === NfcTagAction.CHECK_OUT_ONLY;
+  const canLunchToggle = isCheckedIn && !isCheckedOut && tag.action === NfcTagAction.LUNCH_TOGGLE;
+  const canBreakToggle = isCheckedIn && !isCheckedOut && tag.action === NfcTagAction.BREAK_TOGGLE;
 
   return {
     valid: true,
     tag: {
       name: tag.name,
       action: tag.action,
+      location: tag.location || null,
       isAssignedToCurrentUser,
       assignedUserName: tag.assignedUser ? tag.assignedUser.name : null,
     },
     userAttendanceState: {
       isCheckedIn,
       isCheckedOut,
+      currentState: attendance?.currentState || (isCheckedOut ? AttendanceState.CHECKED_OUT : isCheckedIn ? AttendanceState.WORKING : AttendanceState.NOT_CHECKED_IN),
       checkInTime: formatISTTime(attendance?.checkIn || null),
       checkOutTime: formatISTTime(attendance?.checkOut || null),
       canCheckIn,
       canCheckOut,
+      canLunchToggle,
+      canBreakToggle,
     },
   };
 }
@@ -436,8 +475,9 @@ export async function processNfcTap(params: {
   token: string;
   ipAddress?: string | null;
   userAgent?: string | null;
+  timestamp?: Date;
 }): Promise<NfcTapResponse> {
-  const { user, token, ipAddress, userAgent } = params;
+  const { user, token, ipAddress, userAgent, timestamp } = params;
 
   if (!token || token.trim().length === 0) {
     throw AppError.badRequest("Missing NFC tag token.");
@@ -452,7 +492,6 @@ export async function processNfcTap(params: {
   });
 
   if (!tag) {
-    // Unknown token
     return {
       success: false,
       status: NfcScanStatus.REJECTED,
@@ -463,7 +502,6 @@ export async function processNfcTap(params: {
   }
 
   if (!tag.isActive) {
-    // Record rejected scan
     await prisma.nfcScanLog.create({
       data: {
         tagId: tag.id,
@@ -479,7 +517,7 @@ export async function processNfcTap(params: {
     return {
       success: false,
       status: NfcScanStatus.REJECTED,
-      action: tag.action === "CHECK_IN_ONLY" ? "CHECK_IN" : "CHECK_OUT",
+      action: tag.action === NfcTagAction.CHECK_IN_ONLY ? "CHECK_IN" : "CHECK_OUT",
       message: `The NFC tag '${tag.name}' is currently deactivated.`,
       userName: user.name,
       tagName: tag.name,
@@ -488,13 +526,395 @@ export async function processNfcTap(params: {
 
   // Concurrency-safe execution in an isolated database transaction
   return await prisma.$transaction(async (tx) => {
-    // Serialize scans across desk/exit tags for the same authenticated employee.
+    // Serialize scans across desk/exit/break/lunch tags for the same employee
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
-    const shiftDate = getCurrentShiftDate();
-    const now = new Date();
+    const now = timestamp || new Date();
+    const todayShiftDate = getISTStartOfDay(getISTDateString(now));
+    const cutoff10pm = getIST10pmCutoff(todayShiftDate);
+    const isPast10pm = now.getTime() >= cutoff10pm.getTime();
+    const shiftDate = todayShiftDate;
 
+    // 1. LUNCH TOGGLE (60 min daily allowance)
+    if (tag.action === NfcTagAction.LUNCH_TOGGLE) {
+      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+        where: { userId_date: { userId: user.id, date: shiftDate } },
+        include: {
+          intervals: { orderBy: { startTime: "asc" } },
+        },
+      });
+
+      if (!existing || !existing.checkIn || existing.checkOut) {
+        return {
+          success: false,
+          status: NfcScanStatus.REJECTED,
+          action: "LUNCH_START",
+          message: "No active shift found. Please check in at your desk before starting lunch.",
+          userName: user.name,
+          tagName: tag.name,
+        };
+      }
+
+      if (existing.currentState === AttendanceState.ON_BREAK) {
+        return {
+          success: false,
+          status: NfcScanStatus.REJECTED,
+          action: "LUNCH_START",
+          message: "You are currently on a short break. Please end your break before taking lunch.",
+          userName: user.name,
+          tagName: tag.name,
+        };
+      }
+
+      // If user is currently ON_LUNCH -> Tap ends lunch
+      if (existing.currentState === AttendanceState.ON_LUNCH) {
+        const openLunch = await tx.attendanceInterval.findFirst({
+          where: {
+            attendanceId: existing.id,
+            type: AttendanceIntervalType.LUNCH,
+            endTime: null,
+          },
+          orderBy: { startTime: "desc" },
+        });
+
+        const startLunchTime = openLunch ? new Date(openLunch.startTime) : now;
+        const sessionMins = Math.max(1, Math.floor((now.getTime() - startLunchTime.getTime()) / 60000));
+
+        // Close the open lunch interval
+        if (openLunch) {
+          await tx.attendanceInterval.update({
+            where: { id: openLunch.id },
+            data: {
+              endTime: now,
+              durationMins: sessionMins,
+            },
+          });
+        }
+
+        // Calculate total lunch minutes for shift
+        const allLunches = await tx.attendanceInterval.findMany({
+          where: { attendanceId: existing.id, type: AttendanceIntervalType.LUNCH },
+        });
+        const totalLunchMins = allLunches.reduce((acc, curr) => acc + (curr.durationMins || 0), 0);
+        const overageMins = Math.max(0, totalLunchMins - ATTENDANCE_POLICY.lunchDailyAllowanceMinutes);
+
+        if (overageMins > 0 && openLunch) {
+          await tx.attendanceInterval.update({
+            where: { id: openLunch.id },
+            data: {
+              isFlagged: true,
+              flagReason: `Lunch exceeded daily allowance by ${overageMins}m (Recorded for review)`,
+            },
+          });
+        }
+
+        const nextState = isPast10pm ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
+        const nextIntervalType = isPast10pm ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
+
+        // Open new work interval
+        await tx.attendanceInterval.create({
+          data: {
+            attendanceId: existing.id,
+            userId: user.id,
+            type: nextIntervalType,
+            startTime: now,
+            isPaid: true,
+          },
+        });
+
+        // Update attendance
+        const updated = await tx.attendance.update({
+          where: { id: existing.id },
+          data: {
+            currentState: nextState,
+            lunchMinutes: totalLunchMins,
+          },
+          include: {
+            user: { select: { id: true, name: true, email: true, role: true } },
+            intervals: { orderBy: { startTime: "asc" } },
+          },
+        });
+
+        await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+        const scanLog = await tx.nfcScanLog.create({
+          data: {
+            tagId: tag.id,
+            userId: user.id,
+            action: tag.action,
+            status: NfcScanStatus.SUCCESS,
+            attendanceId: updated.id,
+            ipAddress: ipAddress || null,
+            userAgent: userAgent || null,
+          },
+        });
+
+        return {
+          success: true,
+          status: NfcScanStatus.SUCCESS,
+          action: "LUNCH_END",
+          message: `Lunch break ended (${sessionMins}m). Resumed active working state. Total lunch today: ${totalLunchMins}m / ${ATTENDANCE_POLICY.lunchDailyAllowanceMinutes}m.`,
+          userName: user.name,
+          tagName: tag.name,
+          timestamp: formatISTTime(now) || undefined,
+          currentState: nextState,
+          lunchMinutesUsed: totalLunchMins,
+          lunchMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - totalLunchMins),
+          record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+        };
+      }
+
+      // If user is currently WORKING -> Tap starts lunch
+      const openInterval = await tx.attendanceInterval.findFirst({
+        where: { attendanceId: existing.id, endTime: null },
+        orderBy: { startTime: "desc" },
+      });
+
+      if (openInterval) {
+        const dur = Math.max(1, Math.floor((now.getTime() - new Date(openInterval.startTime).getTime()) / 60000));
+        await tx.attendanceInterval.update({
+          where: { id: openInterval.id },
+          data: { endTime: now, durationMins: dur },
+        });
+      }
+
+      await tx.attendanceInterval.create({
+        data: {
+          attendanceId: existing.id,
+          userId: user.id,
+          type: AttendanceIntervalType.LUNCH,
+          startTime: now,
+          isPaid: true,
+        },
+      });
+
+      const updated = await tx.attendance.update({
+        where: { id: existing.id },
+        data: { currentState: AttendanceState.ON_LUNCH },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+          intervals: { orderBy: { startTime: "asc" } },
+        },
+      });
+
+      await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+      const scanLog = await tx.nfcScanLog.create({
+        data: {
+          tagId: tag.id,
+          userId: user.id,
+          action: tag.action,
+          status: NfcScanStatus.SUCCESS,
+          attendanceId: updated.id,
+          ipAddress: ipAddress || null,
+          userAgent: userAgent || null,
+        },
+      });
+
+      return {
+        success: true,
+        status: NfcScanStatus.SUCCESS,
+        action: "LUNCH_START",
+        message: `Lunch break started at ${formatISTTime(now)} IST. 60-minute paid lunch allowance active. Enjoy your meal!`,
+        userName: user.name,
+        tagName: tag.name,
+        timestamp: formatISTTime(now) || undefined,
+        currentState: AttendanceState.ON_LUNCH,
+        lunchMinutesUsed: existing.lunchMinutes || 0,
+        lunchMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - (existing.lunchMinutes || 0)),
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+      };
+    }
+
+    // 2. BREAK TOGGLE (30 min cumulative daily allowance across multiple sessions)
+    if (tag.action === NfcTagAction.BREAK_TOGGLE) {
+      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+        where: { userId_date: { userId: user.id, date: shiftDate } },
+        include: {
+          intervals: { orderBy: { startTime: "asc" } },
+        },
+      });
+
+      if (!existing || !existing.checkIn || existing.checkOut) {
+        return {
+          success: false,
+          status: NfcScanStatus.REJECTED,
+          action: "BREAK_START",
+          message: "No active shift found. Please check in at your desk before taking a break.",
+          userName: user.name,
+          tagName: tag.name,
+        };
+      }
+
+      if (existing.currentState === AttendanceState.ON_LUNCH) {
+        return {
+          success: false,
+          status: NfcScanStatus.REJECTED,
+          action: "BREAK_START",
+          message: "You are currently on lunch break. Please end lunch before starting a short break.",
+          userName: user.name,
+          tagName: tag.name,
+        };
+      }
+
+      // If user is currently ON_BREAK -> Tap ends break
+      if (existing.currentState === AttendanceState.ON_BREAK) {
+        const openBreak = await tx.attendanceInterval.findFirst({
+          where: {
+            attendanceId: existing.id,
+            type: AttendanceIntervalType.BREAK,
+            endTime: null,
+          },
+          orderBy: { startTime: "desc" },
+        });
+
+        const startBreakTime = openBreak ? new Date(openBreak.startTime) : now;
+        const sessionMins = Math.max(1, Math.floor((now.getTime() - startBreakTime.getTime()) / 60000));
+
+        if (openBreak) {
+          await tx.attendanceInterval.update({
+            where: { id: openBreak.id },
+            data: {
+              endTime: now,
+              durationMins: sessionMins,
+            },
+          });
+        }
+
+        // Sum all completed break intervals for today
+        const allBreaks = await tx.attendanceInterval.findMany({
+          where: { attendanceId: existing.id, type: AttendanceIntervalType.BREAK },
+        });
+        const totalBreakMins = allBreaks.reduce((acc, curr) => acc + (curr.durationMins || 0), 0);
+        const remainingAllowance = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - totalBreakMins);
+        const overageMins = Math.max(0, totalBreakMins - ATTENDANCE_POLICY.breakDailyAllowanceMinutes);
+
+        if (overageMins > 0 && openBreak) {
+          await tx.attendanceInterval.update({
+            where: { id: openBreak.id },
+            data: {
+              isFlagged: true,
+              flagReason: `Cumulative daily break exceeded 30m allowance by ${overageMins}m (Recorded for review)`,
+            },
+          });
+        }
+
+        const nextState = isPast10pm ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
+        const nextIntervalType = isPast10pm ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
+
+        await tx.attendanceInterval.create({
+          data: {
+            attendanceId: existing.id,
+            userId: user.id,
+            type: nextIntervalType,
+            startTime: now,
+            isPaid: true,
+          },
+        });
+
+        const updated = await tx.attendance.update({
+          where: { id: existing.id },
+          data: {
+            currentState: nextState,
+            breakMinutes: totalBreakMins,
+          },
+          include: {
+            user: { select: { id: true, name: true, email: true, role: true } },
+            intervals: { orderBy: { startTime: "asc" } },
+          },
+        });
+
+        await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+        const scanLog = await tx.nfcScanLog.create({
+          data: {
+            tagId: tag.id,
+            userId: user.id,
+            action: tag.action,
+            status: NfcScanStatus.SUCCESS,
+            attendanceId: updated.id,
+            ipAddress: ipAddress || null,
+            userAgent: userAgent || null,
+          },
+        });
+
+        return {
+          success: true,
+          status: NfcScanStatus.SUCCESS,
+          action: "BREAK_END",
+          message: `Break ended (${sessionMins}m). ${remainingAllowance}m remaining in today's 30m paid allowance. Resumed work.`,
+          userName: user.name,
+          tagName: tag.name,
+          timestamp: formatISTTime(now) || undefined,
+          currentState: nextState,
+          breakMinutesUsed: totalBreakMins,
+          breakMinutesRemaining: remainingAllowance,
+          record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+        };
+      }
+
+      // If user is currently WORKING -> Tap starts break
+      const openInterval = await tx.attendanceInterval.findFirst({
+        where: { attendanceId: existing.id, endTime: null },
+        orderBy: { startTime: "desc" },
+      });
+
+      if (openInterval) {
+        const dur = Math.max(1, Math.floor((now.getTime() - new Date(openInterval.startTime).getTime()) / 60000));
+        await tx.attendanceInterval.update({
+          where: { id: openInterval.id },
+          data: { endTime: now, durationMins: dur },
+        });
+      }
+
+      await tx.attendanceInterval.create({
+        data: {
+          attendanceId: existing.id,
+          userId: user.id,
+          type: AttendanceIntervalType.BREAK,
+          startTime: now,
+          isPaid: true,
+        },
+      });
+
+      const updated = await tx.attendance.update({
+        where: { id: existing.id },
+        data: { currentState: AttendanceState.ON_BREAK },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+          intervals: { orderBy: { startTime: "asc" } },
+        },
+      });
+
+      await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+      const scanLog = await tx.nfcScanLog.create({
+        data: {
+          tagId: tag.id,
+          userId: user.id,
+          action: tag.action,
+          status: NfcScanStatus.SUCCESS,
+          attendanceId: updated.id,
+          ipAddress: ipAddress || null,
+          userAgent: userAgent || null,
+        },
+      });
+
+      const usedSoFar = existing.breakMinutes || 0;
+      const remainingSoFar = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - usedSoFar);
+
+      return {
+        success: true,
+        status: NfcScanStatus.SUCCESS,
+        action: "BREAK_START",
+        message: `Break started at ${formatISTTime(now)} IST. (${remainingSoFar}m remaining of daily 30m paid break allowance).`,
+        userName: user.name,
+        tagName: tag.name,
+        timestamp: formatISTTime(now) || undefined,
+        currentState: AttendanceState.ON_BREAK,
+        breakMinutesUsed: usedSoFar,
+        breakMinutesRemaining: remainingSoFar,
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+      };
+    }
+
+    // 3. CHECK_IN_ONLY (Desk tag)
     if (tag.action === NfcTagAction.CHECK_IN_ONLY) {
-      // Validate tag assignment: If tag has assignedUserId, it MUST match authenticated user
       if (tag.assignedUserId && tag.assignedUserId !== user.id) {
         await tx.nfcScanLog.create({
           data: {
@@ -518,7 +938,6 @@ export async function processNfcTap(params: {
         };
       }
 
-      // Check current attendance for the shift
       const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
         where: {
           userId_date: {
@@ -526,9 +945,122 @@ export async function processNfcTap(params: {
             date: shiftDate,
           },
         },
+        include: {
+          intervals: { orderBy: { startTime: "asc" } },
+        },
       });
 
-      // Scenario: Already checked out / completed shift
+      // OVERTIME TRIGGER: Desk tap after 10 PM IST
+      if (isPast10pm) {
+        if (existing?.currentState === AttendanceState.OVERTIME_WORKING) {
+          return {
+            success: false,
+            status: NfcScanStatus.DUPLICATE,
+            action: "OVERTIME_START",
+            message: "You are already actively working in an overtime session.",
+            userName: user.name,
+            tagName: tag.name,
+            timestamp: formatISTTime(now) || undefined,
+          };
+        }
+
+        // Close any prior open interval
+        if (existing) {
+          const priorOpen = await tx.attendanceInterval.findFirst({
+            where: { attendanceId: existing.id, endTime: null },
+            orderBy: { startTime: "desc" },
+          });
+          if (priorOpen) {
+            const dur = Math.max(1, Math.floor((now.getTime() - new Date(priorOpen.startTime).getTime()) / 60000));
+            await tx.attendanceInterval.update({
+              where: { id: priorOpen.id },
+              data: { endTime: now, durationMins: dur },
+            });
+          }
+        }
+
+        // Target attendance record
+        let record = existing;
+        if (!record) {
+          record = await tx.attendance.create({
+            data: {
+              userId: user.id,
+              date: shiftDate,
+              checkIn: now,
+              status: AttendanceStatus.PRESENT,
+              currentState: AttendanceState.OVERTIME_WORKING,
+              notes: `[NFC Overtime Check-In: ${tag.name}]`,
+            },
+            include: {
+              user: { select: { id: true, name: true, email: true, role: true } },
+              intervals: true,
+            },
+          });
+        } else {
+          record = await tx.attendance.update({
+            where: { id: record.id },
+            data: {
+              currentState: AttendanceState.OVERTIME_WORKING,
+              notes: record.notes ? `${record.notes} [NFC Overtime Start: ${tag.name}]` : `[NFC Overtime Start: ${tag.name}]`,
+            },
+            include: {
+              user: { select: { id: true, name: true, email: true, role: true } },
+              intervals: true,
+            },
+          });
+        }
+
+        // Create OVERTIME interval
+        await tx.attendanceInterval.create({
+          data: {
+            attendanceId: record.id,
+            userId: user.id,
+            type: AttendanceIntervalType.OVERTIME,
+            startTime: now,
+            isPaid: true,
+          },
+        });
+
+        // Create OvertimeEntry in Ledger B
+        await tx.overtimeEntry.create({
+          data: {
+            userId: user.id,
+            attendanceId: record.id,
+            date: shiftDate,
+            startTime: now,
+            hourlyRate: new Prisma.Decimal(250), // Standard overtime baseline
+            approvalStatus: OvertimeApprovalStatus.PENDING_APPROVAL,
+            notes: `NFC verified work after 10 PM cutoff at ${tag.name}`,
+          },
+        });
+
+        await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+        const scanLog = await tx.nfcScanLog.create({
+          data: {
+            tagId: tag.id,
+            userId: user.id,
+            action: tag.action,
+            status: NfcScanStatus.SUCCESS,
+            attendanceId: record.id,
+            ipAddress: ipAddress || null,
+            userAgent: userAgent || null,
+          },
+        });
+
+        return {
+          success: true,
+          status: NfcScanStatus.SUCCESS,
+          action: "OVERTIME_START",
+          message: `Overtime work session initiated at ${formatISTTime(now)} IST. Verified post-10 PM work recorded for review.`,
+          userName: user.name,
+          tagName: tag.name,
+          timestamp: formatISTTime(now) || undefined,
+          currentState: AttendanceState.OVERTIME_WORKING,
+          record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }),
+        };
+      }
+
+      // Regular daytime check-in before 10 PM
       if (existing && existing.checkIn && existing.checkOut) {
         await tx.nfcScanLog.create({
           data: {
@@ -554,7 +1086,6 @@ export async function processNfcTap(params: {
         };
       }
 
-      // Scenario: Already checked in
       if (existing && existing.checkIn) {
         await tx.nfcScanLog.create({
           data: {
@@ -580,7 +1111,7 @@ export async function processNfcTap(params: {
         };
       }
 
-      // Successful Check-In
+      // Successful Regular Check-In
       let record;
       const checkInNotes = `[NFC Check-In: ${tag.name}]`;
       if (existing) {
@@ -589,6 +1120,7 @@ export async function processNfcTap(params: {
           data: {
             checkIn: now,
             status: AttendanceStatus.PRESENT,
+            currentState: AttendanceState.WORKING,
             notes: existing.notes ? `${existing.notes} ${checkInNotes}` : checkInNotes,
           },
           include: {
@@ -602,6 +1134,7 @@ export async function processNfcTap(params: {
             date: shiftDate,
             checkIn: now,
             status: AttendanceStatus.PRESENT,
+            currentState: AttendanceState.WORKING,
             notes: checkInNotes,
           },
           include: {
@@ -610,13 +1143,18 @@ export async function processNfcTap(params: {
         });
       }
 
-      // Update tag's last scanned timestamp
-      await tx.nfcTag.update({
-        where: { id: tag.id },
-        data: { lastScannedAt: now },
+      // Create initial REGULAR_WORK interval
+      await tx.attendanceInterval.create({
+        data: {
+          attendanceId: record.id,
+          userId: user.id,
+          type: AttendanceIntervalType.REGULAR_WORK,
+          startTime: now,
+          isPaid: true,
+        },
       });
 
-      // Record successful scan log
+      await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
       const scanLog = await tx.nfcScanLog.create({
         data: {
           tagId: tag.id,
@@ -633,134 +1171,193 @@ export async function processNfcTap(params: {
         success: true,
         status: NfcScanStatus.SUCCESS,
         action: "CHECK_IN",
-        message: `Welcome, ${user.name}! Checked in successfully via ${tag.name}.`,
+        message: `Welcome, ${user.name}! Checked in successfully via ${tag.name}. Active working state.`,
         userName: user.name,
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
+        currentState: AttendanceState.WORKING,
         record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }),
       };
-    } else {
-      // CHECK_OUT_ONLY (e.g. Office Exit Door)
-      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findFirst({
-        where: {
-          userId: user.id,
-          checkIn: { gte: new Date(now.getTime() - ATTENDANCE_POLICY.maxOpenShiftMinutes * 60000), lte: now },
-        },
-        orderBy: { checkIn: "desc" },
-      });
+    }
 
-      // Scenario: No active check-in found
-      if (!existing || !existing.checkIn) {
-        await tx.nfcScanLog.create({
-          data: {
-            tagId: tag.id,
-            userId: user.id,
-            action: tag.action,
-            status: NfcScanStatus.REJECTED,
-            reason: "No check-in within the 24-hour pairing window; correction required for older punches",
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-        });
+    // 4. CHECK_OUT_ONLY (Office Exit Door)
+    const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findFirst({
+      where: {
+        userId: user.id,
+        checkIn: { gte: new Date(now.getTime() - ATTENDANCE_POLICY.maxOpenShiftMinutes * 60000), lte: now },
+      },
+      orderBy: { checkIn: "desc" },
+    });
 
-        return {
-          success: false,
-          status: NfcScanStatus.REJECTED,
-          action: "CHECK_OUT",
-          message: "No shift within 24 hours. Check in first or request an attendance correction.",
-          userName: user.name,
-          tagName: tag.name,
-        };
-      }
-
-      // Scenario: Already checked out
-      if (existing.checkOut) {
-        await tx.nfcScanLog.create({
-          data: {
-            tagId: tag.id,
-            userId: user.id,
-            action: tag.action,
-            status: NfcScanStatus.DUPLICATE,
-            reason: "Already checked out today",
-            attendanceId: existing.id,
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-        });
-
-        return {
-          success: false,
-          status: NfcScanStatus.DUPLICATE,
-          action: "CHECK_OUT",
-          message: "You have already checked out today.",
-          userName: user.name,
-          tagName: tag.name,
-          timestamp: formatISTTime(existing.checkOut) || undefined,
-        };
-      }
-
-      // Successful Check-Out
-      const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
-      const durationMins = Math.max(0, Math.floor(diffMs / 60000));
-
-      let newStatus: AttendanceStatus = existing.status;
-      let durationAudit = "";
-      if (durationMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
-        if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
-          newStatus = AttendanceStatus.HALF_DAY;
-        } else {
-          durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(durationMins / 60)}h ${durationMins % 60}m - Pending Founder Review]`;
-        }
-      }
-
-      const checkOutNotes = `[NFC Check-Out: ${tag.name}]${durationAudit}`;
-      const updated = await tx.attendance.update({
-        where: { id: existing.id },
-        data: {
-          checkOut: now,
-          durationMinutes: durationMins,
-          status: newStatus,
-          notes: existing.notes ? `${existing.notes} ${checkOutNotes}` : checkOutNotes,
-        },
-        include: {
-          user: { select: { id: true, name: true, email: true, role: true } },
-        },
-      });
-
-      // Update tag's last scanned timestamp
-      await tx.nfcTag.update({
-        where: { id: tag.id },
-        data: { lastScannedAt: now },
-      });
-
-      // Record successful scan log
-      const scanLog = await tx.nfcScanLog.create({
+    if (!existing || !existing.checkIn) {
+      await tx.nfcScanLog.create({
         data: {
           tagId: tag.id,
           userId: user.id,
           action: tag.action,
-          status: NfcScanStatus.SUCCESS,
-          attendanceId: updated.id,
+          status: NfcScanStatus.REJECTED,
+          reason: "No active check-in within the pairing window",
           ipAddress: ipAddress || null,
           userAgent: userAgent || null,
         },
       });
 
-      const hours = Math.floor(durationMins / 60);
-      const mins = durationMins % 60;
-      const durationStr = `${hours}h ${mins}m`;
-
       return {
-        success: true,
-        status: NfcScanStatus.SUCCESS,
+        success: false,
+        status: NfcScanStatus.REJECTED,
         action: "CHECK_OUT",
-        message: `Goodbye, ${user.name}! Checked out successfully via ${tag.name}. Total time: ${durationStr}.`,
+        message: "No active check-in found within 24 hours. Please check in first at your desk.",
         userName: user.name,
         tagName: tag.name,
-        timestamp: formatISTTime(now) || undefined,
-        durationMinutes: durationMins,
-        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
       };
     }
+
+    if (existing.checkOut && existing.currentState === AttendanceState.CHECKED_OUT) {
+      await tx.nfcScanLog.create({
+        data: {
+          tagId: tag.id,
+          userId: user.id,
+          action: tag.action,
+          status: NfcScanStatus.DUPLICATE,
+          reason: "Already checked out today",
+          attendanceId: existing.id,
+          ipAddress: ipAddress || null,
+          userAgent: userAgent || null,
+        },
+      });
+
+      return {
+        success: false,
+        status: NfcScanStatus.DUPLICATE,
+        action: "CHECK_OUT",
+        message: "You have already completed check-out for today.",
+        userName: user.name,
+        tagName: tag.name,
+        timestamp: formatISTTime(existing.checkOut) || undefined,
+      };
+    }
+
+    // Close any active open interval
+    const openInterval = await tx.attendanceInterval.findFirst({
+      where: { attendanceId: existing.id, endTime: null },
+      orderBy: { startTime: "desc" },
+    });
+
+    if (openInterval) {
+      const intervalDur = Math.max(1, Math.floor((now.getTime() - new Date(openInterval.startTime).getTime()) / 60000));
+      await tx.attendanceInterval.update({
+        where: { id: openInterval.id },
+        data: {
+          endTime: now,
+          durationMins: intervalDur,
+        },
+      });
+    }
+
+    // If closing an overtime session, update open OvertimeEntry
+    if (existing.currentState === AttendanceState.OVERTIME_WORKING) {
+      const openOt = await tx.overtimeEntry.findFirst({
+        where: { attendanceId: existing.id, endTime: null },
+        orderBy: { startTime: "desc" },
+      });
+
+      if (openOt) {
+        const otDur = Math.max(1, Math.floor((now.getTime() - new Date(openOt.startTime).getTime()) / 60000));
+        const rate = Number(openOt.hourlyRate);
+        const earned = new Prisma.Decimal((otDur / 60) * rate).toDecimalPlaces(2);
+        await tx.overtimeEntry.update({
+          where: { id: openOt.id },
+          data: {
+            endTime: now,
+            durationMins: otDur,
+            overtimePay: earned,
+          },
+        });
+      }
+    }
+
+    // Sum all intervals by type
+    const allIntervals = await tx.attendanceInterval.findMany({
+      where: { attendanceId: existing.id },
+    });
+
+    let regMins = 0;
+    let lunchMins = 0;
+    let breakMins = 0;
+    let otMins = 0;
+
+    for (const inv of allIntervals) {
+      const d = inv.durationMins || 0;
+      if (inv.type === AttendanceIntervalType.REGULAR_WORK) regMins += d;
+      else if (inv.type === AttendanceIntervalType.LUNCH) lunchMins += d;
+      else if (inv.type === AttendanceIntervalType.BREAK) breakMins += d;
+      else if (inv.type === AttendanceIntervalType.OVERTIME) otMins += d;
+    }
+
+    const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
+    const totalDurationMins = Math.max(0, Math.floor(diffMs / 60000));
+
+    let newStatus: AttendanceStatus = existing.status;
+    let durationAudit = "";
+    if (regMins < ATTENDANCE_POLICY.halfDayThresholdMinutes && existing.status === AttendanceStatus.PRESENT) {
+      if (ATTENDANCE_POLICY.enableAutoHalfDayDowngrade) {
+        newStatus = AttendanceStatus.HALF_DAY;
+      } else {
+        durationAudit = ` [SUB_THRESHOLD_DURATION: ${Math.floor(regMins / 60)}h ${regMins % 60}m - Pending Founder Review]`;
+      }
+    }
+
+    const checkOutNotes = `[NFC Check-Out: ${tag.name}]${durationAudit}`;
+    const updated = await tx.attendance.update({
+      where: { id: existing.id },
+      data: {
+        checkOut: now,
+        durationMinutes: totalDurationMins,
+        regularMinutes: regMins,
+        lunchMinutes: lunchMins,
+        breakMinutes: breakMins,
+        overtimeMinutes: otMins,
+        status: newStatus,
+        currentState: AttendanceState.CHECKED_OUT,
+        notes: existing.notes ? `${existing.notes} ${checkOutNotes}` : checkOutNotes,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+        intervals: { orderBy: { startTime: "asc" } },
+      },
+    });
+
+    await tx.nfcTag.update({ where: { id: tag.id }, data: { lastScannedAt: now } });
+    const scanLog = await tx.nfcScanLog.create({
+      data: {
+        tagId: tag.id,
+        userId: user.id,
+        action: tag.action,
+        status: NfcScanStatus.SUCCESS,
+        attendanceId: updated.id,
+        ipAddress: ipAddress || null,
+        userAgent: userAgent || null,
+      },
+    });
+
+    const hours = Math.floor(totalDurationMins / 60);
+    const mins = totalDurationMins % 60;
+
+    return {
+      success: true,
+      status: NfcScanStatus.SUCCESS,
+      action: "CHECK_OUT",
+      message: `Goodbye, ${user.name}! Checked out successfully via ${tag.name}. Total shift: ${hours}h ${mins}m (Work: ${Math.floor(regMins / 60)}h ${regMins % 60}m, Lunch: ${lunchMins}m, Break: ${breakMins}m, OT: ${otMins}m).`,
+      userName: user.name,
+      tagName: tag.name,
+      timestamp: formatISTTime(now) || undefined,
+      durationMinutes: totalDurationMins,
+      currentState: AttendanceState.CHECKED_OUT,
+      regularMinutes: regMins,
+      lunchMinutesUsed: lunchMins,
+      breakMinutesUsed: breakMins,
+      overtimeMinutes: otMins,
+      record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+    };
   });
 }
