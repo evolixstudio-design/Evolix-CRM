@@ -55,6 +55,7 @@ export interface TodayAttendanceStatus {
   regularMinutes: number;
   lunchMinutesUsed: number;
   lunchMinutesRemaining: number;
+  hasTakenLunchToday: boolean;
   breakMinutesUsed: number;
   breakMinutesRemaining: number;
   overtimeMinutes: number;

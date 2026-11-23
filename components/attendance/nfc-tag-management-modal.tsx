@@ -48,11 +48,12 @@ export function NfcTagManagementModal({
 
   // Form State for New Tag
   const [name, setName] = React.useState("");
-  const [action, setAction] = React.useState<"CHECK_IN_ONLY" | "CHECK_OUT_ONLY" | "LUNCH_TOGGLE" | "BREAK_TOGGLE">("CHECK_IN_ONLY");
+  const [action, setAction] = React.useState<"CHECK_IN_ONLY" | "CHECK_OUT_ONLY" | "LUNCH_TOGGLE" | "BREAK_TOGGLE" | "BREAK_LUNCH_COMBINED">("CHECK_IN_ONLY");
   const [location, setLocation] = React.useState("");
   const [assignedUserId, setAssignedUserId] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [copiedUrlTagId, setCopiedUrlTagId] = React.useState<string | null>(null);
 
   const fetchTags = React.useCallback(async () => {
     setIsLoading(true);
@@ -104,9 +105,17 @@ export function NfcTagManagementModal({
     setTimeout(() => setCopiedToken(null), 2500);
   };
 
-  const handleWriteNdefTag = async (tag: NfcTagItem) => {
+  const handleCopyNdefUrl = (tag: NfcTagItem) => {
+    const host = typeof window !== "undefined" ? window.location.origin : "https://crm.evolix-studio.in";
+    const fullUrl = tag.url || `${host}/attendance/nfc/${tag.token}`;
+    navigator.clipboard.writeText(fullUrl);
+    setCopiedUrlTagId(tag.id);
+    setTimeout(() => setCopiedUrlTagId(null), 2500);
+  };
+
+  const handleWriteNdefTag = async (tag: NfcTagItem, mode: "URL" | "TEXT" = "URL") => {
     if (typeof window === "undefined" || !("NDEFReader" in window)) {
-      alert("Web NFC writing is supported in Chrome for Android. On PC or iOS, copy the NDEF Text Identifier and write it to the sticker using NFC Tools (Add record -> Text).");
+      alert(`Web NFC writing is supported in Chrome for Android. On PC or iOS, copy the ${mode === "URL" ? "URL" : "Text"} and write it to the sticker using NFC Tools.`);
       return;
     }
 
@@ -116,19 +125,33 @@ export function NfcTagManagementModal({
     try {
       // @ts-ignore
       const ndef = new window.NDEFReader();
-      await ndef.write({
-        records: [
-          {
-            recordType: "text",
-            data: tag.token,
-          },
-        ],
-      });
+      const host = typeof window !== "undefined" ? window.location.origin : "https://crm.evolix-studio.in";
+      const targetUrl = tag.url || `${host}/attendance/nfc/${tag.token}`;
+
+      if (mode === "URL") {
+        await ndef.write({
+          records: [
+            {
+              recordType: "url",
+              data: targetUrl,
+            },
+          ],
+        });
+      } else {
+        await ndef.write({
+          records: [
+            {
+              recordType: "text",
+              data: tag.token,
+            },
+          ],
+        });
+      }
 
       setWriteFeedback({
         tagId: tag.id,
         success: true,
-        message: `Tag "${tag.name}" programmed successfully as an NDEF Text record! Do NOT permanently lock the tag.`,
+        message: `Tag "${tag.name}" programmed successfully as an NDEF ${mode} record! Android phones can now tap it directly. Do NOT permanently lock the tag.`,
       });
 
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
@@ -374,7 +397,9 @@ export function NfcTagManagementModal({
                           <Badge
                             variant="outline"
                             className={`text-[10px] font-bold ${
-                              tag.action === "CHECK_IN_ONLY"
+                              tag.action === "BREAK_LUNCH_COMBINED"
+                                ? "border-amber-300 text-amber-800 bg-amber-50"
+                                : tag.action === "CHECK_IN_ONLY"
                                 ? "border-emerald-200 text-emerald-700 bg-emerald-50"
                                 : tag.action === "CHECK_OUT_ONLY"
                                 ? "border-rose-200 text-rose-700 bg-rose-50"
@@ -383,7 +408,9 @@ export function NfcTagManagementModal({
                                 : "border-sky-200 text-sky-700 bg-sky-50"
                             }`}
                           >
-                            {tag.action === "CHECK_IN_ONLY"
+                            {tag.action === "BREAK_LUNCH_COMBINED"
+                              ? "LUNCH & BREAK (2-IN-1)"
+                              : tag.action === "CHECK_IN_ONLY"
                               ? "CHECK-IN"
                               : tag.action === "CHECK_OUT_ONLY"
                               ? "CHECK-OUT"
@@ -400,7 +427,7 @@ export function NfcTagManagementModal({
 
                         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           {tag.location && <span className="font-medium text-slate-700 dark:text-slate-300">📍 {tag.location}</span>}
-                          <span>{tag.description || (tag.action === "CHECK_IN_ONLY" ? "Desk Tag" : tag.action === "CHECK_OUT_ONLY" ? "Office Exit Tag" : tag.action === "LUNCH_TOGGLE" ? "Cafeteria Lunch Tag" : "Break Room Tag")}</span>
+                          <span>{tag.description || (tag.action === "CHECK_IN_ONLY" ? "Desk Tag" : tag.action === "CHECK_OUT_ONLY" ? "Office Exit Tag" : tag.action === "BREAK_LUNCH_COMBINED" ? "Cafeteria 2-in-1 Tag" : tag.action === "LUNCH_TOGGLE" ? "Cafeteria Lunch Tag" : "Break Room Tag")}</span>
                         </div>
                       </div>
 
@@ -455,58 +482,93 @@ export function NfcTagManagementModal({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleCopyNdefText(tag.token)}
-                          className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-slate-300"
-                          title="Copy opaque token to paste into NFC Tools (Text record)"
-                        >
-                          {copiedToken === tag.token ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              <span className="text-emerald-600 font-bold">Copied Text!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              <span>Copy NDEF Text</span>
-                            </>
-                          )}
-                        </Button>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleCopyNdefUrl(tag)}
+                            className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-slate-300"
+                            title="Copy full URL to write as NDEF URL in NFC Tools (instant mobile browser launch)"
+                          >
+                            {copiedUrlTagId === tag.id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                <span className="text-emerald-600 font-bold">Copied URL!</span>
+                              </>
+                            ) : (
+                              <>
+                                <ExternalLink className="h-3.5 w-3.5 text-orange-500" />
+                                <span>Copy NDEF URL</span>
+                              </>
+                            )}
+                          </Button>
 
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleWriteNdefTag(tag)}
-                          disabled={writingTagId === tag.id}
-                          className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-orange-300 text-orange-700 bg-orange-50/50 hover:bg-orange-100"
-                          title="Program this physical tag directly via Web NFC on Android"
-                        >
-                          <Smartphone className={`h-3.5 w-3.5 ${writingTagId === tag.id ? "animate-bounce" : ""}`} />
-                          <span>{writingTagId === tag.id ? "Hold Tag..." : "Write Tag (NFC)"}</span>
-                        </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleCopyNdefText(tag.token)}
+                            className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-medium border-slate-300"
+                            title="Copy opaque token to paste into NFC Tools (Text record)"
+                          >
+                            {copiedToken === tag.token ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                <span className="text-emerald-600 font-bold">Copied Token!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                <span>Copy Token</span>
+                              </>
+                            )}
+                          </Button>
+                        </div>
 
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleRotateToken(tag.id, tag.name)}
-                          className="text-xs h-8 px-2.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                          title="Rotate Token"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        </Button>
+                        <div className="flex items-center justify-between gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleWriteNdefTag(tag, "URL")}
+                            disabled={writingTagId === tag.id}
+                            className="text-xs h-8 flex-1 flex items-center justify-center gap-1.5 font-bold border-orange-300 text-orange-700 bg-orange-50 hover:bg-orange-100"
+                            title="Program this physical tag as NDEF URL directly via Web NFC on Android"
+                          >
+                            <Smartphone className={`h-3.5 w-3.5 ${writingTagId === tag.id ? "animate-bounce text-orange-600" : ""}`} />
+                            <span>{writingTagId === tag.id ? "Hold Tag..." : "Write URL (NFC)"}</span>
+                          </Button>
 
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteTag(tag)}
-                          className="text-xs h-8 px-2.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                          title="Delete Tag"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleWriteNdefTag(tag, "TEXT")}
+                            disabled={writingTagId === tag.id}
+                            className="text-xs h-8 px-3 flex items-center justify-center gap-1 font-medium border-slate-200 text-slate-700 hover:bg-slate-100"
+                            title="Write as NDEF Text"
+                          >
+                            <span>Write Text</span>
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRotateToken(tag.id, tag.name)}
+                            className="text-xs h-8 px-2 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                            title="Rotate Token"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDeleteTag(tag)}
+                            className="text-xs h-8 px-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                            title="Delete Tag"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -544,6 +606,7 @@ export function NfcTagManagementModal({
                   options={[
                     { label: "CHECK_IN_ONLY (Desk Check-In)", value: "CHECK_IN_ONLY" },
                     { label: "CHECK_OUT_ONLY (Office Exit)", value: "CHECK_OUT_ONLY" },
+                    { label: "BREAK_LUNCH_COMBINED (Cafeteria 2-in-1 Lunch & Break)", value: "BREAK_LUNCH_COMBINED" },
                     { label: "LUNCH_TOGGLE (Shared 60m Lunch Tag)", value: "LUNCH_TOGGLE" },
                     { label: "BREAK_TOGGLE (Shared 30m Break Tag)", value: "BREAK_TOGGLE" },
                   ]}

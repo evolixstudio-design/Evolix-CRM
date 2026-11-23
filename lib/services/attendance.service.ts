@@ -212,6 +212,7 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
       regularMinutes: 0,
       lunchMinutesUsed: 0,
       lunchMinutesRemaining: ATTENDANCE_POLICY.lunchDailyAllowanceMinutes,
+      hasTakenLunchToday: false,
       breakMinutesUsed: 0,
       breakMinutesRemaining: ATTENDANCE_POLICY.breakDailyAllowanceMinutes,
       overtimeMinutes: 0,
@@ -245,7 +246,12 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
     }
   }
 
-  const lunchMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - lunchMinutesUsed);
+  const hasTakenLunchToday = intervals.some(
+    (i) => i.type === "LUNCH" && i.endTime !== null
+  );
+  const lunchMinutesRemaining = hasTakenLunchToday
+    ? 0
+    : Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - lunchMinutesUsed);
   const breakMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - breakMinutesUsed);
 
   return {
@@ -259,6 +265,7 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
     regularMinutes: formatted.regularMinutes,
     lunchMinutesUsed,
     lunchMinutesRemaining,
+    hasTakenLunchToday,
     breakMinutesUsed,
     breakMinutesRemaining,
     overtimeMinutes: formatted.overtimeMinutes,

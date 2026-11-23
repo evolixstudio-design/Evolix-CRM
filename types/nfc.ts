@@ -51,7 +51,8 @@ export type NfcTapActionType =
   | "BREAK_START"
   | "BREAK_END"
   | "OVERTIME_START"
-  | "OVERTIME_END";
+  | "OVERTIME_END"
+  | "CHOICE_REQUIRED";
 
 export interface NfcTapResponse {
   success: boolean;
@@ -69,6 +70,8 @@ export interface NfcTapResponse {
   breakMinutesRemaining?: number;
   overtimeMinutes?: number;
   regularMinutes?: number;
+  requiresChoice?: boolean;
+  hasTakenLunchToday?: boolean;
   record?: any;
   error?: string;
 }
@@ -92,6 +95,7 @@ export interface NfcTagStatusResponse {
     canCheckOut: boolean;
     canLunchToggle?: boolean;
     canBreakToggle?: boolean;
+    canBreakLunchCombined?: boolean;
   };
   error?: string;
 }

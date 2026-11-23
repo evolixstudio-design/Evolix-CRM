@@ -1473,6 +1473,7 @@ enum NfcTagAction {
   CHECK_OUT_ONLY
   LUNCH_TOGGLE
   BREAK_TOGGLE
+  BREAK_LUNCH_COMBINED
 }
 
 enum NfcScanStatus {

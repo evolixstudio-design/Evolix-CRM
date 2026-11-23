@@ -399,7 +399,9 @@ export default function AttendancePage() {
                     Paid Lunch (60m):
                   </span>
                   <span className="font-bold text-amber-300">
-                    {todayStatus.lunchMinutesUsed || 0}m used ({todayStatus.lunchMinutesRemaining ?? 60}m left)
+                    {todayStatus.hasTakenLunchToday
+                      ? `${todayStatus.lunchMinutesUsed || 0}m used (Completed • 1/1 taken)`
+                      : `${todayStatus.lunchMinutesUsed || 0}m used (${todayStatus.lunchMinutesRemaining ?? 60}m left)`}
                   </span>
                 </div>
                 <div className="bg-[#1c1917]/80 border border-[#3d3731] px-3 py-2 rounded-xl flex items-center justify-between">

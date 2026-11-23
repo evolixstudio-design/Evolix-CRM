@@ -22,6 +22,13 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
   const [status, setStatus] = React.useState<"IDLE" | "STARTING" | "LISTENING" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
   const [result, setResult] = React.useState<NfcTapResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [choicePrompt, setChoicePrompt] = React.useState<{
+    token: string;
+    hasTakenLunchToday?: boolean;
+    breakMinutesRemaining?: number;
+    lunchMinutesUsed?: number;
+    breakMinutesUsed?: number;
+  } | null>(null);
   const controller = React.useRef<AbortController | null>(null);
   const busy = React.useRef(false);
   const mounted = React.useRef(true);
@@ -32,6 +39,34 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
     return () => { mounted.current = false; controller.current?.abort(); };
   }, []);
 
+  const handleSelectBreakChoice = async (choice: "LUNCH" | "BREAK") => {
+    if (!choicePrompt) return;
+    const currentToken = choicePrompt.token;
+    setChoicePrompt(null);
+    setStatus("PROCESSING");
+    setError(null);
+    try {
+      const response = await fetch("/api/attendance/nfc/tap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: currentToken, breakChoice: choice }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.data) {
+        throw new Error(payload.error?.message || payload.data?.message || "The attendance punch was rejected.");
+      }
+      if (!mounted.current) return;
+      setResult(payload.data);
+      setStatus("SUCCESS");
+      onAttendanceUpdated?.();
+    } catch (failure) {
+      if (mounted.current) {
+        setError(failure instanceof Error ? failure.message : "Failed to record break choice.");
+        setStatus("ERROR");
+      }
+    }
+  };
+
   const start = async () => {
     if (busy.current || !currentUser) return;
     busy.current = true;
@@ -40,6 +75,7 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
     controller.current = scanController;
     setError(null);
     setResult(null);
+    setChoicePrompt(null);
     setStatus("STARTING");
     try {
       const Reader = (window as unknown as { NDEFReader: new () => NfcReader }).NDEFReader;
@@ -51,14 +87,25 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
       };
       reader.onreading = async (event) => {
         if (scanController.signal.aborted) return;
-        // One hardware read per explicit scan; do not navigate or accept URL/serial-number fallbacks.
         scanController.abort();
         try {
+          let token: string | null = null;
           const textRecord = event.message.records.find((record) => record.recordType === "text");
-          if (!textRecord) throw new Error("This is a legacy or unsupported tag. Ask an administrator to program an NDEF text tag.");
-          const text = new TextDecoder(textRecord.encoding || "utf-8").decode(textRecord.data);
-          const token = (text.startsWith("EVOLIX:TAG:") ? text.slice("EVOLIX:TAG:".length) : text).trim();
-          if (!/^[A-Za-z0-9_-]{1,256}$/.test(token)) throw new Error("The tag identifier is invalid.");
+          const urlRecord = event.message.records.find((record) => record.recordType === "url");
+
+          if (textRecord) {
+            const text = new TextDecoder(textRecord.encoding || "utf-8").decode(textRecord.data);
+            token = (text.startsWith("EVOLIX:TAG:") ? text.slice("EVOLIX:TAG:".length) : text).trim();
+          } else if (urlRecord) {
+            const url = new TextDecoder().decode(urlRecord.data);
+            const match = url.match(/\/attendance\/nfc\/([A-Za-z0-9_-]+)/);
+            if (match) token = match[1];
+          }
+
+          if (!token || !/^[A-Za-z0-9_-]{1,256}$/.test(token)) {
+            throw new Error("Could not detect a valid Evolix NFC tag. Ensure tag has a registered token or URL.");
+          }
+
           if (!mounted.current) return;
           setStatus("PROCESSING");
           const response = await fetch("/api/attendance/nfc/tap", {
@@ -69,6 +116,20 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
             throw new Error(payload.error?.message || payload.data?.message || "The attendance punch was rejected.");
           }
           if (!mounted.current) return;
+
+          // If combined tag requires choosing Lunch vs Break
+          if (payload.data.requiresChoice) {
+            setChoicePrompt({
+              token,
+              hasTakenLunchToday: payload.data.hasTakenLunchToday,
+              breakMinutesRemaining: payload.data.breakMinutesRemaining,
+              lunchMinutesUsed: payload.data.lunchMinutesUsed,
+              breakMinutesUsed: payload.data.breakMinutesUsed,
+            });
+            setStatus("IDLE");
+            return;
+          }
+
           setResult(payload.data);
           setStatus("SUCCESS");
           onAttendanceUpdated?.();
@@ -98,13 +159,87 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
         <Radio className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
         <div>
           <h3 className="font-semibold">Smart NFC Attendance</h3>
-          <p className="text-sm text-muted-foreground">Scan your assigned desk, shared lunch tag (60m), break tag (30m), or office exit.</p>
+          <p className="text-sm text-muted-foreground">Scan your assigned desk, shared cafeteria 2-in-1 lunch/break tag, or office exit.</p>
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        {supported ? "Compatible Web NFC is active. Start scanner and tap any registered Evolix NDEF text tag to record punches touchlessly."
+        {supported ? "Compatible Web NFC is active. Start scanner and tap any registered Evolix NFC tag (NDEF Text or URL format) to record punches touchlessly."
           : "Web NFC is unavailable in this browser. Use a compatible Android device with Chrome or request an authorized manual punch."}
       </p>
+
+      {/* Choice Prompt Modal / Card */}
+      {choicePrompt && (
+        <div className="p-4 bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 rounded-2xl space-y-3 animate-in fade-in zoom-in-95 duration-200">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <h4 className="font-bold text-sm text-amber-950 dark:text-amber-200">Cafeteria Tag Detected: Choose Break Type</h4>
+          </div>
+          <p className="text-xs text-amber-900/80 dark:text-amber-300/80">
+            Please choose which break session you want to start. Employees cannot take both breaks simultaneously.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            {/* Lunch Option */}
+            <Button
+              type="button"
+              disabled={choicePrompt.hasTakenLunchToday}
+              onClick={() => handleSelectBreakChoice("LUNCH")}
+              className={`h-auto py-3 px-4 flex flex-col items-start text-left justify-start gap-1 rounded-xl transition-all ${
+                choicePrompt.hasTakenLunchToday
+                  ? "opacity-50 cursor-not-allowed bg-slate-200 text-slate-500 hover:bg-slate-200"
+                  : "bg-amber-500 hover:bg-amber-600 text-white shadow-sm shadow-amber-500/20"
+              }`}
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="font-bold text-xs flex items-center gap-1.5">
+                  <Utensils className="h-3.5 w-3.5" />
+                  Lunch Break (60m)
+                </span>
+                <Badge variant="outline" className={`text-[9px] ${choicePrompt.hasTakenLunchToday ? "border-slate-300 text-slate-500" : "border-white/40 text-white"}`}>
+                  {choicePrompt.hasTakenLunchToday ? "Used Today" : "Single Session"}
+                </Badge>
+              </div>
+              <span className="text-[10px] text-white/90">
+                {choicePrompt.hasTakenLunchToday
+                  ? "Already completed today (1 session max)"
+                  : "Paid daily lunch allowance"}
+              </span>
+            </Button>
+
+            {/* Short Break Option */}
+            <Button
+              type="button"
+              onClick={() => handleSelectBreakChoice("BREAK")}
+              className="h-auto py-3 px-4 flex flex-col items-start text-left justify-start gap-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm shadow-sky-600/20"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="font-bold text-xs flex items-center gap-1.5">
+                  <Coffee className="h-3.5 w-3.5" />
+                  Short Break (30m)
+                </span>
+                <Badge variant="outline" className="text-[9px] border-white/40 text-white">
+                  {choicePrompt.breakMinutesRemaining ?? 30}m Left
+                </Badge>
+              </div>
+              <span className="text-[10px] text-white/90">
+                Cumulative allowance • Remaining time preserved
+              </span>
+            </Button>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setChoicePrompt(null)}
+              className="text-xs text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div role="status" aria-live="polite" className="text-sm">
         {status === "LISTENING" && (
           <div className="flex items-center gap-2 text-primary font-medium">
@@ -112,7 +247,7 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-orange-500"></span>
             </span>
-            <span>Listening for Evolix NDEF tag (Desk, Lunch, Break, Exit)...</span>
+            <span>Listening for Evolix NFC tag (Desk, Cafeteria 2-in-1, Exit)...</span>
           </div>
         )}
         {status === "PROCESSING" && "Recording attendance punch on server..."}

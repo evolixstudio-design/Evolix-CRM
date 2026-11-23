@@ -26,7 +26,7 @@ export const fetchCache = "force-no-store";
 
 interface PageProps {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ test?: string }>;
+  searchParams?: Promise<{ test?: string; choice?: string }>;
 }
 
 export default async function NfcTapPage({ params, searchParams }: PageProps) {
@@ -34,6 +34,9 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
   const resolvedSearchParams = await searchParams;
   const token = resolvedParams?.token ? decodeURIComponent(resolvedParams.token).trim() : "";
   const isTestMode = resolvedSearchParams?.test === "true";
+  const breakChoice = resolvedSearchParams?.choice === "LUNCH" || resolvedSearchParams?.choice === "BREAK"
+    ? (resolvedSearchParams.choice as "LUNCH" | "BREAK")
+    : undefined;
 
   const headersList = await headers();
   const ipAddress =
@@ -58,6 +61,7 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
         token,
         ipAddress,
         userAgent,
+        breakChoice,
       });
     } catch (err: any) {
       errorMessage = err?.message || "An unexpected error occurred processing your NFC tap.";
@@ -67,11 +71,12 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
   const isSuccess = tapResult?.status === "SUCCESS";
   const isDuplicate = tapResult?.status === "DUPLICATE";
   const isRejected = tapResult?.status === "REJECTED";
+  const requiresChoice = !!tapResult?.requiresChoice;
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-slate-900 flex flex-col justify-between p-4 sm:p-6 font-sans">
-      {/* Auto-redirect meta fallback for complete reliability across all mobile browsers */}
-      {(isSuccess || isDuplicate) && (
+      {/* Auto-redirect meta fallback for complete reliability across all mobile browsers (only when no interactive choice pending) */}
+      {(isSuccess || isDuplicate) && !requiresChoice && (
         <head>
           <meta httpEquiv="refresh" content="3;url=/attendance" />
         </head>
@@ -124,8 +129,111 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
             </div>
           )}
 
-          {/* STATE 2: Tap Processed (Success or Duplicate) */}
-          {user && tapResult && (
+          {/* STATE 2A: Interactive Break Selection (Combined Tag Scanned While Working) */}
+          {user && tapResult && requiresChoice && (
+            <div className="py-2 space-y-5">
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-50 to-orange-50 border border-amber-200 flex items-center justify-center text-amber-600 shadow-md shadow-amber-500/10">
+                  <Sparkles className="h-8 w-8 text-amber-600" />
+                </div>
+                <div className="space-y-1">
+                  <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wider border-amber-200 text-amber-700 bg-amber-50/50">
+                    Break Selection
+                  </Badge>
+                  <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                    Choose Break Type
+                  </h2>
+                  <p className="text-xs text-slate-600 font-medium max-w-xs mx-auto">
+                    {tapResult.message}
+                  </p>
+                </div>
+              </div>
+
+              {/* Options */}
+              <div className="space-y-3 pt-1">
+                {/* Lunch Option */}
+                {tapResult.hasTakenLunchToday ? (
+                  <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/80 opacity-60 flex items-center justify-between cursor-not-allowed">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-slate-200 text-slate-500 flex items-center justify-center shrink-0">
+                        <Utensils className="h-5 w-5" />
+                      </div>
+                      <div className="text-left">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-700">Lunch Break</span>
+                          <Badge variant="outline" className="text-[9px] border-slate-300 text-slate-500 bg-slate-100">
+                            Already Used Today
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">1 session max per day • Unused time does not remain</p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    href={`/attendance/nfc/${encodeURIComponent(token)}?choice=LUNCH`}
+                    className="p-4 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50/80 to-orange-50/60 hover:border-orange-400 hover:shadow-md transition-all flex items-center justify-between group block"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm shadow-amber-500/30 shrink-0">
+                        <Utensils className="h-5 w-5" />
+                      </div>
+                      <div className="text-left">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900 group-hover:text-orange-600 transition-colors">Lunch Break</span>
+                          <Badge className="text-[9px] bg-amber-500 text-white hover:bg-amber-600">60 Min</Badge>
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5">Paid 60-minute daily allowance (single daily session)</p>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-orange-500 group-hover:translate-x-0.5 transition-transform" />
+                  </Link>
+                )}
+
+                {/* Short Break Option */}
+                <Link
+                  href={`/attendance/nfc/${encodeURIComponent(token)}?choice=BREAK`}
+                  className="p-4 rounded-2xl border-2 border-sky-200 bg-gradient-to-r from-sky-50/80 to-blue-50/60 hover:border-sky-400 hover:shadow-md transition-all flex items-center justify-between group block"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-sky-500 to-blue-500 text-white flex items-center justify-center shadow-sm shadow-sky-500/30 shrink-0">
+                      <Coffee className="h-5 w-5" />
+                    </div>
+                    <div className="text-left">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900 group-hover:text-sky-600 transition-colors">Short Break</span>
+                        <Badge className="text-[9px] bg-sky-500 text-white hover:bg-sky-600">
+                          {tapResult.breakMinutesRemaining ?? 30}m Left
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        {tapResult.breakMinutesRemaining ?? 30}m remaining of daily 30m paid allowance
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-sky-500 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+              </div>
+
+              {/* Notice */}
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl text-[11px] text-slate-500 text-center">
+                Employees cannot take both breaks simultaneously. Returning tap automatically resumes active work.
+              </div>
+
+              {/* Cancel button */}
+              <div className="pt-1">
+                <Link
+                  href="/attendance"
+                  className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <span>Cancel / Return to Dashboard</span>
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* STATE 2B: Tap Processed (Success or Duplicate) */}
+          {user && tapResult && !requiresChoice && (
             <div className="py-2 space-y-5">
               {/* Status Graphic & Headline */}
               <div className="flex flex-col items-center text-center space-y-3">
