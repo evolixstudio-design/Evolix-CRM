@@ -9,8 +9,9 @@ import {
   AttendanceFilterOptions,
   PaginatedAttendanceResponse,
   AttendanceStatusType,
+  AttendanceStateType,
 } from "@/types/attendance";
-import { ActivityAction, AttendanceStatus, EntityType, Prisma } from "@prisma/client";
+import { ActivityAction, AttendanceStatus, AttendanceState, AttendanceIntervalType, EntityType, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 /**
@@ -66,7 +67,16 @@ export function formatISTTime(date: Date | null): string | null {
 }
 
 /**
- * ATTENDANCE POLICY CONFIGURATION (Sprint 11)
+ * TIMEZONE HELPER: Asia/Kolkata
+ * Returns the exact 10:00 PM IST cutoff timestamp for a given shift date
+ */
+export function getIST10pmCutoff(shiftDate: Date = new Date()): Date {
+  const dateStr = getISTDateString(shiftDate);
+  return new Date(`${dateStr}T22:00:00+05:30`);
+}
+
+/**
+ * ATTENDANCE POLICY CONFIGURATION (Sprint 11 & Sprint 11.2)
  * Replaces unapproved automatic salary-affecting thresholds with configurable reviewed policies.
  */
 export interface AttendancePolicyConfig {
@@ -75,6 +85,10 @@ export interface AttendancePolicyConfig {
   enableAutoHalfDayDowngrade: boolean;
   requireReasonForManualCorrection: boolean;
   maxOpenShiftMinutes: number;
+  lunchDailyAllowanceMinutes: number;
+  breakDailyAllowanceMinutes: number;
+  regularShiftCutoffHour: number;
+  regularShiftCutoffMinute: number;
 }
 
 export const ATTENDANCE_POLICY: AttendancePolicyConfig = {
@@ -83,6 +97,10 @@ export const ATTENDANCE_POLICY: AttendancePolicyConfig = {
   enableAutoHalfDayDowngrade: false, // Prevents unapproved automatic salary-affecting docking
   requireReasonForManualCorrection: true,
   maxOpenShiftMinutes: 24 * 60, // Pair within one daily cycle; older missing punches require correction.
+  lunchDailyAllowanceMinutes: 60, // 60 minutes paid lunch allowance
+  breakDailyAllowanceMinutes: 30, // 30 minutes cumulative paid breaks
+  regularShiftCutoffHour: 22, // 10:00 PM IST
+  regularShiftCutoffMinute: 0,
 };
 
 export async function findOpenAttendance(userId: string, now: Date = new Date(), db: Prisma.TransactionClient = prisma) {
@@ -96,6 +114,8 @@ export async function findOpenAttendance(userId: string, now: Date = new Date(),
     include: {
       user: { select: { id: true, name: true, email: true, role: true } },
       nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+      intervals: { orderBy: { startTime: "asc" } },
+      overtimeEntries: { orderBy: { startTime: "asc" } },
     },
   });
 }
@@ -108,10 +128,26 @@ export function formatAttendance(record: any): AttendanceItem {
   if (record.checkIn && record.checkOut) {
     const diffMs = new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime();
     durMins = Math.max(0, Math.floor(diffMs / 60000));
+  } else if (record.durationMinutes !== null && record.durationMinutes !== undefined) {
+    durMins = record.durationMinutes;
   }
 
   const isNfcVerified = Array.isArray(record.nfcScanLogs) &&
     record.nfcScanLogs.some((log: any) => log.status === "SUCCESS" && !!log.tagId);
+
+  const intervals = Array.isArray(record.intervals)
+    ? record.intervals.map((i: any) => ({
+        id: i.id,
+        type: i.type,
+        startTime: i.startTime instanceof Date ? i.startTime.toISOString() : i.startTime,
+        endTime: i.endTime ? (i.endTime instanceof Date ? i.endTime.toISOString() : i.endTime) : null,
+        durationMins: i.durationMins,
+        isPaid: i.isPaid,
+        isFlagged: i.isFlagged,
+        flagReason: i.flagReason,
+        notes: i.notes,
+      }))
+    : [];
 
   return {
     id: record.id,
@@ -126,9 +162,17 @@ export function formatAttendance(record: any): AttendanceItem {
     checkIn: record.checkIn ? record.checkIn.toISOString() : null,
     checkOut: record.checkOut ? record.checkOut.toISOString() : null,
     status: record.status as AttendanceStatusType,
+    currentState: (record.currentState || (record.checkOut ? "CHECKED_OUT" : record.checkIn ? "WORKING" : "NOT_CHECKED_IN")) as AttendanceStateType,
     notes: record.notes || null,
     durationMinutes: durMins,
+    regularMinutes: record.regularMinutes || 0,
+    lunchMinutes: record.lunchMinutes || 0,
+    breakMinutes: record.breakMinutes || 0,
+    overtimeMinutes: record.overtimeMinutes || 0,
+    isCutoffProcessed: record.isCutoffProcessed || false,
+    cutoffProcessedAt: record.cutoffProcessedAt ? record.cutoffProcessedAt.toISOString() : null,
     isNfcVerified,
+    intervals,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
@@ -139,8 +183,9 @@ export function formatAttendance(record: any): AttendanceItem {
  */
 export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceStatus> {
   const todayStart = getCurrentShiftDate();
+  const now = new Date();
 
-  const record = await findOpenAttendance(user.id) ?? await prisma.attendance.findUnique({
+  const record = await findOpenAttendance(user.id, now) ?? await prisma.attendance.findUnique({
     where: {
       userId_date: {
         userId: user.id,
@@ -150,6 +195,8 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
     include: {
       user: { select: { id: true, name: true, email: true, role: true } },
       nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+      intervals: { orderBy: { startTime: "asc" } },
+      overtimeEntries: { orderBy: { startTime: "asc" } },
     },
   });
 
@@ -160,12 +207,46 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
       checkInTime: null,
       checkOutTime: null,
       status: null,
+      currentState: "NOT_CHECKED_IN",
       durationMinutes: null,
+      regularMinutes: 0,
+      lunchMinutesUsed: 0,
+      lunchMinutesRemaining: ATTENDANCE_POLICY.lunchDailyAllowanceMinutes,
+      breakMinutesUsed: 0,
+      breakMinutesRemaining: ATTENDANCE_POLICY.breakDailyAllowanceMinutes,
+      overtimeMinutes: 0,
+      activeIntervalStart: null,
+      activeIntervalType: null,
+      intervals: [],
       record: null,
     };
   }
 
   const formatted = formatAttendance(record);
+
+  // Compute live breakdown of lunch & break usage
+  const intervals = record.intervals || [];
+  let lunchMinutesUsed = 0;
+  let breakMinutesUsed = 0;
+  let activeIntervalStart: string | null = null;
+  let activeIntervalType: AttendanceIntervalType | null = null;
+
+  for (const interval of intervals) {
+    if (interval.endTime) {
+      if (interval.type === "LUNCH") lunchMinutesUsed += (interval.durationMins || 0);
+      if (interval.type === "BREAK") breakMinutesUsed += (interval.durationMins || 0);
+    } else {
+      // Currently active interval
+      activeIntervalStart = interval.startTime.toISOString();
+      activeIntervalType = interval.type;
+      const elapsedMins = Math.max(0, Math.floor((now.getTime() - interval.startTime.getTime()) / 60000));
+      if (interval.type === "LUNCH") lunchMinutesUsed += elapsedMins;
+      if (interval.type === "BREAK") breakMinutesUsed += elapsedMins;
+    }
+  }
+
+  const lunchMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - lunchMinutesUsed);
+  const breakMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - breakMinutesUsed);
 
   return {
     hasCheckedIn: !!record.checkIn,
@@ -173,7 +254,17 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
     checkInTime: record.checkIn ? formatISTTime(record.checkIn) : null,
     checkOutTime: record.checkOut ? formatISTTime(record.checkOut) : null,
     status: record.status as AttendanceStatusType,
+    currentState: formatted.currentState,
     durationMinutes: formatted.durationMinutes,
+    regularMinutes: formatted.regularMinutes,
+    lunchMinutesUsed,
+    lunchMinutesRemaining,
+    breakMinutesUsed,
+    breakMinutesRemaining,
+    overtimeMinutes: formatted.overtimeMinutes,
+    activeIntervalStart,
+    activeIntervalType,
+    intervals: formatted.intervals,
     record: formatted,
   };
 }
@@ -213,11 +304,13 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
         data: {
           checkIn: now,
           status: AttendanceStatus.PRESENT,
+          currentState: AttendanceState.WORKING,
           notes: existing.notes ? `${existing.notes} | ${stampedNote}` : stampedNote,
         },
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
           nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+          intervals: { orderBy: { startTime: "asc" } },
         },
       });
     } else {
@@ -227,13 +320,26 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
           date: todayStart,
           checkIn: now,
           status: AttendanceStatus.PRESENT,
+          currentState: AttendanceState.WORKING,
           notes: stampedNote,
         },
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
+          intervals: { orderBy: { startTime: "asc" } },
         },
       });
     }
+
+    // Create initial regular work interval
+    await tx.attendanceInterval.create({
+      data: {
+        attendanceId: record.id,
+        userId: user.id,
+        type: AttendanceIntervalType.REGULAR_WORK,
+        startTime: now,
+        isPaid: true,
+      },
+    });
 
     return formatAttendance(record);
   });
@@ -278,22 +384,163 @@ export async function checkOutUser(user: AuthUser, notes?: string | null) {
       ? `${existing.notes} | ${stampedNote}${durationAudit}`
       : `${stampedNote}${durationAudit}`;
 
+    // Close any active open interval
+    const openInterval = await tx.attendanceInterval.findFirst({
+      where: { attendanceId: existing.id, endTime: null },
+      orderBy: { startTime: "desc" },
+    });
+    if (openInterval) {
+      const intervalDur = Math.max(1, Math.floor((now.getTime() - new Date(openInterval.startTime).getTime()) / 60000));
+      await tx.attendanceInterval.update({
+        where: { id: openInterval.id },
+        data: { endTime: now, durationMins: intervalDur },
+      });
+    }
+
+    // Recompute total minutes by type
+    const intervals = await tx.attendanceInterval.findMany({
+      where: { attendanceId: existing.id },
+    });
+    const regularMinutes = intervals
+      .filter((i) => i.type === "REGULAR_WORK")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+    const lunchMinutes = intervals
+      .filter((i) => i.type === "LUNCH")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+    const breakMinutes = intervals
+      .filter((i) => i.type === "BREAK")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+    const overtimeMinutes = intervals
+      .filter((i) => i.type === "OVERTIME")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+
     const updated = await tx.attendance.update({
       where: { id: existing.id },
       data: {
         checkOut: now,
         status: newStatus,
+        currentState: AttendanceState.CHECKED_OUT,
         durationMinutes: durationMins,
+        regularMinutes: regularMinutes || durationMins,
+        lunchMinutes,
+        breakMinutes,
+        overtimeMinutes,
         notes: finalNotes,
       },
       include: {
         user: { select: { id: true, name: true, email: true, role: true } },
         nfcScanLogs: { where: { status: "SUCCESS" }, select: { status: true, tagId: true } },
+        intervals: { orderBy: { startTime: "asc" } },
       },
     });
 
     return formatAttendance(updated);
   });
+}
+
+/**
+ * Phase 5: Automatic Regular Shift Cutoff at 10:00 PM Asia/Kolkata
+ * Closes regular-time accounting idempotently without fabricating a physical exit time.
+ * Recovers from scheduler downtime and flags open lunch or break conditions.
+ */
+export async function processScheduled10pmCutoff(
+  cutoffDate: Date = new Date(),
+  db: Prisma.TransactionClient = prisma
+) {
+  const shiftDate = getISTStartOfDay(getISTDateString(cutoffDate));
+  const cutoffBoundary = getIST10pmCutoff(shiftDate);
+  const now = new Date();
+  const effectiveCutoff = cutoffDate.getTime() >= cutoffBoundary.getTime() ? cutoffBoundary : now;
+
+  const openRecords = await db.attendance.findMany({
+    where: {
+      date: shiftDate,
+      checkIn: { not: null },
+      checkOut: null,
+      isCutoffProcessed: false,
+    },
+    include: {
+      intervals: { where: { endTime: null } },
+      user: { select: { id: true, name: true } },
+    },
+  });
+
+  const results = [];
+
+  for (const att of openRecords) {
+    let auditNote = "[SYSTEM_CUTOFF at 10:00 PM IST]";
+
+    // Close any active open intervals at cutoff boundary
+    for (const interval of att.intervals) {
+      const diffMs = Math.max(0, effectiveCutoff.getTime() - new Date(interval.startTime).getTime());
+      const dur = Math.max(1, Math.floor(diffMs / 60000));
+
+      let flagReason: string | null = null;
+      let isFlagged = false;
+
+      if (interval.type === "LUNCH") {
+        isFlagged = true;
+        flagReason = "UNRESOLVED_LUNCH_AT_CUTOFF";
+        auditNote += " [UNRESOLVED_LUNCH_AT_CUTOFF]";
+      } else if (interval.type === "BREAK") {
+        isFlagged = true;
+        flagReason = "UNRESOLVED_BREAK_AT_CUTOFF";
+        auditNote += " [UNRESOLVED_BREAK_AT_CUTOFF]";
+      }
+
+      await db.attendanceInterval.update({
+        where: { id: interval.id },
+        data: {
+          endTime: effectiveCutoff,
+          durationMins: dur,
+          isFlagged,
+          flagReason,
+          notes: interval.notes ? `${interval.notes} [CLOSED_AT_CUTOFF]` : "[CLOSED_AT_CUTOFF]",
+        },
+      });
+    }
+
+    // Recompute total minutes up to cutoff
+    const allIntervals = await db.attendanceInterval.findMany({
+      where: { attendanceId: att.id },
+    });
+    const regularMins = allIntervals
+      .filter((i) => i.type === "REGULAR_WORK")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+    const lunchMins = allIntervals
+      .filter((i) => i.type === "LUNCH")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+    const breakMins = allIntervals
+      .filter((i) => i.type === "BREAK")
+      .reduce((acc, i) => acc + (i.durationMins || 0), 0);
+
+    const updated = await db.attendance.update({
+      where: { id: att.id },
+      data: {
+        currentState: AttendanceState.REGULAR_SHIFT_CLOSED,
+        isCutoffProcessed: true,
+        cutoffProcessedAt: now,
+        regularMinutes: regularMins || Math.max(0, Math.floor((effectiveCutoff.getTime() - new Date(att.checkIn!).getTime()) / 60000)),
+        lunchMinutes: lunchMins,
+        breakMinutes: breakMins,
+        notes: att.notes ? `${att.notes} ${auditNote}` : auditNote,
+      },
+    });
+
+    results.push({
+      attendanceId: updated.id,
+      userId: att.userId,
+      userName: att.user.name,
+      regularMinutes: updated.regularMinutes,
+      auditNote,
+    });
+  }
+
+  return {
+    success: true,
+    processedCount: results.length,
+    results,
+  };
 }
 
 /**

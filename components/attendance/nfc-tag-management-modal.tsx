@@ -48,7 +48,8 @@ export function NfcTagManagementModal({
 
   // Form State for New Tag
   const [name, setName] = React.useState("");
-  const [action, setAction] = React.useState<"CHECK_IN_ONLY" | "CHECK_OUT_ONLY">("CHECK_IN_ONLY");
+  const [action, setAction] = React.useState<"CHECK_IN_ONLY" | "CHECK_OUT_ONLY" | "LUNCH_TOGGLE" | "BREAK_TOGGLE">("CHECK_IN_ONLY");
+  const [location, setLocation] = React.useState("");
   const [assignedUserId, setAssignedUserId] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -182,6 +183,7 @@ export function NfcTagManagementModal({
           name: name.trim(),
           action,
           assignedUserId: assignedUserId || null,
+          location: location.trim() || null,
           description: description.trim() || null,
         }),
       });
@@ -189,6 +191,7 @@ export function NfcTagManagementModal({
       const json = await res.json();
       if (json.success) {
         setName("");
+        setLocation("");
         setDescription("");
         setAssignedUserId("");
         setActiveTab("TAGS");
@@ -369,10 +372,24 @@ export function NfcTagManagementModal({
                             {tag.name}
                           </h4>
                           <Badge
-                            variant={tag.action === "CHECK_IN_ONLY" ? "success" : "info"}
-                            className="text-[10px] font-bold"
+                            variant="outline"
+                            className={`text-[10px] font-bold ${
+                              tag.action === "CHECK_IN_ONLY"
+                                ? "border-emerald-200 text-emerald-700 bg-emerald-50"
+                                : tag.action === "CHECK_OUT_ONLY"
+                                ? "border-rose-200 text-rose-700 bg-rose-50"
+                                : tag.action === "LUNCH_TOGGLE"
+                                ? "border-amber-200 text-amber-700 bg-amber-50"
+                                : "border-sky-200 text-sky-700 bg-sky-50"
+                            }`}
                           >
-                            {tag.action === "CHECK_IN_ONLY" ? "CHECK-IN" : "CHECK-OUT"}
+                            {tag.action === "CHECK_IN_ONLY"
+                              ? "CHECK-IN"
+                              : tag.action === "CHECK_OUT_ONLY"
+                              ? "CHECK-OUT"
+                              : tag.action === "LUNCH_TOGGLE"
+                              ? "LUNCH (60M)"
+                              : "BREAK (30M)"}
                           </Badge>
                           {!tag.isActive && (
                             <Badge variant="outline" className="text-[10px] text-rose-500 border-rose-300">
@@ -381,9 +398,10 @@ export function NfcTagManagementModal({
                           )}
                         </div>
 
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tag.description || (tag.action === "CHECK_IN_ONLY" ? "Desk Tag" : "Office Exit Tag")}
-                        </p>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          {tag.location && <span className="font-medium text-slate-700 dark:text-slate-300">📍 {tag.location}</span>}
+                          <span>{tag.description || (tag.action === "CHECK_IN_ONLY" ? "Desk Tag" : tag.action === "CHECK_OUT_ONLY" ? "Office Exit Tag" : tag.action === "LUNCH_TOGGLE" ? "Cafeteria Lunch Tag" : "Break Room Tag")}</span>
+                        </div>
                       </div>
 
                       {/* Power toggle */}
@@ -524,8 +542,10 @@ export function NfcTagManagementModal({
                   value={action}
                   onChange={(e) => setAction(e.target.value as any)}
                   options={[
-                    { label: "CHECK_IN_ONLY (Desk)", value: "CHECK_IN_ONLY" },
-                    { label: "CHECK_OUT_ONLY (Exit Door)", value: "CHECK_OUT_ONLY" },
+                    { label: "CHECK_IN_ONLY (Desk Check-In)", value: "CHECK_IN_ONLY" },
+                    { label: "CHECK_OUT_ONLY (Office Exit)", value: "CHECK_OUT_ONLY" },
+                    { label: "LUNCH_TOGGLE (Shared 60m Lunch Tag)", value: "LUNCH_TOGGLE" },
+                    { label: "BREAK_TOGGLE (Shared 30m Break Tag)", value: "BREAK_TOGGLE" },
                   ]}
                   className="text-xs"
                 />
@@ -545,6 +565,18 @@ export function NfcTagManagementModal({
                   className="text-xs"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Physical Location (Optional)
+              </label>
+              <Input
+                placeholder="e.g. Desk 4, Cafeteria Counter, 2nd Floor Break Room, Main Exit..."
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="text-xs"
+              />
             </div>
 
             <div>

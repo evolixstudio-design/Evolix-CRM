@@ -13,6 +13,9 @@ import {
   AlertCircle,
   Radio,
   RefreshCw,
+  Utensils,
+  Coffee,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -363,8 +366,53 @@ export default function AttendancePage() {
                 </span>
               )}
 
+              {todayStatus?.currentState && (
+                <span
+                  className={`px-3 py-1 rounded-xl border font-bold text-xs flex items-center gap-1.5 ${
+                    todayStatus.currentState === "WORKING"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                      : todayStatus.currentState === "ON_LUNCH"
+                      ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                      : todayStatus.currentState === "ON_BREAK"
+                      ? "bg-sky-500/20 text-sky-300 border-sky-500/30"
+                      : todayStatus.currentState === "OVERTIME_WORKING"
+                      ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/30"
+                      : "bg-stone-500/20 text-stone-300 border-stone-500/30"
+                  }`}
+                >
+                  {todayStatus.currentState === "ON_LUNCH" && <Utensils className="h-3.5 w-3.5" />}
+                  {todayStatus.currentState === "ON_BREAK" && <Coffee className="h-3.5 w-3.5" />}
+                  {todayStatus.currentState === "OVERTIME_WORKING" && <Clock className="h-3.5 w-3.5" />}
+                  <span>State: {todayStatus.currentState.replace("_", " ")}</span>
+                </span>
+              )}
+
               {todayStatus?.status && getStatusBadge(todayStatus.status)}
             </div>
+
+            {/* Smart Allowance Trackers (Lunch 60m, Break 30m) */}
+            {todayStatus?.hasCheckedIn && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-[11px]">
+                <div className="bg-[#1c1917]/80 border border-[#3d3731] px-3 py-2 rounded-xl flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-stone-300">
+                    <Utensils className="h-3.5 w-3.5 text-amber-400" />
+                    Paid Lunch (60m):
+                  </span>
+                  <span className="font-bold text-amber-300">
+                    {todayStatus.lunchMinutesUsed || 0}m used ({todayStatus.lunchMinutesRemaining ?? 60}m left)
+                  </span>
+                </div>
+                <div className="bg-[#1c1917]/80 border border-[#3d3731] px-3 py-2 rounded-xl flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-stone-300">
+                    <Coffee className="h-3.5 w-3.5 text-sky-400" />
+                    Paid Breaks (30m):
+                  </span>
+                  <span className="font-bold text-sky-300">
+                    {todayStatus.breakMinutesUsed || 0}m used ({todayStatus.breakMinutesRemaining ?? 30}m left)
+                  </span>
+                </div>
+              </div>
+            )}
 
             <p className="text-[11px] text-stone-400 pt-1">
               {user?.role === "CO_FOUNDER"
