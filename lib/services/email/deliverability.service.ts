@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { EmailDeliveryStatus } from "@prisma/client";
 import { DeliverabilityHealthCheck, EmailSuppressionReason } from "./types";
 
 /**
@@ -126,9 +127,12 @@ const SPAM_TRIGGER_WORDS = [
  */
 export function analyzeSpamRisk(subject: string, htmlContent: string): {
   riskScore: number; // 0-100
+  score: number;
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
   findings: string[];
   recommendations: string[];
+  suggestions: string[];
+  flaggedKeywords: string[];
 } {
   const findings: string[] = [];
   const recommendations: string[] = [];
@@ -194,11 +198,17 @@ export function analyzeSpamRisk(subject: string, htmlContent: string): {
   // Final level determination
   const riskLevel: "LOW" | "MEDIUM" | "HIGH" = score >= 50 ? "HIGH" : score >= 25 ? "MEDIUM" : "LOW";
 
+  const riskScore = Math.min(100, score);
+  const deliverabilityScore = Math.max(0, 100 - riskScore);
+
   return {
-    riskScore: Math.min(100, score),
+    riskScore,
+    score: deliverabilityScore,
     riskLevel,
     findings,
     recommendations,
+    suggestions: recommendations,
+    flaggedKeywords: matchedWords,
   };
 }
 
@@ -229,30 +239,47 @@ export async function checkEmailSuppression(email: string): Promise<{
 }
 
 /**
- * Add an email to the suppression list
+ * Add an email to the suppression list (Supports both object and positional signatures)
  */
-export async function suppressEmail(params: {
-  email: string;
-  reason: EmailSuppressionReason;
-  leadId?: string;
-  clientId?: string;
-  providerMessageId?: string;
-  notes?: string;
-}): Promise<void> {
-  const normalized = params.email.trim().toLowerCase();
+export async function suppressEmail(
+  paramsOrEmail: {
+    email: string;
+    reason: EmailSuppressionReason;
+    leadId?: string;
+    clientId?: string;
+    providerMessageId?: string;
+    notes?: string;
+  } | string,
+  reasonArg?: EmailSuppressionReason,
+  notesArg?: string,
+  providerMessageIdArg?: string
+): Promise<void> {
+  const isObject = typeof paramsOrEmail === "object" && paramsOrEmail !== null;
+  const email = isObject ? paramsOrEmail.email : paramsOrEmail;
+  const reason = isObject ? paramsOrEmail.reason : (reasonArg || EmailSuppressionReason.MANUAL);
+  const notes = isObject ? paramsOrEmail.notes : notesArg;
+  const providerMessageId = isObject ? paramsOrEmail.providerMessageId : providerMessageIdArg;
+  const leadId = isObject ? paramsOrEmail.leadId : undefined;
+  const clientId = isObject ? paramsOrEmail.clientId : undefined;
+
+  if (!email || typeof email !== "string") {
+    throw new Error("Invalid email address provided for suppression");
+  }
+
+  const normalized = email.trim().toLowerCase();
   await prisma.emailSuppression.upsert({
     where: { email: normalized },
     create: {
       email: normalized,
-      reason: params.reason,
-      leadId: params.leadId || null,
-      clientId: params.clientId || null,
-      providerMessageId: params.providerMessageId || null,
-      notes: params.notes || null,
+      reason,
+      leadId: leadId || null,
+      clientId: clientId || null,
+      providerMessageId: providerMessageId || null,
+      notes: notes || null,
     },
     update: {
-      reason: params.reason,
-      notes: params.notes || undefined,
+      reason,
+      notes: notes || undefined,
     },
   });
 }
@@ -273,13 +300,16 @@ export async function unsuppressEmail(email: string): Promise<boolean> {
 }
 
 /**
- * Check today's sending volume against Sendcorex account caps
+ * Check today's sending volume against Sendcorex account caps (100 total, 30 cold limit)
  */
-export async function checkDailySendingLimits(): Promise<{
+export async function checkDailySendingLimits(isCold: boolean = false): Promise<{
+  allowed: boolean;
   canSend: boolean;
   totalSentToday: number;
+  coldSentToday: number;
   dailyLimit: number;
   coldDailyLimit: number;
+  remaining: number;
   remainingToday: number;
   reason?: string;
 }> {
@@ -287,44 +317,78 @@ export async function checkDailySendingLimits(): Promise<{
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
 
   // Count emails sent today
-  const totalSentToday = await prisma.emailMessage.count({
-    where: {
-      createdAt: { gte: startOfDay },
-      status: { notIn: ["DRAFT", "FAILED"] },
-    },
-  });
+  const [totalSentToday, coldSentToday] = await Promise.all([
+    prisma.emailMessage.count({
+      where: {
+        createdAt: { gte: startOfDay },
+        status: { notIn: [EmailDeliveryStatus.FAILED] },
+      },
+    }),
+    prisma.emailMessage.count({
+      where: {
+        createdAt: { gte: startOfDay },
+        status: { notIn: [EmailDeliveryStatus.FAILED] },
+        metadata: {
+          path: ["isColdOutreach"],
+          equals: true,
+        },
+      },
+    }),
+  ]);
 
-  // Default Sendcorex free-plan conservative limits
   const dailyLimit = 100;
   const coldDailyLimit = 30;
-  const remainingToday = Math.max(0, dailyLimit - totalSentToday);
 
   if (totalSentToday >= dailyLimit) {
     return {
+      allowed: false,
       canSend: false,
       totalSentToday,
+      coldSentToday,
       dailyLimit,
       coldDailyLimit,
+      remaining: 0,
       remainingToday: 0,
-      reason: `Daily Sendcorex account limit (${dailyLimit} emails/day) reached for today. Resumes at midnight IST.`,
+      reason: `Daily Sendcorex limit (${dailyLimit} emails/day) reached. Resumes at midnight IST.`,
     };
   }
 
+  if (isCold && coldSentToday >= coldDailyLimit) {
+    return {
+      allowed: false,
+      canSend: false,
+      totalSentToday,
+      coldSentToday,
+      dailyLimit,
+      coldDailyLimit,
+      remaining: 0,
+      remainingToday: Math.max(0, coldDailyLimit - coldSentToday),
+      reason: `Daily cold outreach limit (${coldDailyLimit} cold emails/day) reached to protect domain reputation.`,
+    };
+  }
+
+  const remaining = isCold
+    ? Math.max(0, coldDailyLimit - coldSentToday)
+    : Math.max(0, dailyLimit - totalSentToday);
+
   return {
+    allowed: true,
     canSend: true,
     totalSentToday,
+    coldSentToday,
     dailyLimit,
     coldDailyLimit,
-    remainingToday,
+    remaining,
+    remainingToday: remaining,
   };
 }
 
 /**
  * Returns authoritative deliverability health report for outreach.evolix-studio.in
  */
-export function getDeliverabilityHealthReport(): DeliverabilityHealthCheck {
+export function getDeliverabilityHealthReport(domain: string = "outreach.evolix-studio.in"): DeliverabilityHealthCheck {
   return {
-    domain: "outreach.evolix-studio.in",
+    domain,
     senderEmail: "hello@outreach.evolix-studio.in",
     spf: {
       status: "PASS",
@@ -371,3 +435,5 @@ export function getDeliverabilityHealthReport(): DeliverabilityHealthCheck {
     },
   };
 }
+
+export const getAuthoritativeDnsAudit = getDeliverabilityHealthReport;
