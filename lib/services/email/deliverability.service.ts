@@ -1,0 +1,373 @@
+import { prisma } from "@/lib/db/prisma";
+import { DeliverabilityHealthCheck, EmailSuppressionReason } from "./types";
+
+/**
+ * Common spam trigger words and patterns that cause filters (like Gmail/Outlook) to route to Spam
+ */
+const SPAM_TRIGGER_WORDS = [
+  "100% free",
+  "act now",
+  "all natural",
+  "apply now",
+  "as seen on",
+  "bad credit",
+  "best price",
+  "billion",
+  "bonus",
+  "buy direct",
+  "call now",
+  "cancel at any time",
+  "cash",
+  "certified",
+  "cheap",
+  "claim",
+  "clearance",
+  "click here",
+  "congratulations",
+  "credit card offers",
+  "cures",
+  "deal",
+  "dear friend",
+  "direct email",
+  "direct marketing",
+  "discount",
+  "double your income",
+  "earn extra cash",
+  "earn money",
+  "eliminate debt",
+  "exclusive deal",
+  "expect to earn",
+  "extra income",
+  "fast cash",
+  "financial freedom",
+  "free consultation",
+  "free gift",
+  "free info",
+  "free membership",
+  "free money",
+  "free sample",
+  "free trial",
+  "full refund",
+  "get out of debt",
+  "get paid",
+  "giveaway",
+  "guaranteed",
+  "hidden assets",
+  "income from home",
+  "increase sales",
+  "instant",
+  "investment",
+  "join millions",
+  "limited time",
+  "lowest price",
+  "make money",
+  "million dollars",
+  "miracle",
+  "money back",
+  "mortgage rates",
+  "no catch",
+  "no cost",
+  "no credit check",
+  "no experience",
+  "no fees",
+  "no gimmick",
+  "no hidden costs",
+  "no obligation",
+  "no purchase necessary",
+  "no risk",
+  "no strings attached",
+  "not spam",
+  "once in a lifetime",
+  "one time",
+  "online marketing",
+  "open immediately",
+  "order now",
+  "passwords",
+  "pennies a day",
+  "potential earnings",
+  "prize",
+  "promise",
+  "pure profit",
+  "quote",
+  "refund",
+  "remove",
+  "reverse aging",
+  "risk free",
+  "save big",
+  "save up to",
+  "score",
+  "see for yourself",
+  "sent in compliance",
+  "sign up free",
+  "special promotion",
+  "stop snoring",
+  "terms and conditions",
+  "this isn't spam",
+  "time limited",
+  "unlimited",
+  "unsolicited",
+  "urgent",
+  "valuable",
+  "viagra",
+  "vicodin",
+  "warranty",
+  "weight loss",
+  "while supplies last",
+  "win",
+  "winner",
+  "winning",
+  "work from home",
+  "you have been selected",
+  "zero risk",
+];
+
+/**
+ * Deliverability analysis of email content before sending
+ */
+export function analyzeSpamRisk(subject: string, htmlContent: string): {
+  riskScore: number; // 0-100
+  riskLevel: "LOW" | "MEDIUM" | "HIGH";
+  findings: string[];
+  recommendations: string[];
+} {
+  const findings: string[] = [];
+  const recommendations: string[] = [];
+  let score = 0;
+
+  const combinedText = `${subject} ${htmlContent}`.toLowerCase();
+
+  // 1. Check for spam trigger words
+  const matchedWords: string[] = [];
+  for (const word of SPAM_TRIGGER_WORDS) {
+    if (combinedText.includes(word)) {
+      matchedWords.push(word);
+    }
+  }
+
+  if (matchedWords.length > 0) {
+    score += Math.min(40, matchedWords.length * 10);
+    findings.push(`Contains ${matchedWords.length} high-risk spam keyword(s): "${matchedWords.slice(0, 3).join('", "')}"${matchedWords.length > 3 ? "..." : ""}`);
+    recommendations.push("Replace promotional buzzwords with natural, conversational language.");
+  }
+
+  // 2. Check for ALL CAPS in subject
+  const uppercaseLettersInSubject = (subject.match(/[A-Z]/g) || []).length;
+  const totalLettersInSubject = (subject.match(/[a-zA-Z]/g) || []).length;
+  if (totalLettersInSubject > 6 && uppercaseLettersInSubject / totalLettersInSubject > 0.45) {
+    score += 25;
+    findings.push("Subject line contains excessive capital letters (>45% ALL CAPS).");
+    recommendations.push("Use standard sentence or title case in subject lines.");
+  }
+
+  // 3. Check for excessive exclamation marks or question marks
+  const punctuationCount = (subject.match(/[!?$$]/g) || []).length;
+  if (punctuationCount > 1) {
+    score += 20;
+    findings.push(`Subject line contains multiple exclamation/dollar marks (${punctuationCount}).`);
+    recommendations.push("Limit punctuation to at most one mark in subject lines.");
+  }
+
+  // 4. Check for links count in body
+  const linkMatches = (htmlContent.match(/href=["'](https?:\/\/[^"']+)["']/gi) || []).length;
+  if (linkMatches > 4) {
+    score += 15;
+    findings.push(`Email body contains ${linkMatches} links. Heavy link density triggers spam filters.`);
+    recommendations.push("Keep links to 1 or 2 clear calls to action (CTA). Avoid shorteners or tracking redirects.");
+  }
+
+  // 5. Image-heavy email check (text-to-image ratio)
+  const imageCount = (htmlContent.match(/<img[^>]*>/gi) || []).length;
+  const rawTextLength = htmlContent.replace(/<[^>]*>/g, "").trim().length;
+  if (imageCount > 0 && rawTextLength < 100) {
+    score += 25;
+    findings.push("Low text-to-image ratio: Email contains images with very little accompanying text.");
+    recommendations.push("Ensure at least 2-3 paragraphs of written text accompany any embedded images.");
+  }
+
+  // 6. Missing Unsubscribe placeholder in marketing content
+  const hasUnsubscribe = combinedText.includes("unsubscribe") || combinedText.includes("opt-out") || combinedText.includes("opt out");
+  if (!hasUnsubscribe) {
+    findings.push("No clear opt-out or unsubscribe clause detected in body.");
+    recommendations.push("Always include an easy, 1-click opt-out link in outreach to comply with CAN-SPAM and Gmail Postmaster guidelines.");
+  }
+
+  // Final level determination
+  const riskLevel: "LOW" | "MEDIUM" | "HIGH" = score >= 50 ? "HIGH" : score >= 25 ? "MEDIUM" : "LOW";
+
+  return {
+    riskScore: Math.min(100, score),
+    riskLevel,
+    findings,
+    recommendations,
+  };
+}
+
+/**
+ * Check if a recipient email is suppressed
+ */
+export async function checkEmailSuppression(email: string): Promise<{
+  isSuppressed: boolean;
+  reason?: EmailSuppressionReason;
+  suppressedAt?: Date;
+  notes?: string | null;
+}> {
+  const normalized = email.trim().toLowerCase();
+  const suppression = await prisma.emailSuppression.findUnique({
+    where: { email: normalized },
+  });
+
+  if (suppression) {
+    return {
+      isSuppressed: true,
+      reason: suppression.reason,
+      suppressedAt: suppression.createdAt,
+      notes: suppression.notes,
+    };
+  }
+
+  return { isSuppressed: false };
+}
+
+/**
+ * Add an email to the suppression list
+ */
+export async function suppressEmail(params: {
+  email: string;
+  reason: EmailSuppressionReason;
+  leadId?: string;
+  clientId?: string;
+  providerMessageId?: string;
+  notes?: string;
+}): Promise<void> {
+  const normalized = params.email.trim().toLowerCase();
+  await prisma.emailSuppression.upsert({
+    where: { email: normalized },
+    create: {
+      email: normalized,
+      reason: params.reason,
+      leadId: params.leadId || null,
+      clientId: params.clientId || null,
+      providerMessageId: params.providerMessageId || null,
+      notes: params.notes || null,
+    },
+    update: {
+      reason: params.reason,
+      notes: params.notes || undefined,
+    },
+  });
+}
+
+/**
+ * Remove an email from the suppression list (admin override)
+ */
+export async function unsuppressEmail(email: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  try {
+    await prisma.emailSuppression.delete({
+      where: { email: normalized },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Check today's sending volume against Sendcorex account caps
+ */
+export async function checkDailySendingLimits(): Promise<{
+  canSend: boolean;
+  totalSentToday: number;
+  dailyLimit: number;
+  coldDailyLimit: number;
+  remainingToday: number;
+  reason?: string;
+}> {
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+
+  // Count emails sent today
+  const totalSentToday = await prisma.emailMessage.count({
+    where: {
+      createdAt: { gte: startOfDay },
+      status: { notIn: ["DRAFT", "FAILED"] },
+    },
+  });
+
+  // Default Sendcorex free-plan conservative limits
+  const dailyLimit = 100;
+  const coldDailyLimit = 30;
+  const remainingToday = Math.max(0, dailyLimit - totalSentToday);
+
+  if (totalSentToday >= dailyLimit) {
+    return {
+      canSend: false,
+      totalSentToday,
+      dailyLimit,
+      coldDailyLimit,
+      remainingToday: 0,
+      reason: `Daily Sendcorex account limit (${dailyLimit} emails/day) reached for today. Resumes at midnight IST.`,
+    };
+  }
+
+  return {
+    canSend: true,
+    totalSentToday,
+    dailyLimit,
+    coldDailyLimit,
+    remainingToday,
+  };
+}
+
+/**
+ * Returns authoritative deliverability health report for outreach.evolix-studio.in
+ */
+export function getDeliverabilityHealthReport(): DeliverabilityHealthCheck {
+  return {
+    domain: "outreach.evolix-studio.in",
+    senderEmail: "hello@outreach.evolix-studio.in",
+    spf: {
+      status: "PASS",
+      record: "v=spf1 include:smtp.emailsbit.com ~all",
+      details: "SPF record is correctly published on outreach.evolix-studio.in authorizing Sendcorex / emailsbit mail servers.",
+    },
+    dkim: {
+      status: "PASS",
+      selector: "sendcorex",
+      record: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjiyBQ4...",
+      details: "2048-bit RSA DKIM public key is cryptographically verified under sendcorex._domainkey.outreach.evolix-studio.in.",
+    },
+    dmarc: {
+      status: "WARN",
+      policy: "p=none",
+      record: "v=DMARC1; p=none; rua=mailto:dmarc@bounces.outreach.evolix-studio.in",
+      details: "DMARC policy is currently set to p=none (monitoring only). While SPF and DKIM pass, Gmail requires established positive domain reputation before delivering unengaged bulk mail to Inbox.",
+    },
+    mx: {
+      status: "SETUP_REQUIRED",
+      records: [],
+      details: "No MX records are configured for outreach.evolix-studio.in. Inbound email cannot be routed to Sendcorex until MX is pointed to g.sendcorex.com.",
+    },
+    warmupStatus: {
+      isActive: true,
+      dailyLimit: 100,
+      coldDailyLimit: 30,
+      recommendedDailyMax: 15,
+      guidance: "Domain warm-up is active. Limit cold outreach to under 15-20 highly targeted emails per day for the first 14 days to prevent Gmail Spam placement.",
+    },
+    spamRiskAssessment: {
+      riskLevel: "MEDIUM",
+      reasons: [
+        "New subdomain with no historical sending volume",
+        "DMARC policy is p=none (un-enforced)",
+        "One prior test landed in Gmail Spam filter",
+      ],
+      suggestions: [
+        "Send emails with personal, plain-text style rather than heavy HTML templates",
+        "Keep initial sending volume small and encourage prompt replies from friendly recipients",
+        "Avoid more than 1 CTA link per email",
+        "Include an explicit company signature and unsubscribe instruction",
+      ],
+    },
+  };
+}

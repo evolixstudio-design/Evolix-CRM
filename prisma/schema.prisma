@@ -281,6 +281,34 @@ enum CommunicationStatus {
   FAILED
 }
 
+enum EmailDeliveryStatus {
+  DRAFT
+  QUEUED
+  PROCESSING
+  SENT
+  DELIVERED
+  BOUNCED
+  FAILED
+  COMPLAINED
+  RETRYING
+}
+
+enum EmailCampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum EmailSuppressionReason {
+  UNSUBSCRIBED
+  BOUNCED
+  SPAM_COMPLAINT
+  MANUAL
+}
+
 enum WhatsAppProviderType {
   META_CLOUD_API
   WEBOTAPP_GATEWAY
@@ -522,6 +550,11 @@ model User {
   approvedOvertimes     OvertimeEntry[]           @relation("OvertimeApprover")
   backlogAdjustments    AttendanceBacklogAdjustment[] @relation("UserBacklogAdjustments")
   approvedBacklogs      AttendanceBacklogAdjustment[] @relation("BacklogAdjustmentApprover")
+  emailConfigsUpdated   EmailConfig[]             @relation("EmailConfigUpdater")
+  emailTemplatesCreated EmailTemplate[]           @relation("EmailTemplateCreator")
+  emailCampaignsCreated EmailCampaign[]           @relation("EmailCampaignCreator")
+  emailMessagesCreated  EmailMessage[]            @relation("EmailMessageCreator")
+  emailSequencesCreated EmailSequence[]           @relation("EmailSequenceCreator")
 
   @@index([role])
   @@index([isActive])
@@ -540,6 +573,7 @@ model Contact {
   updatedAt       DateTime                @updatedAt
 
   businessLinks   ClientBusinessContact[]
+  emailMessages   EmailMessage[]
 
   @@index([normalizedEmail])
   @@index([normalizedPhone])
@@ -590,6 +624,8 @@ model Lead {
   communications    CommunicationLog[]
   whatsAppConsents  WhatsAppConsent[]
   convertedClient   Client?         @relation("LeadConversion")
+  emailMessages     EmailMessage[]
+  emailSuppressions EmailSuppression[]
 
   @@index([status])
   @@index([assignedToId])
@@ -677,6 +713,8 @@ model Client {
   contactLinks          ClientBusinessContact[]
   sites                 Site[]
   credentialLinks       CredentialClient[]
+  emailMessages         EmailMessage[]
+  emailSuppressions     EmailSuppression[]
 
   @@index([status])
   @@index([assignedToId])
@@ -2329,4 +2367,223 @@ model LeaveRequest {
   @@index([userId, status])
   @@index([startDate, endDate])
   @@map("leave_requests")
+}
+
+model EmailConfig {
+  id                   String    @id @default(uuid()) @db.Uuid
+  provider             String    @default("SENDCOREX")
+  senderEmail          String    @default("hello@outreach.evolix-studio.in")
+  senderName           String    @default("EVOLIX STUDIO")
+  replyToEmail         String    @default("hello@outreach.evolix-studio.in")
+  isLiveSendingEnabled Boolean   @default(false)
+  isWarmupActive       Boolean   @default(true)
+  dailyLimit           Int       @default(100)
+  coldDailyLimit       Int       @default(30)
+  monthlyLimit         Int       @default(3000)
+  webhookSecretHash    String?
+  inboundEnabled       Boolean   @default(false)
+  inboundAccessToken   String?
+  inboundRefreshToken  String?
+  inboundTokenExpiresAt DateTime?
+  lastSyncAt           DateTime?
+  updatedById          String?   @db.Uuid
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  updatedBy            User?     @relation("EmailConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("email_configs")
+}
+
+model EmailSuppression {
+  id                String                 @id @default(uuid()) @db.Uuid
+  email             String                 @unique
+  reason            EmailSuppressionReason @default(UNSUBSCRIBED)
+  leadId            String?                @db.Uuid
+  clientId          String?                @db.Uuid
+  providerMessageId String?
+  notes             String?
+  createdAt         DateTime               @default(now())
+
+  lead              Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client            Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([reason])
+  @@map("email_suppressions")
+}
+
+model EmailTemplate {
+  id               String               @id @default(uuid()) @db.Uuid
+  key              String               @unique
+  name             String
+  subject          String
+  htmlContent      String
+  textContent      String?
+  category         String               @default("OUTREACH")
+  allowedVariables Json?
+  isDefault        Boolean              @default(false)
+  isActive         Boolean              @default(true)
+  createdById      String?              @db.Uuid
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  createdBy        User?                @relation("EmailTemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  messages         EmailMessage[]
+  campaigns        EmailCampaign[]
+
+  @@index([key])
+  @@index([category])
+  @@map("email_templates")
+}
+
+model EmailCampaign {
+  id                String              @id @default(uuid()) @db.Uuid
+  name              String
+  subject           String
+  fromEmail         String              @default("hello@outreach.evolix-studio.in")
+  fromName          String              @default("EVOLIX STUDIO")
+  replyToEmail      String?
+  htmlContent       String
+  textContent       String?
+  templateId        String?             @db.Uuid
+  status            EmailCampaignStatus @default(DRAFT)
+  audienceType      String              @default("ALL_LEADS")
+  audienceFilter    Json?
+  dailyCap          Int                 @default(30)
+  scheduledAt       DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  totalRecipients   Int                 @default(0)
+  sentCount         Int                 @default(0)
+  deliveredCount    Int                 @default(0)
+  bouncedCount      Int                 @default(0)
+  failedCount       Int                 @default(0)
+  openedCount       Int                 @default(0)
+  clickedCount      Int                 @default(0)
+  unsubscribedCount Int                 @default(0)
+  createdById       String              @db.Uuid
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  template          EmailTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy         User                @relation("EmailCampaignCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  messages          EmailMessage[]
+
+  @@index([status])
+  @@index([createdById])
+  @@map("email_campaigns")
+}
+
+model EmailMessage {
+  id                 String              @id @default(uuid()) @db.Uuid
+  idempotencyKey     String              @unique
+  providerMessageId  String?             @unique
+  provider           String              @default("SENDCOREX")
+  leadId             String?             @db.Uuid
+  clientId           String?             @db.Uuid
+  contactId          String?             @db.Uuid
+  campaignId         String?             @db.Uuid
+  templateId         String?             @db.Uuid
+  communicationLogId String?             @db.Uuid
+  fromEmail          String
+  fromName           String
+  toEmail            String
+  toName             String?
+  replyTo            String?
+  subject            String
+  htmlBody           String
+  textBody           String?
+  status             EmailDeliveryStatus @default(QUEUED)
+  direction          String              @default("OUTBOUND")
+  isTest             Boolean             @default(false)
+  errorMessage       String?
+  errorCode          String?
+  attemptCount       Int                 @default(0)
+  maxRetries         Int                 @default(3)
+  nextRetryAt        DateTime?
+  metadata           Json?
+  sentAt             DateTime?
+  deliveredAt        DateTime?
+  openedAt           DateTime?
+  clickedAt          DateTime?
+  bouncedAt          DateTime?
+  complainedAt       DateTime?
+  createdById        String?             @db.Uuid
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  lead               Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client             Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  contact            Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  campaign           EmailCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  template           EmailTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy          User?               @relation("EmailMessageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  events             EmailWebhookEvent[]
+
+  @@index([leadId])
+  @@index([clientId])
+  @@index([campaignId])
+  @@index([status])
+  @@index([toEmail])
+  @@index([providerMessageId])
+  @@map("email_messages")
+}
+
+model EmailWebhookEvent {
+  id                String        @id @default(uuid()) @db.Uuid
+  eventId           String        @unique
+  eventType         String
+  provider          String        @default("SENDCOREX")
+  providerMessageId String?
+  recipient         String?
+  emailMessageId    String?       @db.Uuid
+  payload           Json
+  signature         String?
+  status            String        @default("PROCESSED")
+  errorMessage      String?
+  processedAt       DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+
+  emailMessage      EmailMessage? @relation(fields: [emailMessageId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([eventType])
+  @@index([providerMessageId])
+  @@index([processedAt])
+  @@map("email_webhook_events")
+}
+
+model EmailSequence {
+  id               String              @id @default(uuid()) @db.Uuid
+  name             String
+  description      String?
+  isActive         Boolean             @default(true)
+  stopOnReply      Boolean             @default(true)
+  stopOnLeadWon    Boolean             @default(true)
+  createdById      String              @db.Uuid
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  createdBy        User                @relation("EmailSequenceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  steps            EmailSequenceStep[]
+
+  @@map("email_sequences")
+}
+
+model EmailSequenceStep {
+  id               String        @id @default(uuid()) @db.Uuid
+  sequenceId       String        @db.Uuid
+  stepNumber       Int           @default(1)
+  delayDays        Int           @default(0)
+  subject          String
+  htmlContent      String
+  textContent      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  sequence         EmailSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+
+  @@index([sequenceId, stepNumber])
+  @@map("email_sequence_steps")
 }
