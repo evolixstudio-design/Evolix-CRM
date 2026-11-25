@@ -105,18 +105,23 @@ export async function classifyOpportunity(
 ) {
   const opp = await prisma.opportunity.findUnique({
     where: { id: opportunityId },
-    include: { client: true, relatedProject: true },
+    include: { client: true, lead: true, relatedProject: true },
   });
 
   if (!opp) {
     throw new Error("Opportunity not found");
   }
 
+  const contactName = opp.client?.name || opp.lead?.name || opp.businessLabel || opp.title;
+  const contactCompany = opp.client?.companyName ?? opp.lead?.companyName ?? undefined;
+  const contactEmail = opp.client?.email ?? opp.lead?.email ?? undefined;
+  const contactPhone = opp.client?.phone ?? opp.lead?.phone ?? undefined;
+
   return await prisma.$transaction(async (tx) => {
     switch (options.classification) {
       case OpportunityClassification.INCLUDED_SCOPE: {
-        if (!opp.relatedProjectId) {
-          throw new Error("Related project is required for Included Scope classification.");
+        if (!opp.relatedProjectId || !opp.clientId) {
+          throw new Error("Related project and client are required for Included Scope classification.");
         }
 
         // Increment project revisions used
@@ -182,12 +187,13 @@ export async function classifyOpportunity(
         const quotation = await tx.quotation.create({
           data: {
             quotationNumber,
-            clientId: opp.clientId,
+            clientId: opp.clientId ?? undefined,
+            leadId: opp.leadId ?? undefined,
             opportunityId: opp.id,
-            contactName: opp.client.name,
-            companyName: opp.client.companyName,
-            email: opp.client.email,
-            phone: opp.client.phone,
+            contactName,
+            companyName: contactCompany,
+            email: contactEmail,
+            phone: contactPhone,
             subtotal: new Prisma.Decimal(addAmount),
             totalAmount: new Prisma.Decimal(addAmount),
             status: QuotationStatus.DRAFT,
@@ -267,12 +273,13 @@ export async function classifyOpportunity(
         const quotation = await tx.quotation.create({
           data: {
             quotationNumber,
-            clientId: opp.clientId,
+            clientId: opp.clientId ?? undefined,
+            leadId: opp.leadId ?? undefined,
             opportunityId: opp.id,
-            contactName: opp.client.name,
-            companyName: opp.client.companyName,
-            email: opp.client.email,
-            phone: opp.client.phone,
+            contactName,
+            companyName: contactCompany,
+            email: contactEmail,
+            phone: contactPhone,
             subtotal: new Prisma.Decimal(estValue),
             totalAmount: new Prisma.Decimal(estValue),
             status: QuotationStatus.DRAFT,
@@ -318,12 +325,13 @@ export async function classifyOpportunity(
         const quotation = await tx.quotation.create({
           data: {
             quotationNumber,
-            clientId: opp.clientId,
+            clientId: opp.clientId ?? undefined,
+            leadId: opp.leadId ?? undefined,
             opportunityId: opp.id,
-            contactName: opp.client.name,
-            companyName: opp.client.companyName,
-            email: opp.client.email,
-            phone: opp.client.phone,
+            contactName,
+            companyName: contactCompany,
+            email: contactEmail,
+            phone: contactPhone,
             subtotal: new Prisma.Decimal(monthlyAmt),
             totalAmount: new Prisma.Decimal(monthlyAmt),
             status: QuotationStatus.DRAFT,
@@ -365,6 +373,9 @@ export async function classifyOpportunity(
       }
 
       case OpportunityClassification.SUPPORT_REQUEST: {
+        if (!opp.clientId) {
+          throw new Error("A converted client record is required to open a support ticket.");
+        }
         const ticketNumber = await allocateNextSequence("SUPPORT_TICKET", tx);
 
         const coverage = options.coverage || SupportTicketCoverage.WARRANTY;
@@ -453,6 +464,9 @@ export async function convertOpportunity(
 
   return await prisma.$transaction(async (tx) => {
     if (opp.classification === OpportunityClassification.NEW_PROJECT) {
+      if (!opp.clientId) {
+        throw new Error("Convert the parent lead to a Client before converting this opportunity into a live Project.");
+      }
       const acceptedQuotation = opp.quotations[0] || (await tx.quotation.findFirst({
         where: { opportunityId: opp.id },
       }));
@@ -561,6 +575,9 @@ export async function convertOpportunity(
     }
 
     if (opp.classification === OpportunityClassification.RECURRING_SERVICE) {
+      if (!opp.clientId) {
+        throw new Error("Convert the parent lead to a Client before creating an active recurring contract.");
+      }
       const monthlyAmount = Number(opp.estimatedValue || 0);
       const startDate = new Date();
       const endDate = new Date(startDate);

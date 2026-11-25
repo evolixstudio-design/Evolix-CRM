@@ -1,0 +1,1128 @@
+"use client";
+
+import * as React from "react";
+import {
+  X,
+  Phone,
+  MessageSquare,
+  Building2,
+  Calendar,
+  ExternalLink,
+  Plus,
+  AlertTriangle,
+  ShieldAlert,
+  ArrowRightLeft,
+  Clock,
+  Send,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { NoteAttachments } from "@/components/ui/note-attachments";
+import { getWhatsAppLink, getTelLink } from "@/lib/utils/phone";
+import {
+  ALL_SALES_STAGES,
+  COMMERCIAL_MODEL_LABELS,
+  CONTACT_TYPE_OPTIONS,
+  SALES_STAGE_LABELS,
+  getPriorityBadgeClass,
+  getSalesStageBadgeClass,
+} from "@/lib/crm/constants";
+import { CommercialModel, ContactType, SalesStage } from "@prisma/client";
+
+interface LeadProfileDrawerProps {
+  isOpen: boolean;
+  leadId: string | null;
+  campaigns: { id: string; code: string; name: string }[];
+  owners: { id: string; name: string }[];
+  onClose: () => void;
+  onLeadUpdated: () => void;
+  onConvertLead?: (lead: any) => void;
+}
+
+export function LeadProfileDrawer({
+  isOpen,
+  leadId,
+  campaigns,
+  owners,
+  onClose,
+  onLeadUpdated,
+  onConvertLead,
+}: LeadProfileDrawerProps) {
+  const [lead, setLead] = React.useState<any>(null);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [activeTab, setActiveTab] = React.useState<
+    "overview" | "opportunities" | "commercial" | "meetings_docs" | "followups" | "timeline"
+  >("overview");
+
+  // Quick note / call state
+  const [noteContent, setNoteContent] = React.useState("");
+  const [noteType, setNoteType] = React.useState<"NOTE" | "CALL" | "WHATSAPP">("NOTE");
+  const [linkCampaignId, setLinkCampaignId] = React.useState("");
+
+  // Add Opportunity state
+  const [showAddOpp, setShowAddOpp] = React.useState(false);
+  const [oppTitle, setOppTitle] = React.useState("");
+  const [oppReq, setOppReq] = React.useState("");
+  const [oppQuoted, setOppQuoted] = React.useState("");
+
+  // Add Commercial Option state
+  const [showAddOffer, setShowAddOffer] = React.useState(false);
+  const [offerModel, setOfferModel] = React.useState<CommercialModel>(CommercialModel.ONE_TIME);
+  const [offerPlan, setOfferPlan] = React.useState("");
+  const [offerMin, setOfferMin] = React.useState("");
+  const [offerMax, setOfferMax] = React.useState("");
+  const [offerStatus, setOfferStatus] = React.useState("Shared");
+
+  // Schedule Meeting state
+  const [showAddMeeting, setShowAddMeeting] = React.useState(false);
+  const [meetingTitle, setMeetingTitle] = React.useState("");
+  const [meetingDate, setMeetingDate] = React.useState("");
+  const [meetingTime, setMeetingTime] = React.useState("15:00");
+
+  // Quick Follow-up state
+  const [fuDate, setFuDate] = React.useState("");
+  const [fuAction, setFuAction] = React.useState("");
+
+  // Progressive Overview & Commercial Ledger Edit state
+  const [isEditingDetails, setIsEditingDetails] = React.useState(false);
+  const [editReq, setEditReq] = React.useState("");
+  const [editNextAction, setEditNextAction] = React.useState("");
+  const [editLastContactDate, setEditLastContactDate] = React.useState("");
+  const [editLastContactDetail, setEditLastContactDetail] = React.useState("");
+  const [editProtoStatus, setEditProtoStatus] = React.useState("");
+  const [editProtoUrl, setEditProtoUrl] = React.useState("");
+  const [editQuoteStatus, setEditQuoteStatus] = React.useState("");
+
+  const [isEditingLedger, setIsEditingLedger] = React.useState(false);
+  const [ledgerEst, setLedgerEst] = React.useState("");
+  const [ledgerQuoted, setLedgerQuoted] = React.useState("");
+  const [ledgerNeg, setLedgerNeg] = React.useState("");
+  const [ledgerAgreed, setLedgerAgreed] = React.useState("");
+  const [ledgerReceived, setLedgerReceived] = React.useState("");
+
+  const fetchProfile = React.useCallback(async (id: string) => {
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/crm/leads/${id}`);
+      const json = await res.json();
+      if (json.success) setLead(json.data);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (isOpen && leadId) {
+      setActiveTab("overview");
+      fetchProfile(leadId);
+    } else {
+      setLead(null);
+    }
+  }, [isOpen, leadId, fetchProfile]);
+
+  const patchLead = async (payload: Record<string, any>) => {
+    if (!lead) return;
+    const res = await fetch(`/api/crm/leads/${lead.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead || !noteContent.trim()) return;
+    const res = await fetch(`/api/crm/leads/${lead.id}/activities`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: noteType, content: noteContent.trim() }),
+    });
+    if (res.ok) {
+      setNoteContent("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleLinkCampaign = async () => {
+    if (!lead || !linkCampaignId) return;
+    const res = await fetch(`/api/crm/leads/${lead.id}/campaigns`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ campaignId: linkCampaignId }),
+    });
+    if (res.ok) {
+      setLinkCampaignId("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleAddOpportunity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead || !oppTitle.trim()) return;
+    const res = await fetch(`/api/crm/leads/${lead.id}/opportunities`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        businessLabel: oppTitle.trim(),
+        requirement: oppReq.trim() || null,
+        quotedValueInr: oppQuoted ? Number(oppQuoted) : null,
+      }),
+    });
+    if (res.ok) {
+      setShowAddOpp(false);
+      setOppTitle("");
+      setOppReq("");
+      setOppQuoted("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleAddCommercialOffer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead || !offerMin) return;
+    const min = Number(offerMin);
+    const max = offerMax ? Number(offerMax) : min;
+    const res = await fetch(`/api/crm/leads/${lead.id}/commercial`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        billingModel: offerModel,
+        plan: offerPlan.trim() || null,
+        minInr: min,
+        maxInr: Math.max(min, max),
+        status: offerStatus,
+      }),
+    });
+    if (res.ok) {
+      setShowAddOffer(false);
+      setOfferPlan("");
+      setOfferMin("");
+      setOfferMax("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleAddMeeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead || !meetingTitle || !meetingDate) return;
+    const res = await fetch("/api/meetings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        leadId: lead.id,
+        title: meetingTitle,
+        meetingDate,
+        startTime: meetingTime,
+        endTime: meetingTime,
+        type: "GOOGLE_MEET",
+      }),
+    });
+    if (res.ok) {
+      setShowAddMeeting(false);
+      setMeetingTitle("");
+      setMeetingDate("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  const handleScheduleFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lead || !fuDate || !fuAction.trim()) return;
+    const res = await fetch("/api/crm/follow-ups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        actionType: "CREATE",
+        leadId: lead.id,
+        dueDate: fuDate,
+        action: fuAction.trim(),
+      }),
+    });
+    if (res.ok) {
+      setFuDate("");
+      setFuAction("");
+      await fetchProfile(lead.id);
+      onLeadUpdated();
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const isCompliance = lead?.salesStage === SalesStage.COMPLIANCE_HOLD;
+  const whatsAppLink = lead && !isCompliance ? getWhatsAppLink(lead.phoneNormalized || lead.phone) : null;
+  const telLink = lead && !isCompliance ? getTelLink(lead.phoneNormalized || lead.phone) : null;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-sm">
+      <div className="absolute inset-y-0 right-0 max-w-full flex pl-8">
+        <div className="w-screen max-w-2xl bg-[#faf9f5] dark:bg-[#141210] border-l border-[#ede8df] dark:border-stone-800 shadow-2xl flex flex-col">
+          {/* Header */}
+          <div className="p-5 border-b border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {lead?.externalId && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                      {lead.externalId}
+                    </span>
+                  )}
+                  <h2 className="text-base font-extrabold text-stone-900 dark:text-white">
+                    {lead?.displayName || lead?.name || "Loading..."}
+                  </h2>
+                  {lead?.priority && (
+                    <Badge className={`text-[10px] border-none ${getPriorityBadgeClass(lead.priority)}`}>
+                      {lead.priority}
+                    </Badge>
+                  )}
+                </div>
+
+                {lead?.companyName && (
+                  <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5">
+                    <Building2 className="w-3.5 h-3.5" /> {lead.companyName}
+                    {lead.endClient ? ` (End client: ${lead.endClient})` : ""}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5 mt-2.5">
+                  <span className="font-mono text-xs font-bold text-stone-900 dark:text-white">
+                    {lead?.phoneDisplay || lead?.phone || "No phone"}
+                  </span>
+                  {lead?.alternatePhoneDisplay && (
+                    <span className="font-mono text-[11px] text-stone-500">
+                      Alt: {lead.alternatePhoneDisplay}
+                    </span>
+                  )}
+                  {isCompliance ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[11px] font-semibold">
+                      <ShieldAlert className="w-3.5 h-3.5" /> Internal Compliance Review Only
+                    </span>
+                  ) : (
+                    <>
+                      {whatsAppLink && (
+                        <a
+                          href={whatsAppLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                        >
+                          <MessageSquare className="w-3 h-3" /> WhatsApp
+                        </a>
+                      )}
+                      {telLink && (
+                        <a
+                          href={telLink}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-200 dark:bg-stone-800 hover:bg-stone-300 text-stone-900 dark:text-white text-[11px] font-semibold"
+                        >
+                          <Phone className="w-3 h-3" /> Call
+                        </a>
+                      )}
+                    </>
+                  )}
+                  {lead && !lead.convertedClient && onConvertLead && (
+                    <Button size="sm" variant="outline" onClick={() => onConvertLead(lead)} className="h-7 text-[11px]">
+                      <ArrowRightLeft className="w-3 h-3 mr-1" /> Convert to Client
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <button
+                onClick={onClose}
+                aria-label="Close drawer"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="flex items-center gap-1 overflow-x-auto text-[11px] pt-1">
+              {[
+                { id: "overview", label: "Overview" },
+                { id: "opportunities", label: `Opportunities (${lead?.leadOpportunities?.length || 0})` },
+                { id: "commercial", label: `Commercial (${lead?.commercialOptions?.length || 0})` },
+                { id: "meetings_docs", label: `Meetings & Docs (${(lead?.meetings?.length || 0) + (lead?.attachments?.length || 0)})` },
+                { id: "followups", label: `Follow-ups (${lead?.followUps?.length || 0})` },
+                { id: "timeline", label: `Timeline (${lead?.activities?.length || 0})` },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id as any)}
+                  className={`px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${
+                    activeTab === t.id
+                      ? "bg-[#1c1917] dark:bg-white text-white dark:text-[#1c1917]"
+                      : "text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Drawer Body */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            {isLoading || !lead ? (
+              <div className="py-12 text-center text-stone-400">
+                {isLoading ? "Loading contact profile..." : "Contact not found."}
+              </div>
+            ) : (
+              <>
+                {activeTab === "overview" && (
+                  <div className="space-y-4">
+                    {lead.blocker && (
+                      <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold">Status / Blocker: </span>
+                          {lead.blocker}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Quick Stage / Classification / Owner Editors */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800">
+                      <div>
+                        <label className="text-[11px] text-stone-400 block mb-1">Sales Stage</label>
+                        <select
+                          value={lead.salesStage}
+                          onChange={(e) => patchLead({ salesStage: e.target.value })}
+                          className={`w-full px-2 py-1.5 rounded-lg border font-semibold ${getSalesStageBadgeClass(lead.salesStage)}`}
+                        >
+                          {ALL_SALES_STAGES.map((st) => (
+                            <option key={st} value={st}>
+                              {SALES_STAGE_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-stone-400 block mb-1">Contact Type</label>
+                        <select
+                          value={lead.contactType}
+                          onChange={(e) => patchLead({ contactType: e.target.value as ContactType })}
+                          className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900 font-semibold"
+                        >
+                          {CONTACT_TYPE_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-stone-400 block mb-1">Assigned Owner</label>
+                        <select
+                          value={lead.assignedTo?.id || ""}
+                          onChange={(e) => patchLead({ assignedToId: e.target.value || null })}
+                          className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900 font-semibold"
+                        >
+                          {owners.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Requirements, Current Status & Next Action */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-stone-800 dark:text-stone-200">
+                          Scope, Prototype &amp; Next Action
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (!isEditingDetails) {
+                              setEditReq(lead.requirement || "");
+                              setEditNextAction(lead.nextAction || "");
+                              setEditLastContactDate(lead.lastContactDate || "");
+                              setEditLastContactDetail(lead.lastContactDetail || "");
+                              setEditProtoStatus(lead.prototypeStatus || "");
+                              setEditProtoUrl(lead.prototypeUrl || "");
+                              setEditQuoteStatus(lead.quotationStatus || "");
+                            }
+                            setIsEditingDetails(!isEditingDetails);
+                          }}
+                        >
+                          {isEditingDetails ? "Cancel" : "Edit Details"}
+                        </Button>
+                      </div>
+
+                      {isEditingDetails ? (
+                        <div className="space-y-2.5 pt-2 border-t border-[#ede8df] dark:border-stone-800">
+                          <div>
+                            <label className="text-[11px] text-stone-500 block mb-1">Project Requirement</label>
+                            <textarea
+                              rows={2}
+                              value={editReq}
+                              onChange={(e) => setEditReq(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="text-[11px] text-stone-500 block mb-1">Next Action</label>
+                              <input
+                                value={editNextAction}
+                                onChange={(e) => setEditNextAction(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-stone-500 block mb-1">Last Contact Date (YYYY-MM-DD)</label>
+                              <input
+                                type="date"
+                                value={editLastContactDate}
+                                onChange={(e) => setEditLastContactDate(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-stone-500 block mb-1">Prototype Status</label>
+                              <input
+                                value={editProtoStatus}
+                                onChange={(e) => setEditProtoStatus(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-stone-500 block mb-1">Quotation Status</label>
+                              <input
+                                value={editQuoteStatus}
+                                onChange={(e) => setEditQuoteStatus(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[11px] text-stone-500 block mb-1">Prototype URL</label>
+                            <input
+                              value={editProtoUrl}
+                              onChange={(e) => setEditProtoUrl(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] text-stone-500 block mb-1">Latest Communication</label>
+                            <textarea
+                              rows={2}
+                              value={editLastContactDetail}
+                              onChange={(e) => setEditLastContactDetail(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                            />
+                          </div>
+                          <div className="flex justify-end">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={async () => {
+                                await patchLead({
+                                  requirement: editReq.trim() || null,
+                                  nextAction: editNextAction.trim() || null,
+                                  lastContactDate: editLastContactDate || null,
+                                  lastContactDetail: editLastContactDetail.trim() || null,
+                                  prototypeStatus: editProtoStatus.trim() || null,
+                                  prototypeUrl: editProtoUrl.trim() || null,
+                                  quotationStatus: editQuoteStatus.trim() || null,
+                                });
+                                setIsEditingDetails(false);
+                              }}
+                            >
+                              Save Changes
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div>
+                            <span className="text-[11px] text-stone-400 block">Project Requirement</span>
+                            <p className="text-stone-600 dark:text-stone-400 mt-1">
+                              {lead.requirement || "Not established yet."}
+                            </p>
+                          </div>
+                          <div className="pt-2 border-t border-[#ede8df] dark:border-stone-800 grid grid-cols-2 gap-3">
+                            <div>
+                              <span className="text-[11px] text-stone-400 block">Next Recommended Action</span>
+                              <span className="font-semibold text-stone-900 dark:text-white">
+                                {lead.nextAction || "None recorded"}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-stone-400 block">Last Contact</span>
+                              <span className="font-medium text-stone-700 dark:text-stone-300">
+                                {lead.lastContactDate || lead.lastContactDateNote || "Not recorded"}
+                              </span>
+                            </div>
+                          </div>
+                          {lead.lastContactDetail && (
+                            <div className="pt-2 border-t border-[#ede8df] dark:border-stone-800">
+                              <span className="text-[11px] text-stone-400 block">Latest Communication Summary</span>
+                              <p className="text-stone-700 dark:text-stone-300 mt-0.5">{lead.lastContactDetail}</p>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {/* Campaign History + Multi-Campaign Attachment */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-2.5">
+                      <span className="font-bold text-stone-800 dark:text-stone-200 block">
+                        Campaign History ({lead.campaignLeads?.length || 0})
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(lead.campaignLeads || []).map((cl: any) => (
+                          <Badge key={cl.id} variant="outline" className="text-[11px]">
+                            [{cl.campaign.code}] {cl.campaign.name} ({cl.sourceEntry || 1}x)
+                          </Badge>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2 pt-2">
+                        <select
+                          value={linkCampaignId}
+                          onChange={(e) => setLinkCampaignId(e.target.value)}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900 text-xs"
+                        >
+                          <option value="">Associate contact with another campaign...</option>
+                          {campaigns.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              [{c.code}] {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        <Button size="sm" variant="outline" disabled={!linkCampaignId} onClick={handleLinkCampaign}>
+                          Attach
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "opportunities" && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-stone-500">
+                        Separate opportunities allow B2B partners and multi-brand contacts to hold independent scopes and values.
+                      </p>
+                      <Button size="sm" variant="outline" onClick={() => setShowAddOpp(true)}>
+                        <Plus className="w-3.5 h-3.5 mr-1" /> Add Opportunity
+                      </Button>
+                    </div>
+
+                    {showAddOpp && (
+                      <form
+                        onSubmit={handleAddOpportunity}
+                        className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#c2410c]/40 space-y-3"
+                      >
+                        <input
+                          required
+                          placeholder="Opportunity / Brand Name"
+                          value={oppTitle}
+                          onChange={(e) => setOppTitle(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                        />
+                        <textarea
+                          rows={2}
+                          placeholder="Specific project requirements..."
+                          value={oppReq}
+                          onChange={(e) => setOppReq(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                        />
+                        <input
+                          type="number"
+                          placeholder="Estimated / Quoted INR (optional)"
+                          value={oppQuoted}
+                          onChange={(e) => setOppQuoted(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setShowAddOpp(false)}>
+                            Cancel
+                          </Button>
+                          <Button type="submit" size="sm" variant="primary">
+                            Save Opportunity
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+
+                    {(lead.leadOpportunities || []).length === 0 ? (
+                      <div className="p-6 text-center text-stone-400 bg-white dark:bg-[#171412] rounded-xl border border-[#ede8df] dark:border-stone-800">
+                        No linked opportunities recorded yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {lead.leadOpportunities.map((op: any) => (
+                          <div
+                            key={op.id}
+                            className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <span className="font-mono text-[10px] text-stone-400 block">{op.opportunityNumber}</span>
+                                <h4 className="font-bold text-stone-900 dark:text-white">
+                                  {op.businessLabel || op.title}
+                                </h4>
+                              </div>
+                              <Badge variant="outline" className="text-[10px]">
+                                {SALES_STAGE_LABELS[op.salesStage as SalesStage] || op.status}
+                              </Badge>
+                            </div>
+                            {op.description && <p className="text-stone-600 dark:text-stone-400">{op.description}</p>}
+                            <div className="text-[11px] text-stone-500 flex gap-4 pt-1">
+                              <span>Quotation: {op.quotationStatus || "Not shared"}</span>
+                              {(op.quotedValueInr || op.estimatedValue) && (
+                                <span className="font-bold text-[#c2410c]">
+                                  ₹{Number(op.quotedValueInr || op.estimatedValue).toLocaleString("en-IN")}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === "commercial" && (
+                  <div className="space-y-4">
+                    {/* Commercial Lifecycle Ledger */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-stone-800 dark:text-stone-200">
+                          Commercial Lifecycle Values
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (!isEditingLedger) {
+                              setLedgerEst(lead.estimatedValue != null ? String(lead.estimatedValue) : "");
+                              setLedgerQuoted(lead.quotedValueInr != null ? String(lead.quotedValueInr) : "");
+                              setLedgerNeg(lead.negotiatedValueInr != null ? String(lead.negotiatedValueInr) : "");
+                              setLedgerAgreed(lead.agreedValueInr != null ? String(lead.agreedValueInr) : "");
+                              setLedgerReceived(String(lead.receivedAmountInr || 0));
+                            }
+                            setIsEditingLedger(!isEditingLedger);
+                          }}
+                        >
+                          {isEditingLedger ? "Cancel" : "Update Pricing"}
+                        </Button>
+                      </div>
+
+                      {isEditingLedger ? (
+                        <div className="space-y-3 pt-2 border-t border-[#ede8df] dark:border-stone-800">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="text-[10px] text-stone-400 block mb-1">Estimated (INR)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={ledgerEst}
+                                onChange={(e) => setLedgerEst(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-stone-400 block mb-1">Quotation Value (INR)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={ledgerQuoted}
+                                onChange={(e) => setLedgerQuoted(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-stone-400 block mb-1">Negotiated (INR)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={ledgerNeg}
+                                onChange={(e) => setLedgerNeg(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-stone-400 block mb-1">Agreed Contract (INR)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={ledgerAgreed}
+                                onChange={(e) => setLedgerAgreed(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-stone-400 block mb-1">Received Payment (INR)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={ledgerReceived}
+                                onChange={(e) => setLedgerReceived(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={async () => {
+                                const agreedNum = ledgerAgreed ? Number(ledgerAgreed) : null;
+                                const receivedNum = ledgerReceived ? Number(ledgerReceived) : 0;
+                                await patchLead({
+                                  estimatedValue: ledgerEst ? Number(ledgerEst) : null,
+                                  quotedValueInr: ledgerQuoted ? Number(ledgerQuoted) : null,
+                                  negotiatedValueInr: ledgerNeg ? Number(ledgerNeg) : null,
+                                  agreedValueInr: agreedNum,
+                                  receivedAmountInr: receivedNum,
+                                  outstandingAmountInr:
+                                    agreedNum && agreedNum > receivedNum ? agreedNum - receivedNum : 0,
+                                });
+                                setIsEditingLedger(false);
+                              }}
+                            >
+                              Save Commercial Ledger
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Estimated Pricing</span>
+                            <span className="font-bold">
+                              {lead.estimatedValue != null ? `₹${lead.estimatedValue.toLocaleString("en-IN")}` : "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Quotation Value</span>
+                            <span className="font-bold">
+                              {lead.quotedValueInr != null ? `₹${lead.quotedValueInr.toLocaleString("en-IN")}` : "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Negotiated Amount</span>
+                            <span className="font-bold">
+                              {lead.negotiatedValueInr != null ? `₹${lead.negotiatedValueInr.toLocaleString("en-IN")}` : "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Agreed Contract Value</span>
+                            <span className="font-bold">
+                              {lead.agreedValueInr != null ? `₹${lead.agreedValueInr.toLocaleString("en-IN")}` : "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Received Payments</span>
+                            <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                              ₹{(lead.receivedAmountInr || 0).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-stone-400 block">Outstanding Payments</span>
+                            <span className="font-bold text-amber-700 dark:text-amber-400">
+                              ₹{(lead.outstandingAmountInr || 0).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-stone-500">
+                        Alternative commercial options are tracked separately and never summed together.
+                      </span>
+                      <Button size="sm" variant="outline" onClick={() => setShowAddOffer(true)}>
+                        <Plus className="w-3.5 h-3.5 mr-1" /> Add Offer
+                      </Button>
+                    </div>
+
+                    {showAddOffer && (
+                      <form
+                        onSubmit={handleAddCommercialOffer}
+                        className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#c2410c]/40 space-y-3"
+                      >
+                        <div className="grid grid-cols-2 gap-3">
+                          <select
+                            value={offerModel}
+                            onChange={(e) => setOfferModel(e.target.value as CommercialModel)}
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          >
+                            {Object.entries(COMMERCIAL_MODEL_LABELS).map(([k, lbl]) => (
+                              <option key={k} value={k}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            placeholder="Plan / Option name (optional)"
+                            value={offerPlan}
+                            onChange={(e) => setOfferPlan(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          />
+                          <input
+                            type="number"
+                            required
+                            placeholder="Min INR *"
+                            value={offerMin}
+                            onChange={(e) => setOfferMin(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          />
+                          <input
+                            type="number"
+                            placeholder="Max INR (if range)"
+                            value={offerMax}
+                            onChange={(e) => setOfferMax(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setShowAddOffer(false)}>
+                            Cancel
+                          </Button>
+                          <Button type="submit" size="sm" variant="primary">
+                            Save Offer
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+
+                    {(lead.commercialOptions || []).map((opt: any) => (
+                      <div
+                        key={opt.id}
+                        className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold">
+                              {opt.plan ? `${opt.plan} Plan` : COMMERCIAL_MODEL_LABELS[opt.billingModel as CommercialModel]}
+                            </span>
+                            {opt.illustrativeDefault && <Badge variant="orange" className="text-[10px]">Default Active</Badge>}
+                            {opt.isAccepted && <Badge variant="success" className="text-[10px]">Accepted</Badge>}
+                          </div>
+                          <span className="text-[11px] text-stone-500">Status: {opt.status || "Indicative"}</span>
+                        </div>
+                        <div className="text-right font-extrabold text-stone-900 dark:text-white">
+                          ₹{opt.minInr.toLocaleString("en-IN")}
+                          {opt.maxInr > opt.minInr ? ` – ₹${opt.maxInr.toLocaleString("en-IN")}` : ""}
+                          <span className="text-[10px] font-normal text-stone-400 block">
+                            {opt.billingModel === "ANNUAL" ? "/year" : opt.billingModel === "MONTHLY" ? "/month" : "one-time"}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {activeTab === "meetings_docs" && (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">Prototype &amp; Reference</span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {lead.prototypeStatus || "Not shared"}
+                        </Badge>
+                      </div>
+                      {lead.prototypeUrl && (
+                        <a
+                          href={lead.prototypeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-[#c2410c] hover:underline font-medium"
+                        >
+                          {lead.prototypeUrl} <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+
+                    {/* Documents / File Attachments */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800">
+                      <NoteAttachments entityType="LEAD" entityId={lead.id} />
+                    </div>
+
+                    {/* Meetings History */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">
+                          Meetings ({lead.meetingStatus || "Status unrecorded"})
+                        </span>
+                        <Button size="sm" variant="outline" onClick={() => setShowAddMeeting(true)}>
+                          <Plus className="w-3.5 h-3.5 mr-1" /> Schedule Meeting
+                        </Button>
+                      </div>
+
+                      {showAddMeeting && (
+                        <form onSubmit={handleAddMeeting} className="p-3 rounded-lg bg-[#faf9f5] dark:bg-stone-900 space-y-2">
+                          <input
+                            required
+                            placeholder="Meeting title"
+                            value={meetingTitle}
+                            onChange={(e) => setMeetingTitle(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="date"
+                              required
+                              value={meetingDate}
+                              onChange={(e) => setMeetingDate(e.target.value)}
+                              className="px-2.5 py-1.5 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800"
+                            />
+                            <input
+                              type="time"
+                              required
+                              value={meetingTime}
+                              onChange={(e) => setMeetingTime(e.target.value)}
+                              className="px-2.5 py-1.5 rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setShowAddMeeting(false)}>
+                              Cancel
+                            </Button>
+                            <Button type="submit" size="sm" variant="primary">
+                              Save Meeting
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+
+                      {(lead.meetings || []).map((m: any) => (
+                        <div key={m.id} className="p-2.5 rounded-lg border border-stone-100 dark:border-stone-800 flex justify-between">
+                          <div>
+                            <span className="font-semibold block">{m.title}</span>
+                            <span className="text-[11px] text-stone-500">
+                              {String(m.meetingDate).slice(0, 10)} {m.startTime}
+                            </span>
+                          </div>
+                          <Badge variant="outline" className="text-[10px]">
+                            {m.status}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "followups" && (
+                  <div className="space-y-4">
+                    <form
+                      onSubmit={handleScheduleFollowUp}
+                      className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-2.5"
+                    >
+                      <span className="font-bold block">Schedule Follow-Up</span>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="date"
+                          required
+                          value={fuDate}
+                          onChange={(e) => setFuDate(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                        />
+                        <input
+                          required
+                          placeholder="Recommended next action..."
+                          value={fuAction}
+                          onChange={(e) => setFuAction(e.target.value)}
+                          className="col-span-2 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                        />
+                      </div>
+                      <Button type="submit" size="sm" variant="primary">
+                        Add Reminder
+                      </Button>
+                    </form>
+
+                    <div className="space-y-2.5">
+                      {(lead.followUps || []).map((fu: any) => (
+                        <div
+                          key={fu.id}
+                          className="p-3.5 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-[#c2410c]" />
+                              {String(fu.dueDate).slice(0, 10)} {fu.timeIST ? `@ ${fu.timeIST} IST` : ""}
+                            </span>
+                            <Badge variant="outline" className="text-[10px]">
+                              {fu.isCompleted ? "COMPLETED" : fu.taskStatus}
+                            </Badge>
+                          </div>
+                          <p className="text-stone-700 dark:text-stone-300">{fu.action || fu.notes}</p>
+                          {fu.dependsOnTaskId && (
+                            <span className="text-[10px] text-amber-700 block">
+                              Conditional on: {fu.dependsOnTaskId}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "timeline" && (
+                  <div className="space-y-4">
+                    <form
+                      onSubmit={handleAddNote}
+                      className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">Log Communication / Note</span>
+                        <select
+                          value={noteType}
+                          onChange={(e) => setNoteType(e.target.value as any)}
+                          className="px-2 py-1 rounded border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900 text-[11px]"
+                        >
+                          <option value="NOTE">Conversation Note</option>
+                          <option value="CALL">Phone Call Log</option>
+                          <option value="WHATSAPP">WhatsApp Exchange</option>
+                        </select>
+                      </div>
+                      <textarea
+                        rows={2}
+                        required
+                        value={noteContent}
+                        onChange={(e) => setNoteContent(e.target.value)}
+                        placeholder="Record summary of conversation, pricing discussed, or objection..."
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                      />
+                      <Button type="submit" size="sm" variant="primary">
+                        <Send className="w-3 h-3 mr-1" /> Save Entry
+                      </Button>
+                    </form>
+
+                    <div className="relative pl-5 border-l-2 border-[#ede8df] dark:border-stone-800 space-y-3">
+                      {(lead.activities || []).map((act: any) => (
+                        <div key={act.id} className="relative">
+                          <div className="w-2.5 h-2.5 rounded-full bg-[#c2410c] absolute -left-[27px] top-1" />
+                          <span className="text-[10px] text-stone-400 block">
+                            {new Date(act.createdAt).toLocaleString()} • {act.type} • {act.user?.name || "System"}
+                          </span>
+                          <p className="text-stone-800 dark:text-stone-200 mt-0.5">{act.content}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

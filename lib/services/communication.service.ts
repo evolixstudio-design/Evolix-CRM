@@ -166,12 +166,17 @@ async function authorizeEmailLinks(actor: AuthUser, recipient: {
     }
   }
   if (recipient.opportunityId) {
-    const opportunity = await prisma.opportunity.findUnique({ where: { id: recipient.opportunityId }, select: { clientId: true, relatedProjectId: true, assignedToId: true, createdById: true } });
+    const opportunity = await prisma.opportunity.findUnique({ where: { id: recipient.opportunityId }, select: { clientId: true, leadId: true, relatedProjectId: true, assignedToId: true, createdById: true } });
     if (!opportunity || actor.role === "INTERN" || (actor.role !== "CO_FOUNDER" && opportunity.assignedToId !== actor.id && opportunity.createdById !== actor.id)) {
       throw AppError.forbidden("You cannot link this opportunity to a communication draft.");
     }
-    await requireClientAccess(actor.id, opportunity.clientId, actor.role);
+    if (opportunity.clientId) {
+      await requireClientAccess(actor.id, opportunity.clientId, actor.role);
+    } else if (actor.role !== "CO_FOUNDER") {
+      throw AppError.forbidden("Pre-conversion lead opportunities require Co-Founder access.");
+    }
     if ((recipient.clientId && opportunity.clientId !== recipient.clientId) ||
+        (recipient.leadId && opportunity.leadId !== recipient.leadId) ||
         (recipient.projectId && opportunity.relatedProjectId && opportunity.relatedProjectId !== recipient.projectId)) {
       throw AppError.badRequest("The communication opportunity must match its linked client and project.");
     }

@@ -14,7 +14,8 @@
     "db:seed": "prisma db seed",
     "ai:worker:dev": "tsx tools/evolix-ai-worker/src/index.ts",
     "ai:worker:health": "tsx tools/evolix-ai-worker/src/health.ts",
-    "ai:worker:test": "tsx scripts/test-ai-worker-e2e.ts"
+    "ai:worker:test": "tsx scripts/test-ai-worker-e2e.ts",
+    "db:backup": "tsx scripts/take-full-pg-dump.ts"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"

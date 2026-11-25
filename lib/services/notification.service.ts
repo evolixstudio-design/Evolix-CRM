@@ -10,6 +10,7 @@ export interface NotificationItem {
   message: string;
   entityType: EntityType | null;
   entityId: string | null;
+  actionUrl: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -42,6 +43,7 @@ export async function getUserNotifications(user: AuthUser): Promise<UserNotifica
     message: n.message,
     entityType: n.entityType,
     entityId: n.entityId,
+    actionUrl: n.actionUrl || null,
     isRead: n.isRead,
     createdAt: n.createdAt.toISOString(),
   }));
@@ -59,6 +61,7 @@ export async function createNotification(data: {
   message: string;
   entityType?: EntityType;
   entityId?: string;
+  actionUrl?: string;
 }) {
   return prisma.notification.create({
     data: {
@@ -68,6 +71,7 @@ export async function createNotification(data: {
       message: data.message,
       entityType: data.entityType,
       entityId: data.entityId,
+      actionUrl: data.actionUrl,
     },
   });
 }

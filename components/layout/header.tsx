@@ -28,6 +28,7 @@ export interface NotificationData {
   message: string;
   entityType?: string | null;
   entityId?: string | null;
+  actionUrl?: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -53,20 +54,44 @@ export function Header({
   const [notifications, setNotifications] = React.useState<NotificationData[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
   const [isLoadingNotifications, setIsLoadingNotifications] = React.useState(false);
+  const [browserNotifState, setBrowserNotifState] = React.useState<string>("default");
+  const lastNotifiedIdsRef = React.useRef<Set<string>>(new Set());
   const [isDarkMode, setIsDarkMode] = React.useState(false);
 
   const dropdownRef = React.useRef<HTMLDivElement>(null);
   const notifDropdownRef = React.useRef<HTMLDivElement>(null);
 
-  // Initialize Theme on Mount
+  // Initialize Theme & Browser Notification permission on Mount
   React.useEffect(() => {
     try {
       const isDark = document.documentElement.classList.contains("dark");
       setIsDarkMode(isDark);
+      if (typeof window !== "undefined" && "Notification" in window) {
+        setBrowserNotifState(Notification.permission);
+      }
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      }
     } catch (e) {
       console.error(e);
     }
   }, []);
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserNotifState(perm);
+      if (perm === "granted") {
+        new Notification("Evolix OS CRM Alerts Enabled", {
+          body: "You will receive 09:00 AM IST follow-up briefings and high-priority lead alerts.",
+          icon: "/evolix-logo.png",
+        });
+      }
+    } catch (e) {
+      console.error("Notification permission error:", e);
+    }
+  };
 
   const toggleTheme = () => {
     const nextDark = !isDarkMode;
@@ -93,8 +118,30 @@ export function Header({
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          setNotifications(json.data.notifications || []);
+          const list: NotificationData[] = json.data.notifications || [];
+          setNotifications(list);
           setUnreadCount(json.data.unreadCount || 0);
+
+          if (
+            !isInitial &&
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            for (const n of list.slice(0, 3)) {
+              if (!n.isRead && !lastNotifiedIdsRef.current.has(n.id)) {
+                lastNotifiedIdsRef.current.add(n.id);
+                try {
+                  new Notification(n.title, {
+                    body: n.message.slice(0, 140),
+                    icon: "/evolix-logo.png",
+                  });
+                } catch {}
+              }
+            }
+          } else {
+            for (const n of list) lastNotifiedIdsRef.current.add(n.id);
+          }
         }
       }
     } catch (err) {
@@ -159,8 +206,10 @@ export function Header({
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          setNotifications(json.data.notifications || []);
+          const list: NotificationData[] = json.data.notifications || [];
+          setNotifications(list);
           setUnreadCount(json.data.unreadCount || 0);
+          for (const n of list) lastNotifiedIdsRef.current.add(n.id);
         }
       }
     } catch (err) {
@@ -178,8 +227,10 @@ export function Header({
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          setNotifications(json.data.notifications || []);
+          const list: NotificationData[] = json.data.notifications || [];
+          setNotifications(list);
           setUnreadCount(json.data.unreadCount || 0);
+          for (const n of list) lastNotifiedIdsRef.current.add(n.id);
         }
       }
     } catch (err) {
@@ -286,15 +337,25 @@ export function Header({
                     </Badge>
                   )}
                 </div>
-                {unreadCount > 0 && (
-                  <button
-                    onClick={handleMarkAllAsRead}
-                    className="flex items-center space-x-1 text-[11px] font-semibold text-[#c2410c] hover:text-[#9a3412] dark:text-orange-400 transition-colors"
-                  >
-                    <Check className="h-3 w-3" />
-                    <span>Mark all read</span>
-                  </button>
-                )}
+                <div className="flex items-center space-x-2">
+                  {typeof window !== "undefined" && "Notification" in window && browserNotifState !== "granted" && (
+                    <button
+                      onClick={handleEnableBrowserAlerts}
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-orange-100 hover:text-orange-800 transition-colors"
+                    >
+                      Enable Desktop Alerts
+                    </button>
+                  )}
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={handleMarkAllAsRead}
+                      className="flex items-center space-x-1 text-[11px] font-semibold text-[#c2410c] hover:text-[#9a3412] dark:text-orange-400 transition-colors"
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>Mark all read</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-2 max-h-80 overflow-y-auto space-y-1.5 pr-1">
@@ -316,9 +377,15 @@ export function Header({
                       key={n.id}
                       onClick={() => {
                         if (!n.isRead) handleMarkAsRead(n.id);
-                        if (n.entityType === "ATTENDANCE" && n.entityId) {
+                        if (n.actionUrl) {
+                          setIsNotificationsOpen(false);
+                          router.push(n.actionUrl);
+                        } else if (n.entityType === "ATTENDANCE" && n.entityId) {
                           setIsNotificationsOpen(false);
                           router.push(`/attendance?audit=${encodeURIComponent(n.entityId)}`);
+                        } else if (n.entityType === "LEAD") {
+                          setIsNotificationsOpen(false);
+                          router.push(n.entityId ? `/leads?leadId=${encodeURIComponent(n.entityId)}` : "/leads?view=today_followups");
                         }
                       }}
                       className={`flex items-start space-x-3 rounded-2xl p-2.5 transition-colors cursor-pointer ${

@@ -3,452 +3,241 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
-import { Plus, Target, RefreshCw, Clock, Filter, PhoneCall, Calendar } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import {
+  Plus,
+  RefreshCw,
+  LayoutGrid,
+  Table as TableIcon,
+  BarChart3,
+  Users,
+  Megaphone,
+  GitBranch,
+  Clock,
+  Handshake,
+  Package,
+  Archive,
+  Upload,
+  TrendingUp,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { LoadingState } from "@/components/ui/loading-state";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorState } from "@/components/ui/error-state";
-import { Toast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { LeadFilterBar } from "@/components/leads/lead-filter-bar";
-import { LeadListTable } from "@/components/leads/lead-list-table";
-import { LeadFormModal } from "@/components/leads/lead-form-modal";
-import { LeadDetailsModal } from "@/components/leads/lead-details-modal";
-import { LeadCallModal } from "@/components/leads/lead-call-modal";
-import { LeadFollowUpModal } from "@/components/leads/lead-followup-modal";
-import { LeadFollowUpWorkArea } from "@/components/leads/lead-followup-workarea";
-import { MeetingFormModal } from "@/components/meetings/meeting-form-modal";
-import { MeetingWorkArea } from "@/components/meetings/meeting-workarea";
-import { LeadItem, LeadActivityItem, LeadFollowUpItem, CallOutcome, FollowUpType } from "@/types/lead";
-import { MeetingType } from "@/types/meeting";
-import { LeadStatus, LeadActivityType } from "@prisma/client";
+import { Toast } from "@/components/ui/toast";
+import { CrmOverviewView } from "@/components/crm/crm-overview-view";
+import { CrmLeadsTable } from "@/components/crm/crm-leads-table";
+import { CrmCampaignsView } from "@/components/crm/crm-campaigns-view";
+import { PipelineKanban } from "@/components/crm/pipeline-kanban";
+import { TodayFollowUpsView } from "@/components/crm/today-followups-view";
+import { ImportWizard } from "@/components/crm/import-wizard";
+import { CrmAnalyticsView } from "@/components/crm/crm-analytics-view";
+import { CreateLeadModal } from "@/components/crm/create-lead-modal";
+import { LeadProfileDrawer } from "@/components/crm/lead-profile-drawer";
+import {
+  ALL_SALES_STAGES,
+  CONTACT_TYPE_OPTIONS,
+  SALES_STAGE_LABELS,
+} from "@/lib/crm/constants";
+import { SalesStage } from "@prisma/client";
 
-export default function LeadsPage() {
-  const [mainTab, setMainTab] = React.useState<"pipeline" | "workarea" | "meetings">("pipeline");
+type CrmNavTab =
+  | "overview"
+  | "all"
+  | "campaigns"
+  | "pipeline"
+  | "today_followups"
+  | "b2b_partners"
+  | "vendors"
+  | "closed"
+  | "import"
+  | "analytics";
 
-  const [leads, setLeads] = React.useState<LeadItem[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [page, setPage] = React.useState(1);
-  const [totalPages, setTotalPages] = React.useState(1);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+const NAV_TABS: { id: CrmNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "overview", label: "Overview", icon: BarChart3 },
+  { id: "all", label: "All Leads", icon: Users },
+  { id: "campaigns", label: "Campaigns", icon: Megaphone },
+  { id: "pipeline", label: "Sales Pipeline", icon: GitBranch },
+  { id: "today_followups", label: "Today's Follow-ups", icon: Clock },
+  { id: "b2b_partners", label: "B2B Partners", icon: Handshake },
+  { id: "vendors", label: "Vendor Directory", icon: Package },
+  { id: "closed", label: "Closed Leads", icon: Archive },
+  { id: "import", label: "Import Leads", icon: Upload },
+  { id: "analytics", label: "Analytics", icon: TrendingUp },
+];
+
+function CrmV2LeadsInner() {
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = React.useState<CrmNavTab>("overview");
+  const [pipelineViewMode, setPipelineViewMode] = React.useState<"table" | "kanban">("kanban");
+
+  const [overview, setOverview] = React.useState<any>(null);
+  const [analytics, setAnalytics] = React.useState<any>(null);
+  const [campaigns, setCampaigns] = React.useState<any[]>([]);
+  const [owners, setOwners] = React.useState<{ id: string; name: string; email?: string }[]>([]);
+  const [leads, setLeads] = React.useState<any[]>([]);
+  const [totalLeads, setTotalLeads] = React.useState(0);
+  const [isLoadingLeads, setIsLoadingLeads] = React.useState(false);
+
+  const [filters, setFilters] = React.useState({
+    search: "",
+    campaignId: "",
+    ownerId: "",
+    contactType: "",
+    salesStage: "",
+    priority: "",
+    dateFrom: "",
+    dateTo: "",
+  });
+
+  const [isCreateOpen, setIsCreateOpen] = React.useState(false);
+  const [drawerLeadId, setDrawerLeadId] = React.useState<string | null>(null);
+  const [convertTargetLead, setConvertTargetLead] = React.useState<any | null>(null);
+  const [isConverting, setIsConverting] = React.useState(false);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
 
-  // Filters state
-  const [search, setSearch] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("");
-  const [priorityFilter, setPriorityFilter] = React.useState("");
-  const [sourceFilter, setSourceFilter] = React.useState("");
+  // Respect URL deep-links (e.g. from Notifications bell)
+  React.useEffect(() => {
+    const viewParam = searchParams.get("view") as CrmNavTab | null;
+    const leadParam = searchParams.get("leadId");
+    if (viewParam && NAV_TABS.some((t) => t.id === viewParam)) {
+      setActiveTab(viewParam);
+    }
+    if (leadParam) {
+      setDrawerLeadId(leadParam);
+    }
+  }, [searchParams]);
 
-  // Co-Founders list
-  const [coFounders, setCoFounders] = React.useState<{ id: string; name: string }[]>([]);
-
-  // Meeting modal state
-  const [isMeetingModalOpen, setIsMeetingModalOpen] = React.useState(false);
-  const [meetingTargetLead, setMeetingTargetLead] = React.useState<{ id: string; name: string } | null>(null);
-
-  // Modals state
-  const [isFormOpen, setIsFormOpen] = React.useState(false);
-  const [editingLead, setEditingLead] = React.useState<LeadItem | null>(null);
-  const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
-  const [selectedLeadDetails, setSelectedLeadDetails] = React.useState<(LeadItem & { activities?: LeadActivityItem[]; followUps?: LeadFollowUpItem[] }) | null>(null);
-
-  // Call & FollowUp modals
-  const [isCallModalOpen, setIsCallModalOpen] = React.useState(false);
-  const [callTargetLead, setCallTargetLead] = React.useState<{ id: string; name: string } | null>(null);
-
-  const [isFollowUpModalOpen, setIsFollowUpModalOpen] = React.useState(false);
-  const [followUpTargetLead, setFollowUpTargetLead] = React.useState<{ id: string; name: string } | null>(null);
-
-  const [convertTargetLead, setConvertTargetLead] = React.useState<LeadItem | null>(null);
-  const [isConverting, setIsConverting] = React.useState(false);
-  const [deletingLead, setDeletingLead] = React.useState<LeadItem | null>(null);
-  const [isDeleting, setIsDeleting] = React.useState(false);
-
-
-  // Fetch Co-Founders for dropdowns
-  const fetchCoFounders = React.useCallback(async () => {
+  const fetchOverviewAndMeta = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/dashboard");
-      const json = await res.json();
-      if (json.success && json.data?.teamWorkload) {
-        setCoFounders(
-          json.data.teamWorkload.map((m: any) => ({ id: m.userId, name: m.name }))
-        );
+      const [ovRes, campRes, teamRes] = await Promise.all([
+        fetch("/api/crm/overview"),
+        fetch("/api/crm/campaigns"),
+        fetch("/api/team"),
+      ]);
+      const [ovJson, campJson, teamJson] = await Promise.all([ovRes.json(), campRes.json(), teamRes.json()]);
+
+      if (ovJson.success) setOverview(ovJson.data);
+      if (campJson.success) setCampaigns(campJson.data || []);
+      if (teamJson.success && Array.isArray(teamJson.data?.members || teamJson.data)) {
+        const list = teamJson.data?.members || teamJson.data;
+        setOwners(list.filter((u: any) => u.isActive !== false && u.role === "CO_FOUNDER"));
       }
-    } catch (e) {
-      console.error("Failed to fetch cofounders:", e);
+    } catch (err) {
+      console.error("Failed loading CRM overview metadata:", err);
     }
   }, []);
 
-  // Fetch Leads with search & filters
   const fetchLeads = React.useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
+    setIsLoadingLeads(true);
     try {
+      const viewMap: Partial<Record<CrmNavTab, string>> = {
+        all: "all",
+        pipeline: "pipeline",
+        b2b_partners: "b2b_partners",
+        vendors: "vendors",
+        closed: "closed",
+      };
       const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("limit", "10");
-      if (search) params.set("search", search);
-      if (statusFilter) params.set("status", statusFilter);
-      if (priorityFilter) params.set("priority", priorityFilter);
-      if (sourceFilter) params.set("source", sourceFilter);
+      params.set("limit", "100");
+      if (viewMap[activeTab]) params.set("view", viewMap[activeTab]!);
+      if (filters.search) params.set("search", filters.search);
+      if (filters.campaignId) params.set("campaignId", filters.campaignId);
+      if (filters.ownerId) params.set("ownerId", filters.ownerId);
+      if (filters.contactType) params.set("contactType", filters.contactType);
+      if (filters.salesStage) params.set("salesStage", filters.salesStage);
+      if (filters.priority) params.set("priority", filters.priority);
+      if (filters.dateFrom) params.set("dateFrom", filters.dateFrom);
+      if (filters.dateTo) params.set("dateTo", filters.dateTo);
 
-      const res = await fetch(`/api/leads?${params.toString()}`);
-      if (res.status === 401) {
-        window.location.href = "/login";
-        return;
-      }
+      const res = await fetch(`/api/crm/leads?${params.toString()}`);
       const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        if (res.status === 403) {
-          setErrorMsg("Access Denied: Leads management is restricted to Co-Founders.");
-        } else {
-          setErrorMsg(json.error?.message || "Failed to fetch leads.");
-        }
-        setIsLoading(false);
-        return;
+      if (json.success && json.data) {
+        setLeads(json.data.leads || []);
+        setTotalLeads(json.data.total || 0);
       }
-
-      setLeads(json.data.leads);
-      setTotal(json.data.total);
-      setTotalPages(json.data.totalPages);
-    } catch (e) {
-      setErrorMsg("Network error fetching leads.");
+    } catch (err) {
+      console.error("Failed loading CRM leads:", err);
     } finally {
-      setIsLoading(false);
+      setIsLoadingLeads(false);
     }
-  }, [page, search, statusFilter, priorityFilter, sourceFilter]);
+  }, [activeTab, filters]);
+
+  const fetchAnalytics = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/crm/analytics");
+      const json = await res.json();
+      if (json.success) setAnalytics(json.data);
+    } catch { }
+  }, []);
 
   React.useEffect(() => {
-    fetchCoFounders();
-  }, [fetchCoFounders]);
+    fetchOverviewAndMeta();
+  }, [fetchOverviewAndMeta]);
 
   React.useEffect(() => {
-    if (mainTab === "pipeline") {
+    if (["all", "pipeline", "b2b_partners", "vendors", "closed"].includes(activeTab)) {
       fetchLeads();
+    } else if (activeTab === "analytics") {
+      fetchAnalytics();
     }
-  }, [fetchLeads, mainTab]);
+  }, [activeTab, fetchLeads, fetchAnalytics]);
 
-  const handleResetFilters = () => {
-    setSearch("");
-    setStatusFilter("");
-    setPriorityFilter("");
-    setSourceFilter("");
-    setPage(1);
-  };
-
-  const handleCreateOpen = () => {
-    setEditingLead(null);
-    setIsFormOpen(true);
-  };
-
-  const handleEditOpen = (lead: LeadItem) => {
-    setEditingLead(lead);
-    setIsFormOpen(true);
-  };
-
-  const handleFormSubmit = async (formData: any) => {
-    try {
-      const isEditing = Boolean(editingLead);
-      const url = isEditing ? `/api/leads/${editingLead!.id}` : "/api/leads";
-      const method = isEditing ? "PATCH" : "POST";
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setToast({
-          type: "error",
-          title: "Save Failed",
-          message: json.error?.message || "Failed to save lead.",
-        });
-        return;
-      }
-
-      setToast({
-        type: "success",
-        title: isEditing ? "Lead Updated" : "Lead Created",
-        message: `Successfully saved ${json.data.name}`,
-      });
-      setIsFormOpen(false);
+  const refreshAll = React.useCallback(() => {
+    fetchOverviewAndMeta();
+    if (["all", "pipeline", "b2b_partners", "vendors", "closed"].includes(activeTab)) {
       fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error saving lead." });
+    } else if (activeTab === "analytics") {
+      fetchAnalytics();
+    }
+  }, [activeTab, fetchOverviewAndMeta, fetchLeads, fetchAnalytics]);
+
+  const handleStageChange = async (leadId: string, newStage: SalesStage) => {
+    const res = await fetch(`/api/crm/leads/${leadId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ salesStage: newStage }),
+    });
+    if (res.ok) {
+      refreshAll();
     }
   };
 
-  const handleViewDetails = async (leadId: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch(`/api/leads/${leadId}`);
-      const json = await res.json();
-
-      if (res.ok && json.success) {
-        setSelectedLeadDetails(json.data);
-        setIsDetailsOpen(true);
-      }
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Failed to load lead details." });
-    } finally {
-      setIsLoading(false);
+  const handleNavigateTab = (tab: CrmNavTab, extra?: { campaignId?: string; salesStage?: string }) => {
+    if (extra?.campaignId !== undefined || extra?.salesStage !== undefined) {
+      setFilters((prev) => ({
+        ...prev,
+        campaignId: extra.campaignId ?? prev.campaignId,
+        salesStage: extra.salesStage ?? prev.salesStage,
+      }));
     }
-  };
-
-  const handleStatusChange = async (leadId: string, newStatus: LeadStatus) => {
-    try {
-      const res = await fetch(`/api/leads/${leadId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setSelectedLeadDetails((prev) => (prev ? { ...prev, ...json.data } : null));
-        fetchLeads();
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleAssignChange = async (leadId: string, founderId: string | null) => {
-    try {
-      const res = await fetch(`/api/leads/${leadId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignedToId: founderId }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setSelectedLeadDetails((prev) => (prev ? { ...prev, ...json.data } : null));
-        fetchLeads();
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleAddActivity = async (leadId: string, type: LeadActivityType, content: string, metadata?: any) => {
-    try {
-      const res = await fetch(`/api/leads/${leadId}/activities`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, content, metadata }),
-      });
-      const json = await res.json();
-
-      if (res.ok && json.success) {
-        handleViewDetails(leadId);
-        setToast({ type: "success", title: "Activity Logged", message: "Successfully added timeline entry." });
-      }
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Failed to log activity." });
-    }
-  };
-
-  const handleOpenLogCall = (lead: { id: string; name: string }) => {
-    setCallTargetLead({ id: lead.id, name: lead.name });
-    setIsCallModalOpen(true);
-  };
-
-  const handleLogCallSubmit = async (data: {
-    outcome: CallOutcome;
-    notes?: string;
-    callDate?: string;
-    nextFollowUpAt?: string;
-    nextMeetingAt?: string;
-  }) => {
-    if (!callTargetLead) return;
-    try {
-      const res = await fetch(`/api/leads/${callTargetLead.id}/calls`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Error", message: json.error?.message || "Failed to log call." });
-        return;
-      }
-
-      setToast({ type: "success", title: "Call Logged!", message: `Logged call for ${callTargetLead.name}.` });
-      setIsCallModalOpen(false);
-      setCallTargetLead(null);
-      if (selectedLeadDetails?.id === callTargetLead.id) {
-        handleViewDetails(callTargetLead.id);
-      }
-      fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error logging call." });
-    }
-  };
-
-  const handleOpenAddFollowUp = (lead: { id: string; name: string }) => {
-    setFollowUpTargetLead({ id: lead.id, name: lead.name });
-    setIsFollowUpModalOpen(true);
-  };
-
-  const handleCreateFollowUpSubmit = async (data: {
-    type: FollowUpType;
-    dueDate: string;
-    notes?: string;
-    assignedToId?: string;
-  }) => {
-    if (!followUpTargetLead) return;
-    try {
-      const res = await fetch(`/api/leads/${followUpTargetLead.id}/follow-ups`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Error", message: json.error?.message || "Failed to schedule follow-up." });
-        return;
-      }
-
-      setToast({ type: "success", title: "Follow-up Scheduled!", message: `Scheduled follow-up for ${followUpTargetLead.name}.` });
-      setIsFollowUpModalOpen(false);
-      setFollowUpTargetLead(null);
-      if (selectedLeadDetails?.id === followUpTargetLead.id) {
-        handleViewDetails(followUpTargetLead.id);
-      }
-      fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error scheduling follow-up." });
-    }
-  };
-
-  const handleToggleFollowUpComplete = async (followUpId: string, isCompleted: boolean) => {
-    try {
-      const res = await fetch(`/api/leads/follow-ups/${followUpId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isCompleted }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success && selectedLeadDetails) {
-        handleViewDetails(selectedLeadDetails.id);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleOpenScheduleMeeting = (target?: { id: string; name: string }) => {
-    if (target) {
-      setMeetingTargetLead({ id: target.id, name: target.name });
-    } else {
-      setMeetingTargetLead(null);
-    }
-    setIsMeetingModalOpen(true);
-  };
-
-  const handleScheduleMeetingSubmit = async (data: any) => {
-    try {
-      const res = await fetch("/api/meetings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Error", message: json.error?.message || "Failed to schedule meeting." });
-        return;
-      }
-
-      setToast({ type: "success", title: "Meeting Scheduled!", message: `Successfully scheduled '${json.data.title}'.` });
-      setIsMeetingModalOpen(false);
-      setMeetingTargetLead(null);
-      if (selectedLeadDetails && selectedLeadDetails.id === data.leadId) {
-        handleViewDetails(selectedLeadDetails.id);
-      }
-      fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error scheduling meeting." });
-    }
+    setActiveTab(tab);
   };
 
   const handleConfirmConvert = async () => {
     if (!convertTargetLead) return;
-
     setIsConverting(true);
     try {
-      const res = await fetch(`/api/leads/${convertTargetLead.id}/convert`, {
-        method: "POST",
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        setToast({
-          type: "error",
-          title: "Conversion Failed",
-          message: json.error?.message || "Failed to convert lead to client.",
-        });
-        setIsConverting(false);
-        setConvertTargetLead(null);
-        return;
-      }
-
-      setToast({
-        type: "success",
-        title: "Lead Converted!",
-        message: `Successfully created Client '${json.data.client.name}' and initialized Onboarding.`,
-      });
-      setIsConverting(false);
-      setConvertTargetLead(null);
-      setIsDetailsOpen(false);
-      fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error during conversion." });
-      setIsConverting(false);
-      setConvertTargetLead(null);
-    }
-  };
-
-  const handleDeleteLeadConfirm = async () => {
-    if (!deletingLead) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/leads/${deletingLead.id}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(`/api/leads/${convertTargetLead.id}/convert`, { method: "POST" });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({
-          type: "error",
-          title: "Delete Failed",
-          message: json.error?.message || "Failed to delete lead.",
-        });
-        return;
+        throw new Error(json.error?.message || "Failed to convert lead");
       }
       setToast({
         type: "success",
-        title: "Lead Deleted",
-        message: `Successfully deleted lead '${deletingLead.name}'.`,
+        title: "Converted to Client",
+        message: `Client '${json.data.client.name}' created and Onboarding initialized.`,
       });
-      setDeletingLead(null);
-      fetchLeads();
-    } catch (e) {
-      setToast({ type: "error", title: "Error", message: "Network error deleting lead." });
+      setConvertTargetLead(null);
+      setDrawerLeadId(null);
+      refreshAll();
+    } catch (err: any) {
+      setToast({ type: "error", title: "Conversion Failed", message: err.message });
     } finally {
-      setIsDeleting(false);
+      setIsConverting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {toast && (
         <div className="fixed bottom-4 right-4 z-50">
           <Toast
@@ -460,237 +249,400 @@ export default function LeadsPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#ede8df] dark:border-stone-800 pb-5">
+      {/* Clean Enterprise Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ede8df] dark:border-stone-800 pb-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-stone-900 dark:text-white">
-              Lead CRM & Pipeline
-            </h1>
-            <Badge variant="default">CO_FOUNDER Access</Badge>
-          </div>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 font-medium">
-            Track sales inquiries, log call outcomes, manage follow-up tasks, and convert deals.
+          <h1 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-white">
+            Evolix Studio CRM
+          </h1>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            Campaign-driven lead intelligence, multi-opportunity pipelines, and 09:00 AM IST automated follow-ups.
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
-          <Button variant="outline" size="sm" onClick={fetchLeads} title="Refresh">
-            <RefreshCw className="h-4 w-4" />
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={refreshAll} title="Refresh CRM data">
+            <RefreshCw className="w-3.5 h-3.5" />
           </Button>
-          <Button variant="primary" size="sm" onClick={handleCreateOpen}>
-            <Plus className="h-4 w-4 mr-1.5" />
-            Add Lead
+          <Button size="sm" variant="outline" onClick={() => setActiveTab("import")}>
+            <Upload className="w-3.5 h-3.5 mr-1.5" /> Import
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => setIsCreateOpen(true)}>
+            <Plus className="w-4 h-4 mr-1" /> New Lead
           </Button>
         </div>
       </div>
 
-      {/* Main Mode Navigation Tabs */}
-      <div className="flex items-center space-x-1.5 p-1.5 bg-[#f5f2eb] dark:bg-stone-800/80 rounded-2xl border border-[#ede8df] dark:border-stone-700/80 w-fit">
-        <button
-          onClick={() => setMainTab("pipeline")}
-          className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-            mainTab === "pipeline"
-              ? "bg-white dark:bg-[#171412] text-stone-900 dark:text-white shadow-sm font-bold"
-              : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white hover:bg-stone-200/40"
-          }`}
-        >
-          <Target className="h-4 w-4 text-[#c2410c] dark:text-orange-400" />
-          <span>Leads Pipeline</span>
-        </button>
+      {/* Primary 10-Section CRM Navigation */}
+      <nav
+        aria-label="CRM Navigation"
+        className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-[#ede8df] dark:border-stone-800"
+      >
+        {NAV_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-xl whitespace-nowrap border-b-2 transition-colors ${isActive
+                ? "border-[#c2410c] text-[#c2410c] dark:text-orange-400 bg-white dark:bg-[#171412]"
+                : "border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white hover:bg-[#f5f2eb]/60 dark:hover:bg-stone-900/40"
+                }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-        <button
-          onClick={() => setMainTab("workarea")}
-          className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-            mainTab === "workarea"
-              ? "bg-white dark:bg-[#171412] text-stone-900 dark:text-white shadow-sm font-bold"
-              : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white hover:bg-stone-200/40"
-          }`}
-        >
-          <Clock className="h-4 w-4 text-amber-600" />
-          <span>Today&apos;s Follow-ups</span>
-        </button>
+      {/* Active View Body */}
+      {activeTab === "overview" && (
+        <CrmOverviewView metrics={overview} onNavigateTab={handleNavigateTab} />
+      )}
 
-        <button
-          onClick={() => setMainTab("meetings")}
-          className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-            mainTab === "meetings"
-              ? "bg-white dark:bg-[#171412] text-stone-900 dark:text-white shadow-sm font-bold"
-              : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white hover:bg-stone-200/40"
-          }`}
-        >
-          <Calendar className="h-4 w-4 text-indigo-600" />
-          <span>Meetings & Reminders</span>
-        </button>
-      </div>
+      {activeTab === "campaigns" && (
+        <CrmCampaignsView
+          campaigns={campaigns}
+          onRefresh={refreshAll}
+          onViewCampaignLeads={(cid) => handleNavigateTab("all", { campaignId: cid })}
+        />
+      )}
 
-      {/* TAB 1: LEADS PIPELINE */}
-      {mainTab === "pipeline" && (
-        <div className="space-y-6">
-          {/* Filters Bar */}
-          <LeadFilterBar
-            search={search}
-            onSearchChange={setSearch}
-            status={statusFilter}
-            onStatusChange={setStatusFilter}
-            priority={priorityFilter}
-            onPriorityChange={setPriorityFilter}
-            source={sourceFilter}
-            onSourceChange={setSourceFilter}
-            onResetFilters={handleResetFilters}
+      {activeTab === "all" && (
+        <div className="space-y-3">
+          <div className="flex justify-between items-center text-xs text-stone-500">
+            <span>Showing {leads.length} of {totalLeads} unique CRM contacts</span>
+          </div>
+          <CrmLeadsTable
+            leads={leads}
+            isLoading={isLoadingLeads}
+            campaigns={campaigns}
+            owners={owners}
+            filters={filters}
+            onFiltersChange={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+            onResetFilters={() =>
+              setFilters({
+                search: "",
+                campaignId: "",
+                ownerId: "",
+                contactType: "",
+                salesStage: "",
+                priority: "",
+                dateFrom: "",
+                dateTo: "",
+              })
+            }
+            onSelectLead={(id) => setDrawerLeadId(id)}
+            onStageChange={handleStageChange}
           />
+        </div>
+      )}
 
-          {/* Main Table / States */}
-          {errorMsg ? (
-            <ErrorState title="Error Loading Leads" message={errorMsg} onRetry={fetchLeads} />
-          ) : isLoading ? (
-            <LoadingState label="Loading leads pipeline..." />
-          ) : leads.length === 0 ? (
-            <EmptyState
-              title="No Leads Found"
-              description={
-                search || statusFilter || priorityFilter || sourceFilter
-                  ? "No leads match your active search filters."
-                  : "No leads exist in the system yet. Click 'Add Lead' to create your first lead."
-              }
-              actionLabel={search || statusFilter ? "Reset Filters" : "Add Lead"}
-              onAction={search || statusFilter ? handleResetFilters : handleCreateOpen}
-              icon={<Target className="h-6 w-6" />}
-            />
-          ) : (
-            <Card className="p-0 border-slate-100 overflow-hidden">
-              <LeadListTable
+      {activeTab === "pipeline" && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-stone-500">{leads.length} active pipeline records</span>
+            <div className="inline-flex rounded-xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPipelineViewMode("kanban")}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${pipelineViewMode === "kanban"
+                  ? "bg-[#1c1917] dark:bg-white text-white dark:text-[#1c1917]"
+                  : "text-stone-600 dark:text-stone-400"
+                  }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setPipelineViewMode("table")}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${pipelineViewMode === "table"
+                  ? "bg-[#1c1917] dark:bg-white text-white dark:text-[#1c1917]"
+                  : "text-stone-600 dark:text-stone-400"
+                  }`}
+              >
+                <TableIcon className="w-3.5 h-3.5" /> Table
+              </button>
+            </div>
+          </div>
+
+          {pipelineViewMode === "kanban" ? (
+            <div className="space-y-3">
+              {/* Complete Filter Strip above Kanban */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs p-3 rounded-2xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800">
+                <select
+                  aria-label="Pipeline campaign filter"
+                  value={filters.campaignId}
+                  onChange={(e) => setFilters({ ...filters, campaignId: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                >
+                  <option value="">All Campaigns</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Pipeline owner filter"
+                  value={filters.ownerId}
+                  onChange={(e) => setFilters({ ...filters, ownerId: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                >
+                  <option value="">All Owners</option>
+                  {owners.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Pipeline contact type filter"
+                  value={filters.contactType}
+                  onChange={(e) => setFilters({ ...filters, contactType: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                >
+                  <option value="">All Contact Types</option>
+                  {CONTACT_TYPE_OPTIONS.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Pipeline sales stage filter"
+                  value={filters.salesStage}
+                  onChange={(e) => setFilters({ ...filters, salesStage: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                >
+                  <option value="">All Sales Stages</option>
+                  {ALL_SALES_STAGES.map((st) => (
+                    <option key={st} value={st}>
+                      {SALES_STAGE_LABELS[st]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Pipeline priority filter"
+                  value={filters.priority}
+                  onChange={(e) => setFilters({ ...filters, priority: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                >
+                  <option value="">All Priorities</option>
+                  <option value="URGENT">Urgent</option>
+                  <option value="HIGH">High</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="LOW">Low</option>
+                </select>
+                <input
+                  type="date"
+                  aria-label="Pipeline date from"
+                  value={filters.dateFrom}
+                  onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                />
+                <input
+                  type="date"
+                  aria-label="Pipeline date to"
+                  value={filters.dateTo}
+                  onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setFilters({
+                      search: "",
+                      campaignId: "",
+                      ownerId: "",
+                      contactType: "",
+                      salesStage: "",
+                      priority: "",
+                      dateFrom: "",
+                      dateTo: "",
+                    })
+                  }
+                >
+                  Reset
+                </Button>
+              </div>
+              <PipelineKanban
                 leads={leads}
-                onViewDetails={(lead) => handleViewDetails(lead.id)}
-                onEditLead={handleEditOpen}
-                onConvertLead={(lead) => setConvertTargetLead(lead)}
-                onDeleteLead={setDeletingLead}
+                onSelectLead={(id) => setDrawerLeadId(id)}
+                onStageChange={handleStageChange}
               />
-
-              {/* Pagination Controls */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between border-t border-slate-100 p-4 bg-slate-50/50 text-xs">
-                  <span className="text-slate-500 font-medium">
-                    Showing Page {page} of {totalPages} ({total} total leads)
-                  </span>
-                  <div className="flex items-center space-x-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Card>
+            </div>
+          ) : (
+            <CrmLeadsTable
+              leads={leads}
+              isLoading={isLoadingLeads}
+              campaigns={campaigns}
+              owners={owners}
+              filters={filters}
+              onFiltersChange={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+              onResetFilters={() =>
+                setFilters({
+                  search: "",
+                  campaignId: "",
+                  ownerId: "",
+                  contactType: "",
+                  salesStage: "",
+                  priority: "",
+                  dateFrom: "",
+                  dateTo: "",
+                })
+              }
+              onSelectLead={(id) => setDrawerLeadId(id)}
+              onStageChange={handleStageChange}
+            />
           )}
         </div>
       )}
 
-      {/* TAB 2: TODAY'S FOLLOW-UPS & WORK AREA */}
-      {mainTab === "workarea" && (
-        <LeadFollowUpWorkArea
-          onViewLeadDetails={(leadId) => handleViewDetails(leadId)}
-          onLogCallForLead={(leadId, leadName) => handleOpenLogCall({ id: leadId, name: leadName })}
+      {activeTab === "today_followups" && (
+        <TodayFollowUpsView
+          owners={owners}
+          onSelectLead={(id) => setDrawerLeadId(id)}
+          onRefreshNeeded={refreshAll}
         />
       )}
 
-      {/* TAB 3: MEETINGS & CALENDAR */}
-      {mainTab === "meetings" && (
-        <MeetingWorkArea
-          onScheduleMeeting={() => handleOpenScheduleMeeting()}
-          onViewLeadDetails={(leadId) => handleViewDetails(leadId)}
+      {activeTab === "b2b_partners" && (
+        <CrmLeadsTable
+          leads={leads}
+          isLoading={isLoadingLeads}
+          campaigns={campaigns}
+          owners={owners}
+          filters={filters}
+          onFiltersChange={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+          onResetFilters={() =>
+            setFilters({
+              search: "",
+              campaignId: "",
+              ownerId: "",
+              contactType: "",
+              salesStage: "",
+              priority: "",
+              dateFrom: "",
+              dateTo: "",
+            })
+          }
+          onSelectLead={(id) => setDrawerLeadId(id)}
+          onStageChange={handleStageChange}
+          showContactTypeFilter={false}
         />
       )}
 
-      {/* Form Drawer (Create / Edit Lead) */}
-      <LeadFormModal
-        isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
-        onSubmit={handleFormSubmit}
-        lead={editingLead}
-        coFounders={coFounders}
+      {activeTab === "vendors" && (
+        <CrmLeadsTable
+          leads={leads}
+          isLoading={isLoadingLeads}
+          campaigns={campaigns}
+          owners={owners}
+          filters={filters}
+          onFiltersChange={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+          onResetFilters={() =>
+            setFilters({
+              search: "",
+              campaignId: "",
+              ownerId: "",
+              contactType: "",
+              salesStage: "",
+              priority: "",
+              dateFrom: "",
+              dateTo: "",
+            })
+          }
+          onSelectLead={(id) => setDrawerLeadId(id)}
+          onStageChange={handleStageChange}
+          showContactTypeFilter={false}
+        />
+      )}
+
+      {activeTab === "closed" && (
+        <CrmLeadsTable
+          leads={leads}
+          isLoading={isLoadingLeads}
+          campaigns={campaigns}
+          owners={owners}
+          filters={filters}
+          onFiltersChange={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+          onResetFilters={() =>
+            setFilters({
+              search: "",
+              campaignId: "",
+              ownerId: "",
+              contactType: "",
+              salesStage: "",
+              priority: "",
+              dateFrom: "",
+              dateTo: "",
+            })
+          }
+          onSelectLead={(id) => setDrawerLeadId(id)}
+          onStageChange={handleStageChange}
+          showStageFilter={false}
+        />
+      )}
+
+      {activeTab === "import" && (
+        <ImportWizard campaigns={campaigns} owners={owners} onImportComplete={refreshAll} />
+      )}
+
+      {activeTab === "analytics" && <CrmAnalyticsView analytics={analytics} />}
+
+      {/* Modals & Drawers */}
+      <CreateLeadModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onSuccess={(created) => {
+          setToast({
+            type: "success",
+            title: created.linkedExisting ? "Contact Linked to Campaign" : "Lead Created",
+            message: created.linkedExisting
+              ? "Existing contact associated with selected campaign."
+              : `Saved ${created.lead?.name || "new lead"} successfully.`,
+          });
+          refreshAll();
+        }}
+        campaigns={campaigns}
+        owners={owners}
       />
 
-      {/* Lead Details Modal */}
-      <LeadDetailsModal
-        isOpen={isDetailsOpen}
-        onClose={() => setIsDetailsOpen(false)}
-        lead={selectedLeadDetails}
-        coFounders={coFounders}
-        onStatusChange={handleStatusChange}
-        onAssignChange={handleAssignChange}
-        onAddActivity={handleAddActivity}
-        onAiSummaryApproved={handleViewDetails}
-        onConvertLead={(lead) => setConvertTargetLead(lead)}
-        onLogCall={(lead) => handleOpenLogCall(lead)}
-        onAddFollowUp={(lead) => handleOpenAddFollowUp(lead)}
-        onScheduleMeeting={(lead) => handleOpenScheduleMeeting(lead)}
-        onToggleFollowUpComplete={handleToggleFollowUpComplete}
+      <LeadProfileDrawer
+        isOpen={Boolean(drawerLeadId)}
+        leadId={drawerLeadId}
+        campaigns={campaigns}
+        owners={owners}
+        onClose={() => setDrawerLeadId(null)}
+        onLeadUpdated={refreshAll}
+        onConvertLead={(l) => setConvertTargetLead(l)}
       />
 
-      {/* Log Call Modal */}
-      <LeadCallModal
-        isOpen={isCallModalOpen}
-        onClose={() => setIsCallModalOpen(false)}
-        onSubmit={handleLogCallSubmit}
-        leadName={callTargetLead?.name}
-      />
-
-      {/* Schedule Follow-Up Modal */}
-      <LeadFollowUpModal
-        isOpen={isFollowUpModalOpen}
-        onClose={() => setIsFollowUpModalOpen(false)}
-        onSubmit={handleCreateFollowUpSubmit}
-        leadName={followUpTargetLead?.name}
-        coFounders={coFounders}
-      />
-
-      {/* Schedule Meeting Modal */}
-      <MeetingFormModal
-        isOpen={isMeetingModalOpen}
-        onClose={() => setIsMeetingModalOpen(false)}
-        onSubmit={handleScheduleMeetingSubmit}
-        leads={leads.map((l) => ({ id: l.id, name: l.name }))}
-        presetLeadId={meetingTargetLead?.id}
-        presetTitle={meetingTargetLead ? `Meeting with ${meetingTargetLead.name}` : ""}
-      />
-
-      {/* Confirm Conversion Dialog */}
       <ConfirmDialog
         isOpen={Boolean(convertTargetLead)}
         onClose={() => setConvertTargetLead(null)}
         onConfirm={handleConfirmConvert}
         title="Convert Lead to Client?"
-        description={`This action will mark '${convertTargetLead?.name}' as WON, create a new Client record, and automatically start an Onboarding workflow.`}
+        description={`This will mark '${convertTargetLead?.name}' as WON, create a Client record, and start Onboarding.`}
         confirmLabel="Convert to Client"
         variant="primary"
         isLoading={isConverting}
-      />
-
-      {/* Confirm Lead Delete Dialog */}
-      <ConfirmDialog
-        isOpen={Boolean(deletingLead)}
-        onClose={() => setDeletingLead(null)}
-        onConfirm={handleDeleteLeadConfirm}
-        title="Delete Lead Record"
-        description={`Are you sure you want to permanently delete lead record '${deletingLead?.name}'? This action cannot be undone.`}
-        confirmLabel={isDeleting ? "Deleting..." : "Delete Lead"}
-        variant="destructive"
-        isLoading={isDeleting}
       />
     </div>
   );
 }
 
+export default function CrmV2LeadsPage() {
+  return (
+    <React.Suspense
+      fallback={<div className="p-8 text-xs text-stone-400">Loading Evolix Studio CRM...</div>}
+    >
+      <CrmV2LeadsInner />
+    </React.Suspense>
+  );
+}
