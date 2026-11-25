@@ -111,7 +111,7 @@ export async function getTasks(
   const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.TaskWhereInput = {};
+  const where: Prisma.TaskWhereInput = { isArchived: false };
 
   if (user.role !== "CO_FOUNDER" || options.myTasksOnly) {
     where.OR = [
@@ -697,19 +697,17 @@ export async function addTaskAttachment(
 }
 
 /**
- * Delete a task (Co-Founder only)
+ * Archive a task safely without permanent deletion (Co-Founder only)
  */
-export async function deleteTask(user: AuthUser, taskId: string) {
+export async function deleteTask(user: AuthUser, taskId: string, reason = "Task archived") {
   await requireCoFounder(user);
-
-  const existingTask = await prisma.task.findUnique({ where: { id: taskId } });
-  if (!existingTask) {
-    throw AppError.notFound("Task not found.");
-  }
-
-  await prisma.task.delete({ where: { id: taskId } });
-
-  return { success: true, id: taskId };
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(user, {
+    entityType: EntityType.TASK,
+    entityId: taskId,
+    reason,
+  });
+  return { success: true, id: taskId, archived: true, archiveEntryId: entry.id };
 }
 
 /**
@@ -766,7 +764,7 @@ export async function toggleSubtask(
 }
 
 /**
- * Delete a subtask
+ * Archive a subtask safely without permanent deletion
  */
 export async function deleteSubtask(user: AuthUser, subtaskId: string) {
   const subtask = await prisma.subtask.findUnique({
@@ -780,8 +778,14 @@ export async function deleteSubtask(user: AuthUser, subtaskId: string) {
 
   await requireTaskAccess(user.id, subtask.taskId, user.role);
 
-  await prisma.subtask.delete({
+  await prisma.subtask.update({
     where: { id: subtaskId },
+    data: {
+      isArchived: true,
+      archivedAt: new Date(),
+      archivedById: user.id,
+      archiveReason: "Subtask archived",
+    },
   });
 
   return getTaskById(user, subtask.taskId);

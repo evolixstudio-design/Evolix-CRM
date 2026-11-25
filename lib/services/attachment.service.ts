@@ -95,7 +95,7 @@ export async function getAttachmentsByEntity(
   entityId: string,
 ): Promise<NoteAttachmentItem[]> {
   const attachments = await prisma.noteAttachment.findMany({
-    where: { entityType, entityId },
+    where: { entityType, entityId, isArchived: false },
     orderBy: { createdAt: "desc" },
     select: ATTACHMENT_SELECT,
   });
@@ -152,12 +152,13 @@ export async function addAttachment(
 }
 
 /**
- * Delete an attachment by ID. Requires CO_FOUNDER role.
+ * Archive an attachment safely without permanent deletion. Requires CO_FOUNDER role.
  */
 export async function deleteAttachment(
   user: AuthUser,
   attachmentId: string,
-): Promise<{ id: string; deleted: boolean }> {
+  reason = "Attachment archived"
+): Promise<{ id: string; deleted: boolean; archived: boolean }> {
   await requireCoFounder(user);
 
   const attachment = await prisma.noteAttachment.findUnique({
@@ -169,7 +170,15 @@ export async function deleteAttachment(
     throw AppError.notFound("Attachment not found.");
   }
 
-  await prisma.noteAttachment.delete({ where: { id: attachmentId } });
+  await prisma.noteAttachment.update({
+    where: { id: attachmentId },
+    data: {
+      isArchived: true,
+      archivedAt: new Date(),
+      archivedById: user.id,
+      archiveReason: reason,
+    },
+  });
 
-  return { id: attachmentId, deleted: true };
+  return { id: attachmentId, deleted: false, archived: true };
 }

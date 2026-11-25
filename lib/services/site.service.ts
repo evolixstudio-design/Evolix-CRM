@@ -659,7 +659,7 @@ export async function listDomainRecords(
   const { page, limit, search, renewalResponsibility, sslStatus, siteId } = query;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.DomainRecordWhereInput = {};
+  const where: Prisma.DomainRecordWhereInput = { isArchived: false };
 
   if (renewalResponsibility) {
     where.renewalResponsibility = renewalResponsibility;
@@ -860,22 +860,15 @@ export async function updateDomainRecord(
   });
 }
 
-export async function deleteDomainRecord(user: AuthUser, id: string) {
+export async function deleteDomainRecord(user: AuthUser, id: string, reason = "Domain record archived") {
   await requireCoFounder(user);
 
-  const deleted = await prisma.domainRecord.delete({
-    where: { id },
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(user, {
+    entityType: EntityType.DOMAIN,
+    entityId: id,
+    reason,
   });
 
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.DOMAIN_UPDATED,
-      entityType: EntityType.DOMAIN,
-      entityId: id,
-      metadata: { domainName: deleted.domainName, deleted: true },
-    },
-  });
-
-  return deleted;
+  return { id, archived: true, archiveEntryId: entry.id };
 }

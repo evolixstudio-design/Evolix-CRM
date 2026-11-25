@@ -93,7 +93,7 @@ export async function getInvoices(
   const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.InvoiceWhereInput = {};
+  const where: Prisma.InvoiceWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -328,18 +328,16 @@ export async function updateInvoiceStatus(user: AuthUser, id: string, status: In
 }
 
 /**
- * Delete an Invoice (Co-Founder Only)
+ * Archive / reverse an unpaid Invoice without permanent deletion (Co-Founder Only)
  */
-export async function deleteInvoice(user: AuthUser, id: string) {
+export async function deleteInvoice(user: AuthUser, id: string, reason = "Invoice cancelled and archived") {
   await requireCoFounder(user);
-
-  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
-    const existing = await tx.invoice.findUnique({ where: { id }, include: { _count: { select: { payments: true } } } });
-    if (!existing) throw AppError.notFound("Invoice not found.");
-    if (existing._count.payments || existing.status === InvoiceStatus.PAID || existing.status === InvoiceStatus.PARTIALLY_PAID) {
-      throw AppError.conflict("Invoices with payment history must be preserved for reconciliation.");
-    }
-    await tx.invoice.delete({ where: { id } });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
-  return { success: true, id };
+  const { EntityType } = await import("@prisma/client");
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(user, {
+    entityType: EntityType.INVOICE,
+    entityId: id,
+    reason,
+  });
+  return { success: true, id, archived: true, archiveEntryId: entry.id };
 }

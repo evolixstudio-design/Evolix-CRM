@@ -290,10 +290,10 @@ export default function TasksPage() {
       const res = await fetch(`/api/tasks/${deleteTargetTask.id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Delete Failed", message: json.error?.message || "Failed to delete task." });
+        setToast({ type: "error", title: "Archive Failed", message: json.error?.message || "Failed to archive task." });
         return;
       }
-      setToast({ type: "success", title: "Task Deleted", message: "Task removed successfully." });
+      setToast({ type: "success", title: "Task Archived", message: "Task archived cleanly into Archive Vault." });
       setDeleteTargetTask(null);
       fetchTasks();
     } catch {

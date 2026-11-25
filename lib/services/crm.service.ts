@@ -25,6 +25,8 @@ import {
   Prisma,
   ProjectServiceType,
   SalesStage,
+  ServiceBillingModel,
+  TaxClassification,
 } from "@prisma/client";
 
 export interface CrmOverviewMetrics {
@@ -174,6 +176,7 @@ export async function findDuplicateLeadByPhone(rawPhone: string) {
 
   const candidates = await prisma.lead.findMany({
     where: {
+      isArchived: false,
       OR: [
         { phoneNormalized: norm.e164 },
         { phone: norm.e164 },
@@ -224,24 +227,28 @@ export async function getCrmOverviewMetrics(): Promise<CrmOverviewMetrics> {
 
   const [allLeads, campaigns, openFollowUps] = await Promise.all([
     prisma.lead.findMany({
+      where: { isArchived: false },
       include: {
         campaign: true,
         campaignLeads: { include: { campaign: true } },
         commercialOptions: true,
-        leadOpportunities: true,
+        leadOpportunities: { where: { isArchived: false } },
       },
     }),
     prisma.campaign.findMany({
+      where: { isArchived: false },
       orderBy: { createdAt: "desc" },
       include: {
         campaignLeads: true,
-        leads: true,
+        leads: { where: { isArchived: false } },
       },
     }),
     prisma.leadFollowUp.findMany({
       where: {
+        isArchived: false,
         isCompleted: false,
         taskStatus: FollowUpTaskStatus.OPEN,
+        lead: { isArchived: false },
       },
     }),
   ]);
@@ -516,7 +523,7 @@ export async function getCrmLeadsList(filters: CrmLeadFilterOptions = {}) {
   const limit = Math.min(Math.max(filters.limit || 50, 1), 200);
   const skip = (page - 1) * limit;
 
-  const where: Prisma.LeadWhereInput = {};
+  const where: Prisma.LeadWhereInput = { isArchived: false };
 
   if (filters.view === "b2b_partners") {
     where.contactType = { in: PARTNER_CONTACT_TYPES };
@@ -579,9 +586,9 @@ export async function getCrmLeadsList(filters: CrmLeadFilterOptions = {}) {
         campaignLeads: { include: { campaign: true } },
         assignedTo: { select: { id: true, name: true, email: true } },
         commercialOptions: true,
-        leadOpportunities: true,
+        leadOpportunities: { where: { isArchived: false } },
         followUps: {
-          where: { isCompleted: false, taskStatus: FollowUpTaskStatus.OPEN },
+          where: { isArchived: false, isCompleted: false, taskStatus: FollowUpTaskStatus.OPEN },
           orderBy: { dueDate: "asc" },
           take: 1,
         },
@@ -712,6 +719,27 @@ export async function createCrmLead(
       illustrativeDefault?: boolean;
       isAccepted?: boolean;
     }[];
+    serviceOpportunities?: {
+      serviceItemId?: string | null;
+      businessLabel: string;
+      requirement?: string | null;
+      billingModel?: CommercialModel | null;
+      estimatedValue?: number | null;
+      quotedValueInr?: number | null;
+      nextAction?: string | null;
+      nextFollowUpDate?: string | null;
+      thirdPartyRequirements?: {
+        thirdPartyItemId?: string | null;
+        customName?: string | null;
+        billingMode?: ServiceBillingModel;
+        quantity?: number;
+        estimatedInternalCost?: number | null;
+        estimatedClientCharge?: number | null;
+        taxClassification?: TaxClassification;
+        taxRate?: number;
+        notes?: string | null;
+      }[];
+    }[];
     linkExistingToCampaign?: boolean;
   },
   actorUserId: string
@@ -817,6 +845,66 @@ export async function createCrmLead(
             isAccepted: Boolean(opt.isAccepted),
           },
         });
+      }
+    }
+
+    if (data.serviceOpportunities && data.serviceOpportunities.length > 0) {
+      for (const oppInput of data.serviceOpportunities) {
+        const oppNum = await allocateNextSequence("OPPORTUNITY", tx);
+        const createdOpp = await tx.opportunity.create({
+          data: {
+            opportunityNumber: oppNum,
+            leadId: lead.id,
+            serviceItemId: oppInput.serviceItemId || null,
+            businessLabel: oppInput.businessLabel,
+            title: oppInput.businessLabel,
+            description: oppInput.requirement || null,
+            recordStatus: "IDENTIFIED",
+            salesStage: stage,
+            quotationStatus: data.quotationStatus || "Not shared",
+            commercialModel: oppInput.billingModel || data.commercialModel || null,
+            estimatedValue: oppInput.estimatedValue != null ? new Prisma.Decimal(oppInput.estimatedValue) : null,
+            quotedValueInr: oppInput.quotedValueInr != null ? new Prisma.Decimal(oppInput.quotedValueInr) : null,
+            serviceType: ProjectServiceType.WEBSITE,
+            status: OpportunityStatus.REQUIREMENTS,
+            assignedToId: assignedToId || actorUserId,
+            createdById: actorUserId,
+            nextAction: oppInput.nextAction || null,
+          },
+        });
+        if (oppInput.thirdPartyRequirements && oppInput.thirdPartyRequirements.length > 0) {
+          await tx.opportunityThirdPartyRequirement.createMany({
+            data: oppInput.thirdPartyRequirements.map((tp) => ({
+              opportunityId: createdOpp.id,
+              thirdPartyItemId: tp.thirdPartyItemId || null,
+              customName: tp.customName || null,
+              billingMode: tp.billingMode || ServiceBillingModel.THIRD_PARTY_PASS_THROUGH,
+              quantity: tp.quantity || 1,
+              estimatedInternalCost:
+                tp.estimatedInternalCost != null ? new Prisma.Decimal(tp.estimatedInternalCost) : null,
+              estimatedClientCharge:
+                tp.estimatedClientCharge != null ? new Prisma.Decimal(tp.estimatedClientCharge) : null,
+              taxClassification: tp.taxClassification || TaxClassification.PASS_THROUGH_NON_TAXABLE,
+              taxRate: new Prisma.Decimal(tp.taxRate ?? 0),
+              notes: tp.notes || null,
+            })),
+          });
+        }
+        if (oppInput.nextFollowUpDate && assignedToId) {
+          await tx.leadFollowUp.create({
+            data: {
+              leadId: lead.id,
+              opportunityId: createdOpp.id,
+              dueDate: new Date(`${oppInput.nextFollowUpDate}T09:00:00+05:30`),
+              action: oppInput.nextAction || `Follow up on ${oppInput.businessLabel}`,
+              notes: oppInput.nextAction || oppInput.requirement || null,
+              assignedToId,
+              createdById: actorUserId,
+              taskStatus: FollowUpTaskStatus.OPEN,
+              followUpMode: FollowUpMode.CLIENT_FOLLOW_UP,
+            },
+          });
+        }
       }
     }
 
@@ -1041,12 +1129,45 @@ export async function getLeadProfile(leadId: string) {
         orderBy: { createdAt: "asc" },
       },
       leadOpportunities: {
-        include: { commercialOptions: true },
+        where: { isArchived: false },
+        include: {
+          commercialOptions: true,
+          serviceItem: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              category: true,
+              defaultAdvancePercent: true,
+              primaryDepartment: { select: { id: true, name: true, defaultTrack: true } },
+            },
+          },
+          thirdPartyRequirements: {
+            where: { isArchived: false },
+            include: {
+              thirdPartyItem: {
+                select: { id: true, code: true, name: true, category: true, responsibleTrack: true },
+              },
+            },
+          },
+        },
         orderBy: { opportunityNumber: "asc" },
       },
+      convertedClients: {
+        where: { isArchived: false },
+        select: { id: true, name: true, companyName: true, isReferralEndClient: true, status: true },
+      },
+      referredClients: {
+        where: { isArchived: false },
+        select: { id: true, name: true, companyName: true, status: true },
+      },
       followUps: {
+        where: { isArchived: false },
         orderBy: { dueDate: "asc" },
-        include: { assignedTo: { select: { id: true, name: true } } },
+        include: {
+          assignedTo: { select: { id: true, name: true } },
+          opportunity: { select: { id: true, opportunityNumber: true, title: true } },
+        },
       },
       activities: {
         orderBy: { createdAt: "desc" },
@@ -1104,18 +1225,31 @@ export async function getLeadProfile(leadId: string) {
       agreedValueInr: op.agreedValueInr ? Number(op.agreedValueInr) : null,
       receivedAmountInr: Number(op.receivedAmountInr || 0),
       outstandingAmountInr: Number(op.outstandingAmountInr || 0),
+      serviceItem: op.serviceItem
+        ? { ...op.serviceItem, defaultAdvancePercent: Number(op.serviceItem.defaultAdvancePercent) }
+        : null,
+      thirdPartyRequirements: (op.thirdPartyRequirements || []).map((tp) => ({
+        ...tp,
+        estimatedInternalCost: tp.estimatedInternalCost ? Number(tp.estimatedInternalCost) : null,
+        estimatedClientCharge: tp.estimatedClientCharge ? Number(tp.estimatedClientCharge) : null,
+        taxRate: Number(tp.taxRate || 0),
+      })),
     })),
+    convertedClient: lead.convertedClients?.[0] || null,
+    convertedClients: lead.convertedClients || [],
+    referredClients: lead.referredClients || [],
     attachments,
   };
 }
 
 /**
- * Adds a project opportunity linked to a contact (supporting multi-opportunity B2B contacts like Shubham Majumdar).
+ * Adds a project opportunity linked to a contact (supporting multi-service & third-party requirements).
  */
 export async function createLeadOpportunity(
   leadId: string,
   data: {
     businessLabel: string;
+    serviceItemId?: string | null;
     requirement?: string | null;
     salesStage?: SalesStage;
     quotationStatus?: string | null;
@@ -1127,6 +1261,7 @@ export async function createLeadOpportunity(
     receivedAmountInr?: number | null;
     outstandingAmountInr?: number | null;
     nextAction?: string | null;
+    nextFollowUpDate?: string | null;
     commercialOptions?: {
       billingModel: CommercialModel;
       plan?: string | null;
@@ -1134,6 +1269,17 @@ export async function createLeadOpportunity(
       maxInr: number;
       status?: string | null;
       illustrativeDefault?: boolean;
+    }[];
+    thirdPartyRequirements?: {
+      thirdPartyItemId?: string | null;
+      customName?: string | null;
+      billingMode?: ServiceBillingModel;
+      quantity?: number;
+      estimatedInternalCost?: number | null;
+      estimatedClientCharge?: number | null;
+      taxClassification?: TaxClassification;
+      taxRate?: number;
+      notes?: string | null;
     }[];
   },
   actorUserId: string
@@ -1147,6 +1293,7 @@ export async function createLeadOpportunity(
       data: {
         opportunityNumber: oppNum,
         leadId,
+        serviceItemId: data.serviceItemId || null,
         businessLabel: data.businessLabel,
         title: data.businessLabel,
         description: data.requirement || null,
@@ -1167,6 +1314,41 @@ export async function createLeadOpportunity(
         nextAction: data.nextAction || null,
       },
     });
+
+    if (data.thirdPartyRequirements && data.thirdPartyRequirements.length > 0) {
+      await tx.opportunityThirdPartyRequirement.createMany({
+        data: data.thirdPartyRequirements.map((tp) => ({
+          opportunityId: created.id,
+          thirdPartyItemId: tp.thirdPartyItemId || null,
+          customName: tp.customName || null,
+          billingMode: tp.billingMode || ServiceBillingModel.THIRD_PARTY_PASS_THROUGH,
+          quantity: tp.quantity || 1,
+          estimatedInternalCost:
+            tp.estimatedInternalCost != null ? new Prisma.Decimal(tp.estimatedInternalCost) : null,
+          estimatedClientCharge:
+            tp.estimatedClientCharge != null ? new Prisma.Decimal(tp.estimatedClientCharge) : null,
+          taxClassification: tp.taxClassification || TaxClassification.PASS_THROUGH_NON_TAXABLE,
+          taxRate: new Prisma.Decimal(tp.taxRate ?? 0),
+          notes: tp.notes || null,
+        })),
+      });
+    }
+
+    if (data.nextFollowUpDate) {
+      await tx.leadFollowUp.create({
+        data: {
+          leadId,
+          opportunityId: created.id,
+          dueDate: new Date(`${data.nextFollowUpDate}T09:00:00+05:30`),
+          action: data.nextAction || `Follow up on ${data.businessLabel}`,
+          notes: data.nextAction || data.requirement || null,
+          assignedToId: lead.assignedToId || actorUserId,
+          createdById: actorUserId,
+          taskStatus: FollowUpTaskStatus.OPEN,
+          followUpMode: FollowUpMode.CLIENT_FOLLOW_UP,
+        },
+      });
+    }
 
     if (data.commercialOptions && data.commercialOptions.length > 0) {
       for (const opt of data.commercialOptions) {
@@ -1301,9 +1483,11 @@ export async function updateCrmCampaign(campaignId: string, data: Record<string,
 export async function getCrmAnalyticsData() {
   const [leads, followUps, overview] = await Promise.all([
     prisma.lead.findMany({
+      where: { isArchived: false },
       include: { assignedTo: { select: { id: true, name: true } } },
     }),
     prisma.leadFollowUp.findMany({
+      where: { isArchived: false, lead: { isArchived: false } },
       select: { taskStatus: true, followUpMode: true, isCompleted: true },
     }),
     getCrmOverviewMetrics(),

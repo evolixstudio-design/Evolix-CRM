@@ -64,6 +64,18 @@ export function CreateLeadModal({
   const [nextFollowUpDate, setNextFollowUpDate] = React.useState("");
   const [nextAction, setNextAction] = React.useState("");
 
+  // CRM V3 Multi-Service & Third-Party Catalogues
+  const [serviceCatalogue, setServiceCatalogue] = React.useState<any[]>([]);
+  const [thirdPartyCatalogue, setThirdPartyCatalogue] = React.useState<any[]>([]);
+  const [serviceOpportunities, setServiceOpportunities] = React.useState<
+    {
+      serviceItemId: string;
+      businessLabel: string;
+      estimatedValue: string;
+      thirdPartyItemIds: string[];
+    }[]
+  >([]);
+
   const [phoneValidation, setPhoneValidation] = React.useState<{ isValid: boolean; e164: string | null; display: string | null; error?: string }>({
     isValid: false,
     e164: null,
@@ -85,7 +97,16 @@ export function CreateLeadModal({
     if (campaigns.length > 0 && !campaignId) {
       setCampaignId(campaigns[0].id);
     }
-  }, [isOpen, owners, campaigns, assignedToId, campaignId]);
+    if (serviceCatalogue.length === 0) {
+      Promise.all([
+        fetch("/api/settings/services").then((r) => r.json()).catch(() => null),
+        fetch("/api/settings/third-party-services").then((r) => r.json()).catch(() => null),
+      ]).then(([srvRes, tpRes]) => {
+        if (srvRes?.success && Array.isArray(srvRes.data)) setServiceCatalogue(srvRes.data);
+        if (tpRes?.success && Array.isArray(tpRes.data)) setThirdPartyCatalogue(tpRes.data);
+      });
+    }
+  }, [isOpen, owners, campaigns, assignedToId, campaignId, serviceCatalogue.length]);
 
   const combinedRawPhone = React.useMemo(() => {
     const raw = phoneInput.trim();
@@ -142,6 +163,7 @@ export function CreateLeadModal({
     setAgreedValueInr("");
     setReceivedAmountInr("");
     setAnnualAlternativeInr("");
+    setServiceOpportunities([]);
     setCommercialNotes("");
     setLastContactDetail("");
     setLastContactDate("");
@@ -221,6 +243,23 @@ export function CreateLeadModal({
           nextFollowUpDate: nextFollowUpDate || null,
           nextAction: nextAction.trim() || null,
           commercialOptions,
+          serviceOpportunities: serviceOpportunities
+            .filter((op) => op.businessLabel.trim().length > 0)
+            .map((op) => ({
+              serviceItemId: op.serviceItemId || null,
+              businessLabel: op.businessLabel.trim(),
+              estimatedValue: op.estimatedValue ? Number(op.estimatedValue) : null,
+              thirdPartyRequirements: op.thirdPartyItemIds.map((tpId) => {
+                const tp = thirdPartyCatalogue.find((t) => t.id === tpId);
+                return {
+                  thirdPartyItemId: tpId,
+                  customName: tp?.name || null,
+                  billingMode: tp?.defaultBillingMode || "THIRD_PARTY_PASS_THROUGH",
+                  estimatedInternalCost: tp?.defaultEstimatedCostInr ?? null,
+                  estimatedClientCharge: tp?.defaultClientChargeInr ?? null,
+                };
+              }),
+            })),
           linkExistingToCampaign: linkExisting,
         }),
       });
@@ -474,6 +513,143 @@ export function CreateLeadModal({
               placeholder="Project scope or enquiry requirement (optional — add anytime progressively)"
               className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900"
             />
+          </div>
+
+          {/* Multi-Service Opportunity & Third-Party Picker (CRM V3) */}
+          <div className="p-3 rounded-xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-stone-900/70 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-stone-800 dark:text-stone-200">
+                Service Opportunities ({serviceOpportunities.length})
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setServiceOpportunities((prev) => [
+                    ...prev,
+                    {
+                      serviceItemId: serviceCatalogue[0]?.id || "",
+                      businessLabel: serviceCatalogue[0]?.name || "",
+                      estimatedValue: "",
+                      thirdPartyItemIds: [],
+                    },
+                  ])
+                }
+                className="text-[11px] font-semibold text-[#c2410c] hover:underline"
+              >
+                + Add Service Opportunity
+              </button>
+            </div>
+            {serviceOpportunities.length === 0 ? (
+              <p className="text-[11px] text-stone-400">
+                Optional: attach one or more agency services & third-party items (hosting, domains, ad funds) at creation or later in Lead Drawer.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {serviceOpportunities.map((op, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-lg border border-stone-200 dark:border-stone-800 bg-[#faf9f5] dark:bg-stone-900 space-y-2"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        value={op.serviceItemId}
+                        onChange={(e) => {
+                          const sid = e.target.value;
+                          const matched = serviceCatalogue.find((s) => s.id === sid);
+                          setServiceOpportunities((prev) =>
+                            prev.map((row, rIdx) =>
+                              rIdx === idx
+                                ? {
+                                    ...row,
+                                    serviceItemId: sid,
+                                    businessLabel: matched ? matched.name : row.businessLabel,
+                                  }
+                                : row
+                            )
+                          );
+                        }}
+                        className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-[11px]"
+                      >
+                        <option value="">Custom Service</option>
+                        {serviceCatalogue.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        placeholder="Opportunity / Brand Title"
+                        value={op.businessLabel}
+                        onChange={(e) =>
+                          setServiceOpportunities((prev) =>
+                            prev.map((row, rIdx) => (rIdx === idx ? { ...row, businessLabel: e.target.value } : row))
+                          )
+                        }
+                        className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-[11px]"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="Est. INR"
+                          value={op.estimatedValue}
+                          onChange={(e) =>
+                            setServiceOpportunities((prev) =>
+                              prev.map((row, rIdx) => (rIdx === idx ? { ...row, estimatedValue: e.target.value } : row))
+                            )
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setServiceOpportunities((prev) => prev.filter((_, rIdx) => rIdx !== idx))
+                          }
+                          className="text-rose-500 text-[11px] px-1"
+                          title="Remove row"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {thirdPartyCatalogue.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {thirdPartyCatalogue.slice(0, 8).map((tp) => {
+                          const selected = op.thirdPartyItemIds.includes(tp.id);
+                          return (
+                            <button
+                              key={tp.id}
+                              type="button"
+                              onClick={() =>
+                                setServiceOpportunities((prev) =>
+                                  prev.map((row, rIdx) =>
+                                    rIdx === idx
+                                      ? {
+                                          ...row,
+                                          thirdPartyItemIds: selected
+                                            ? row.thirdPartyItemIds.filter((x) => x !== tp.id)
+                                            : [...row.thirdPartyItemIds, tp.id],
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                              className={`px-2 py-0.5 rounded-full text-[10px] border transition ${
+                                selected
+                                  ? "bg-[#2f2a24] text-white border-[#2f2a24]"
+                                  : "bg-white dark:bg-stone-800 text-stone-600 border-stone-200 dark:border-stone-700"
+                              }`}
+                            >
+                              {tp.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <button

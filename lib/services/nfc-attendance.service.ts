@@ -263,7 +263,7 @@ export async function rotateNfcTagToken(
 }
 
 /**
- * Delete an NFC Tag (Co-Founders only)
+ * Deactivate an NFC Tag safely without permanent deletion (Co-Founders only)
  */
 export async function deleteNfcTag(user: AuthUser, tagId: string): Promise<{ success: boolean }> {
   await requireCoFounder(user);
@@ -275,8 +275,9 @@ export async function deleteNfcTag(user: AuthUser, tagId: string): Promise<{ suc
     throw AppError.notFound("NFC tag not found.");
   }
 
-  await prisma.nfcTag.delete({
+  await prisma.nfcTag.update({
     where: { id: tagId },
+    data: { isActive: false },
   });
 
   return { success: true };

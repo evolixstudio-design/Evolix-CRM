@@ -83,6 +83,7 @@ export interface LeadItem {
   notes: string | null;
   convertedAt: string | null;
   convertedClient?: { id: string; name: string } | null;
+  convertedClients?: { id: string; name: string }[] | null;
   createdAt: string;
   updatedAt: string;
   _count?: {

@@ -207,16 +207,16 @@ export default function QuotationsPage() {
   };
 
   const handleDeleteQuotation = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this quotation?")) return;
+    if (!confirm("Archive this quotation into Archive Vault (zero deletion)?")) return;
     try {
       const res = await fetch(`/api/quotations/${id}`, { method: "DELETE" });
       const json = await res.json();
       if (res.ok && json.success) {
-        setToast({ type: "success", title: "Quotation Deleted", message: "Quotation removed." });
+        setToast({ type: "success", title: "Quotation Archived", message: "Quotation moved to Archive Vault cleanly." });
         fetchQuotations();
       }
     } catch {
-      setToast({ type: "error", title: "Error", message: "Failed to delete quotation." });
+      setToast({ type: "error", title: "Error", message: "Failed to archive quotation." });
     }
   };
 

@@ -34,6 +34,7 @@ const protectedRoutes = [
   "/finance",
   "/reports",
   "/settings",
+  "/archive",
 ];
 
 // Routes restricted strictly to CO_FOUNDER
@@ -46,6 +47,8 @@ const coFounderOnlyRoutes = [
   "/recurring",
   "/team",
   "/finance",
+  "/settings",
+  "/archive",
 ];
 
 export async function middleware(req: NextRequest) {

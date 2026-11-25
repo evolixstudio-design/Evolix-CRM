@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     } else {
       const result = await createCrmFollowUp({
         leadId: d.leadId,
+        opportunityId: d.opportunityId || null,
         dueDate: d.dueDate,
         action: d.action,
         type: d.type,

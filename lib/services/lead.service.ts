@@ -61,9 +61,15 @@ function formatLead(lead: any): LeadItem {
     nextFollowUpAt: lead.nextFollowUpAt ? lead.nextFollowUpAt.toISOString() : null,
     notes: lead.notes,
     convertedAt: lead.convertedAt ? lead.convertedAt.toISOString() : null,
-    convertedClient: lead.convertedClient
+    convertedClient: lead.convertedClients?.[0]
+      ? { id: lead.convertedClients[0].id, name: lead.convertedClients[0].name }
+      : lead.convertedClient
       ? { id: lead.convertedClient.id, name: lead.convertedClient.name }
       : null,
+    convertedClients: (lead.convertedClients || []).map((c: any) => ({
+      id: c.id,
+      name: c.name,
+    })),
     createdAt: lead.createdAt.toISOString(),
     updatedAt: lead.updatedAt.toISOString(),
     _count: lead._count,
@@ -118,7 +124,7 @@ export async function getLeads(user: AuthUser, options: LeadFilterOptions): Prom
   const limit = options.limit || 10;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.LeadWhereInput = {};
+  const where: Prisma.LeadWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -163,7 +169,9 @@ export async function getLeads(user: AuthUser, options: LeadFilterOptions): Prom
         assignedTo: {
           select: { id: true, name: true, email: true, avatarUrl: true },
         },
-        convertedClient: {
+        convertedClients: {
+          where: { isArchived: false },
+          orderBy: { createdAt: "asc" },
           select: { id: true, name: true },
         },
         _count: {
@@ -211,7 +219,9 @@ export async function getLeadById(id: string) {
       assignedTo: {
         select: { id: true, name: true, email: true, avatarUrl: true },
       },
-      convertedClient: {
+      convertedClients: {
+        where: { isArchived: false },
+        orderBy: { createdAt: "asc" },
         select: { id: true, name: true },
       },
       activities: {
@@ -879,7 +889,8 @@ export async function convertLeadToClient(leadId: string, userId: string) {
       estimatedValue: true,
       notes: true,
       assignedToId: true,
-      convertedClient: { select: { id: true } },
+      contactType: true,
+      convertedClients: { select: { id: true } },
       activities: {
         orderBy: { createdAt: "desc" },
         take: 10,
@@ -892,17 +903,19 @@ export async function convertLeadToClient(leadId: string, userId: string) {
     throw AppError.notFound("Lead not found.");
   }
 
-  if (lead.convertedClient) {
+  // Note: Referral Partners support multiple independent End Clients; direct prospects map 1:1
+  if (lead.convertedClients.length > 0 && lead.contactType !== "REFERRAL_PARTNER") {
     throw AppError.conflict("Lead has already been converted to a Client.");
   }
 
   return await prisma.$transaction(async (tx) => {
-    // Check inside transaction to prevent race condition duplicate conversions
-    const existingClient = await tx.client.findUnique({
-      where: { convertedFromLeadId: leadId },
-    });
-    if (existingClient) {
-      throw AppError.conflict("Lead has already been converted to a Client.");
+    if (lead.contactType !== "REFERRAL_PARTNER") {
+      const existingClient = await tx.client.findFirst({
+        where: { convertedFromLeadId: leadId, isArchived: false },
+      });
+      if (existingClient) {
+        throw AppError.conflict("Lead has already been converted to a Client.");
+      }
     }
 
     // 1. Update Lead status to WON and set convertedAt
@@ -1003,16 +1016,20 @@ export async function convertLeadToClient(leadId: string, userId: string) {
 }
 
 /**
- * Delete a lead record (Co-Founder only)
+ * Archive a lead record without permanent deletion (Co-Founder only)
  */
-export async function deleteLead(leadId: string, userId: string) {
-  const existing = await prisma.lead.findUnique({ where: { id: leadId } });
-  if (!existing) {
-    throw AppError.notFound("Lead not found.");
-  }
-
-  await prisma.lead.delete({ where: { id: leadId } });
-
-  return { success: true, id: leadId };
+export async function deleteLead(leadId: string, userId: string, reason = "Lead archived") {
+  const actor = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, role: true, isActive: true },
+  });
+  if (!actor) throw AppError.unauthorized("User not found.");
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(actor, {
+    entityType: EntityType.LEAD,
+    entityId: leadId,
+    reason,
+  });
+  return { success: true, id: leadId, archived: true, archiveEntryId: entry.id };
 }
 

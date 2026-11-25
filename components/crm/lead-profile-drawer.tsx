@@ -62,8 +62,13 @@ export function LeadProfileDrawer({
   // Add Opportunity state
   const [showAddOpp, setShowAddOpp] = React.useState(false);
   const [oppTitle, setOppTitle] = React.useState("");
+  const [oppServiceItemId, setOppServiceItemId] = React.useState("");
   const [oppReq, setOppReq] = React.useState("");
   const [oppQuoted, setOppQuoted] = React.useState("");
+  const [oppNextFollowUpDate, setOppNextFollowUpDate] = React.useState("");
+  const [oppThirdPartyIds, setOppThirdPartyIds] = React.useState<string[]>([]);
+  const [serviceCatalogue, setServiceCatalogue] = React.useState<any[]>([]);
+  const [thirdPartyCatalogue, setThirdPartyCatalogue] = React.useState<any[]>([]);
 
   // Add Commercial Option state
   const [showAddOffer, setShowAddOffer] = React.useState(false);
@@ -117,10 +122,19 @@ export function LeadProfileDrawer({
     if (isOpen && leadId) {
       setActiveTab("overview");
       fetchProfile(leadId);
+      if (serviceCatalogue.length === 0) {
+        Promise.all([
+          fetch("/api/settings/services").then((r) => r.json()).catch(() => null),
+          fetch("/api/settings/third-party-services").then((r) => r.json()).catch(() => null),
+        ]).then(([srvRes, tpRes]) => {
+          if (srvRes?.success && Array.isArray(srvRes.data)) setServiceCatalogue(srvRes.data);
+          if (tpRes?.success && Array.isArray(tpRes.data)) setThirdPartyCatalogue(tpRes.data);
+        });
+      }
     } else {
       setLead(null);
     }
-  }, [isOpen, leadId, fetchProfile]);
+  }, [isOpen, leadId, fetchProfile, serviceCatalogue.length]);
 
   const patchLead = async (payload: Record<string, any>) => {
     if (!lead) return;
@@ -172,15 +186,30 @@ export function LeadProfileDrawer({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         businessLabel: oppTitle.trim(),
+        serviceItemId: oppServiceItemId || null,
         requirement: oppReq.trim() || null,
         quotedValueInr: oppQuoted ? Number(oppQuoted) : null,
+        nextFollowUpDate: oppNextFollowUpDate || null,
+        thirdPartyRequirements: oppThirdPartyIds.map((tpId) => {
+          const tp = thirdPartyCatalogue.find((item) => item.id === tpId);
+          return {
+            thirdPartyItemId: tpId,
+            customName: tp?.name || null,
+            billingMode: tp?.defaultBillingMode || "THIRD_PARTY_PASS_THROUGH",
+            estimatedInternalCost: tp?.defaultEstimatedCostInr ?? null,
+            estimatedClientCharge: tp?.defaultClientChargeInr ?? null,
+          };
+        }),
       }),
     });
     if (res.ok) {
       setShowAddOpp(false);
       setOppTitle("");
+      setOppServiceItemId("");
       setOppReq("");
       setOppQuoted("");
+      setOppNextFollowUpDate("");
+      setOppThirdPartyIds([]);
       await fetchProfile(lead.id);
       onLeadUpdated();
     }
@@ -628,6 +657,23 @@ export function LeadProfileDrawer({
                         onSubmit={handleAddOpportunity}
                         className="p-4 rounded-xl bg-white dark:bg-[#171412] border border-[#c2410c]/40 space-y-3"
                       >
+                        <select
+                          value={oppServiceItemId}
+                          onChange={(e) => {
+                            const sid = e.target.value;
+                            setOppServiceItemId(sid);
+                            const matched = serviceCatalogue.find((s) => s.id === sid);
+                            if (matched && !oppTitle.trim()) setOppTitle(matched.name);
+                          }}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900 text-xs"
+                        >
+                          <option value="">Select Evolix Service Catalogue Item (optional)</option>
+                          {serviceCatalogue.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              [{s.primaryDepartment?.name}] {s.name}
+                            </option>
+                          ))}
+                        </select>
                         <input
                           required
                           placeholder="Opportunity / Brand Name"
@@ -642,13 +688,52 @@ export function LeadProfileDrawer({
                           onChange={(e) => setOppReq(e.target.value)}
                           className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
                         />
-                        <input
-                          type="number"
-                          placeholder="Estimated / Quoted INR (optional)"
-                          value={oppQuoted}
-                          onChange={(e) => setOppQuoted(e.target.value)}
-                          className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
-                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="number"
+                            placeholder="Estimated / Quoted INR (optional)"
+                            value={oppQuoted}
+                            onChange={(e) => setOppQuoted(e.target.value)}
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          />
+                          <input
+                            type="date"
+                            value={oppNextFollowUpDate}
+                            onChange={(e) => setOppNextFollowUpDate(e.target.value)}
+                            title="Opportunity follow-up date"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-[#faf9f5] dark:bg-stone-900"
+                          />
+                        </div>
+                        {thirdPartyCatalogue.length > 0 && (
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-medium text-stone-500 block">
+                              Third-Party Requirements (Domain, Hosting, Email, Ad Funds)
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {thirdPartyCatalogue.slice(0, 10).map((tp) => {
+                                const selected = oppThirdPartyIds.includes(tp.id);
+                                return (
+                                  <button
+                                    key={tp.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setOppThirdPartyIds((prev) =>
+                                        selected ? prev.filter((x) => x !== tp.id) : [...prev, tp.id]
+                                      )
+                                    }
+                                    className={`px-2 py-0.5 rounded-full text-[10px] border transition ${
+                                      selected
+                                        ? "bg-[#2f2a24] text-white border-[#2f2a24]"
+                                        : "bg-[#faf9f5] dark:bg-stone-900 text-stone-600 border-stone-200 dark:border-stone-700"
+                                    }`}
+                                  >
+                                    {tp.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                         <div className="flex justify-end gap-2">
                           <Button type="button" size="sm" variant="ghost" onClick={() => setShowAddOpp(false)}>
                             Cancel
@@ -673,7 +758,10 @@ export function LeadProfileDrawer({
                           >
                             <div className="flex items-start justify-between">
                               <div>
-                                <span className="font-mono text-[10px] text-stone-400 block">{op.opportunityNumber}</span>
+                                <span className="font-mono text-[10px] text-stone-400 block">
+                                  {op.opportunityNumber}
+                                  {op.serviceItem ? ` · ${op.serviceItem.name}` : ""}
+                                </span>
                                 <h4 className="font-bold text-stone-900 dark:text-white">
                                   {op.businessLabel || op.title}
                                 </h4>
@@ -683,6 +771,15 @@ export function LeadProfileDrawer({
                               </Badge>
                             </div>
                             {op.description && <p className="text-stone-600 dark:text-stone-400">{op.description}</p>}
+                            {op.thirdPartyRequirements && op.thirdPartyRequirements.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {op.thirdPartyRequirements.map((tp: any) => (
+                                  <Badge key={tp.id} variant="default" className="text-[10px]">
+                                    + {tp.thirdPartyItem?.name || tp.customName}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
                             <div className="text-[11px] text-stone-500 flex gap-4 pt-1">
                               <span>Quotation: {op.quotationStatus || "Not shared"}</span>
                               {(op.quotedValueInr || op.estimatedValue) && (

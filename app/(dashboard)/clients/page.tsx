@@ -204,8 +204,8 @@ export default function ClientsPage() {
       }
       setToast({
         type: "success",
-        title: "Client Deleted",
-        message: `Successfully removed client account ${deletingClient.name}.`,
+        title: "Client Archived",
+        message: `Archived client account ${deletingClient.name} (preserved in Archive Vault).`,
       });
       setDeletingClient(null);
       fetchClients();

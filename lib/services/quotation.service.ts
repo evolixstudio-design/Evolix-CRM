@@ -77,7 +77,7 @@ export async function getQuotations(
   const limit = options.limit || 10;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.QuotationWhereInput = {};
+  const where: Prisma.QuotationWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -351,9 +351,9 @@ export async function convertQuotationToProjectData(user: AuthUser, id: string, 
 }
 
 /**
- * Delete a Quotation (Co-Founder only)
+ * Archive a Quotation safely without permanent deletion (Co-Founder only)
  */
-export async function deleteQuotation(user: AuthUser, id: string) {
+export async function deleteQuotation(user: AuthUser, id: string, reason = "Quotation archived") {
   await requireCoFounder(user);
 
   const existing = await prisma.quotation.findUnique({ where: { id } });
@@ -361,8 +361,15 @@ export async function deleteQuotation(user: AuthUser, id: string) {
     throw AppError.notFound("Quotation not found.");
   }
 
-  if (existing.convertedProjectId || existing.status === QuotationStatus.CONVERTED) throw AppError.conflict("Converted quotations must be preserved with their project history.");
-  const deleted = await prisma.quotation.deleteMany({ where: { id, convertedProjectId: null, status: { not: QuotationStatus.CONVERTED } } });
-  if (!deleted.count) throw AppError.conflict("Quotation was converted concurrently and must be preserved.");
-  return { success: true, id };
+  if (existing.convertedProjectId || existing.status === QuotationStatus.CONVERTED) {
+    throw AppError.conflict("Converted quotations must be preserved with their project history.");
+  }
+
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(user, {
+    entityType: EntityType.QUOTATION,
+    entityId: id,
+    reason,
+  });
+  return { success: true, id, archived: true, archiveEntryId: entry.id };
 }

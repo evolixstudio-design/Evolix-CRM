@@ -231,10 +231,10 @@ export default function FinancePage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Delete Failed", message: json.error?.message || "Failed to delete expense record." });
+        setToast({ type: "error", title: "Reversal Failed", message: json.error?.message || "Failed to reverse expense record." });
         return;
       }
-      setToast({ type: "success", title: "Expense Deleted", message: "Successfully deleted expense record." });
+      setToast({ type: "success", title: "Expense Reversed & Archived", message: "Expense reversed and archived in Archive Vault." });
       setDeletingExpense(null);
       fetchFinanceData();
     } catch {
@@ -253,10 +253,10 @@ export default function FinancePage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({ type: "error", title: "Delete Failed", message: json.error?.message || "Failed to delete payment record." });
+        setToast({ type: "error", title: "Reversal Failed", message: json.error?.message || "Failed to reverse payment record." });
         return;
       }
-      setToast({ type: "success", title: "Payment Deleted", message: "Successfully deleted payment record." });
+      setToast({ type: "success", title: "Payment Reversed & Archived", message: "Payment reversed cleanly and archived in Archive Vault." });
       setDeletingPayment(null);
       fetchFinanceData();
     } catch {

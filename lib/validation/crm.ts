@@ -7,6 +7,8 @@ import {
   CampaignStatus,
   FollowUpMode,
   FollowUpType,
+  ServiceBillingModel,
+  TaxClassification,
 } from "@prisma/client";
 
 const optionalTrimmedString = z
@@ -48,11 +50,36 @@ export const crmCampaignCreateSchema = z.object({
 
 export const crmCampaignUpdateSchema = crmCampaignCreateSchema.partial();
 
+export const opportunityThirdPartyRequirementInputSchema = z.object({
+  thirdPartyItemId: z.string().uuid().optional().nullable(),
+  customName: optionalTrimmedString,
+  billingMode: z.nativeEnum(ServiceBillingModel).default(ServiceBillingModel.THIRD_PARTY_PASS_THROUGH),
+  quantity: z.coerce.number().int().min(1).default(1),
+  estimatedInternalCost: optionalDecimal,
+  estimatedClientCharge: optionalDecimal,
+  taxClassification: z.nativeEnum(TaxClassification).default(TaxClassification.PASS_THROUGH_NON_TAXABLE),
+  taxRate: z.coerce.number().min(0).max(100).default(0),
+  notes: optionalTrimmedString,
+});
+
+export const initialServiceOpportunityInputSchema = z.object({
+  serviceItemId: z.string().uuid().optional().nullable(),
+  businessLabel: z.string().trim().min(1, "Opportunity service label is required"),
+  requirement: optionalTrimmedString,
+  billingModel: z.nativeEnum(CommercialModel).optional().nullable(),
+  estimatedValue: optionalDecimal,
+  quotedValueInr: optionalDecimal,
+  nextAction: optionalTrimmedString,
+  nextFollowUpDate: optionalTrimmedString,
+  thirdPartyRequirements: z.array(opportunityThirdPartyRequirementInputSchema).optional().default([]),
+});
+
 /**
  * Simplified Progressive Create Lead Schema:
  * - No email field in creation interface
  * - Company name optional
  * - ONLY phone & campaignId are mandatory
+ * - Supports multiple service opportunities & third-party requirements cleanly
  */
 export const crmLeadCreateSchema = z.object({
   phone: z.string().min(8, "Phone / WhatsApp number is required"),
@@ -84,6 +111,7 @@ export const crmLeadCreateSchema = z.object({
   nextFollowUpDate: optionalTrimmedString,
   nextAction: optionalTrimmedString,
   commercialOptions: z.array(commercialOptionInputSchema).optional().default([]),
+  serviceOpportunities: z.array(initialServiceOpportunityInputSchema).optional().default([]),
   linkExistingToCampaign: z.boolean().optional().default(false),
 });
 
@@ -122,6 +150,7 @@ export const crmLeadUpdateSchema = z.object({
 
 export const crmLeadOpportunityCreateSchema = z.object({
   businessLabel: z.string().min(1, "Opportunity / business name is required"),
+  serviceItemId: z.string().uuid().optional().nullable(),
   requirement: optionalTrimmedString,
   salesStage: z.nativeEnum(SalesStage).default(SalesStage.REQUIREMENT_GATHERING),
   quotationStatus: optionalTrimmedString,
@@ -133,7 +162,9 @@ export const crmLeadOpportunityCreateSchema = z.object({
   receivedAmountInr: optionalDecimal,
   outstandingAmountInr: optionalDecimal,
   nextAction: optionalTrimmedString,
+  nextFollowUpDate: optionalTrimmedString,
   commercialOptions: z.array(commercialOptionInputSchema).optional().default([]),
+  thirdPartyRequirements: z.array(opportunityThirdPartyRequirementInputSchema).optional().default([]),
 });
 
 export const crmFollowUpActionSchema = z.discriminatedUnion("actionType", [
@@ -168,6 +199,7 @@ export const crmFollowUpActionSchema = z.discriminatedUnion("actionType", [
   z.object({
     actionType: z.literal("CREATE"),
     leadId: z.string().uuid(),
+    opportunityId: z.string().uuid().optional().nullable(),
     dueDate: z.string().min(1),
     action: z.string().min(1),
     type: z.nativeEnum(FollowUpType).default(FollowUpType.CALL),

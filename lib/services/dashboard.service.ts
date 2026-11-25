@@ -54,25 +54,27 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
     monthlyExpensesAgg,
     teamUsers,
   ] = await Promise.all([
-    // 1. Total Leads
-    prisma.lead.count(),
+    // 1. Total Leads (excluding archived)
+    prisma.lead.count({ where: { isArchived: false } }),
     // 2. New Leads
-    prisma.lead.count({ where: { status: "NEW" } }),
+    prisma.lead.count({ where: { isArchived: false, status: "NEW" } }),
     // 3. Won Leads
-    prisma.lead.count({ where: { status: "WON" } }),
+    prisma.lead.count({ where: { isArchived: false, status: "WON" } }),
     // 4. Active Clients
-    prisma.client.count({ where: { status: "ACTIVE" } }),
+    prisma.client.count({ where: { isArchived: false, status: "ACTIVE" } }),
     // 5. Active Projects
-    prisma.project.count({ where: { status: "IN_PROGRESS" } }),
+    prisma.project.count({ where: { isArchived: false, status: "IN_PROGRESS" } }),
     // 6. Pending Tasks (TODO, IN_PROGRESS, IN_REVIEW)
     prisma.task.count({
       where: {
+        isArchived: false,
         status: { in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "SUBMITTED"] },
       },
     }),
     // 7. Overdue Tasks
     prisma.task.count({
       where: {
+        isArchived: false,
         dueDate: { lt: now },
         status: { notIn: ["COMPLETED", "CANCELLED"] },
       },
@@ -80,29 +82,34 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
     // 8. Paid Revenue (SUM Payment where status = PAID)
     prisma.payment.aggregate({
       _sum: { amount: true },
-      where: { status: "PAID" },
+      where: { isArchived: false, isReversed: false, status: "PAID" },
     }),
     // 9. Outstanding Pending Invoices (unpaid balance on SENT, OVERDUE, PARTIALLY_PAID bills)
     prisma.invoice.findMany({
       where: {
+        isArchived: false,
+        isReversed: false,
         status: { in: ["SENT", "OVERDUE", "PARTIALLY_PAID"] },
       },
       select: {
         totalAmount: true,
         payments: {
-          where: { status: "PAID" },
+          where: { isArchived: false, isReversed: false, status: "PAID" },
           select: { amount: true },
         },
       },
     }),
     // 10. Expenses (SUM Expense amount)
     prisma.expense.aggregate({
+      where: { isArchived: false, isReversed: false },
       _sum: { amount: true },
     }),
     // 11. Monthly Paid Revenue (Current Month)
     prisma.payment.aggregate({
       _sum: { amount: true },
       where: {
+        isArchived: false,
+        isReversed: false,
         status: "PAID",
         paymentDate: { gte: startOfMonth, lte: endOfMonth },
       },
@@ -111,6 +118,8 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
     prisma.expense.aggregate({
       _sum: { amount: true },
       where: {
+        isArchived: false,
+        isReversed: false,
         expenseDate: { gte: startOfMonth, lte: endOfMonth },
       },
     }),
@@ -124,17 +133,18 @@ async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
         avatarUrl: true,
         assignedTasks: {
           where: {
+            isArchived: false,
             status: { in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "SUBMITTED"] },
           },
           select: { id: true, dueDate: true },
         },
         ownedProjects: {
-          where: { status: "IN_PROGRESS" },
+          where: { isArchived: false, status: "IN_PROGRESS" },
           select: { id: true },
         },
         projectMemberships: {
           where: {
-            project: { status: "IN_PROGRESS" },
+            project: { isArchived: false, status: "IN_PROGRESS" },
           },
           select: { id: true },
         },

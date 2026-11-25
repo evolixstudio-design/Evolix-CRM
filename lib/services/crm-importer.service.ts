@@ -399,8 +399,8 @@ export async function previewSpreadsheetImport(params: {
             f.type === "INTERNAL_REVIEW"
               ? FollowUpMode.INTERNAL_REVIEW
               : f.type === "PARTNER_REVIEW"
-              ? FollowUpMode.PARTNER_REVIEW
-              : FollowUpMode.CLIENT_FOLLOW_UP,
+                ? FollowUpMode.PARTNER_REVIEW
+                : FollowUpMode.CLIENT_FOLLOW_UP,
           status: f.status === "CONDITIONAL" ? FollowUpTaskStatus.CONDITIONAL : FollowUpTaskStatus.OPEN,
           dependsOnTaskId: f.dependsOnTaskId || null,
           activationRule: f.activationRule || null,
@@ -502,7 +502,7 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
 
   let createdBatchId: string | null = null;
 
-  class DryRunRollbackSignal extends Error {}
+  class DryRunRollbackSignal extends Error { }
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -853,29 +853,67 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
 }
 
 /**
- * Rolls back a completed import batch cleanly by deleting imported leads in that batch
- * (with audit log preserved) when zero leads in that batch have been converted to Clients.
+ * Reverses a completed import batch cleanly via audited non-destructive soft-archival
+ * (never permanently deleting business records) when zero imported leads converted to Clients.
  */
-export async function rollbackImportBatch(batchId: string, actorUserId: string) {
+export async function rollbackImportBatch(batchId: string, actorUserId: string, reason = "Audited import batch reversal") {
   const batch = await prisma.importBatch.findUnique({
     where: { id: batchId },
     include: {
-      leads: { select: { id: true, convertedClient: { select: { id: true } } } },
+      leads: { select: { id: true, name: true, companyName: true, phone: true, convertedClients: { select: { id: true } } } },
     },
   });
   if (!batch) throw new Error("Import batch not found.");
   if (batch.status === ImportBatchStatus.ROLLED_BACK) throw new Error("Batch is already rolled back.");
 
-  const hasConverted = batch.leads.some((l) => Boolean(l.convertedClient));
+  const hasConverted = batch.leads.some((l) => l.convertedClients.length > 0);
   if (hasConverted) {
     throw new Error("Cannot rollback batch because one or more imported leads were already converted into Clients.");
   }
 
   return prisma.$transaction(async (tx) => {
-    const deleted = await tx.lead.deleteMany({ where: { importBatchId: batchId } });
+    const now = new Date();
+    const archived = await tx.lead.updateMany({
+      where: { importBatchId: batchId, isArchived: false },
+      data: {
+        isArchived: true,
+        archivedAt: now,
+        archivedById: actorUserId,
+        archiveReason: `Import batch ${batch.batchCode} reversed: ${reason}`,
+      },
+    });
+    if (batch.leads.length > 0) {
+      await tx.leadFollowUp.updateMany({
+        where: { leadId: { in: batch.leads.map((l) => l.id) }, isArchived: false },
+        data: {
+          isArchived: true,
+          archivedAt: now,
+          archivedById: actorUserId,
+          archiveReason: `Import batch ${batch.batchCode} reversed`,
+        },
+      });
+      await tx.archiveEntry.createMany({
+        data: batch.leads.map((l) => ({
+          entityType: EntityType.LEAD,
+          entityId: l.id,
+          title: l.name,
+          subtitle: l.companyName || l.phone || batch.batchCode,
+          reason: `Import batch ${batch.batchCode} reversed: ${reason}`,
+          snapshotSummary: { importBatchId: batchId, batchCode: batch.batchCode },
+          archivedById: actorUserId,
+          archivedAt: now,
+        })),
+      });
+    }
     await tx.importBatch.update({
       where: { id: batchId },
-      data: { status: ImportBatchStatus.ROLLED_BACK },
+      data: {
+        status: ImportBatchStatus.ROLLED_BACK,
+        isArchived: true,
+        archivedAt: now,
+        archivedById: actorUserId,
+        archiveReason: reason,
+      },
     });
     await tx.activityLog.create({
       data: {
@@ -883,10 +921,10 @@ export async function rollbackImportBatch(batchId: string, actorUserId: string) 
         action: ActivityAction.IMPORT_ROLLED_BACK,
         entityType: EntityType.IMPORT_BATCH,
         entityId: batchId,
-        metadata: { batchCode: batch.batchCode, removedLeads: deleted.count },
+        metadata: { batchCode: batch.batchCode, archivedLeads: archived.count, reason, nonDestructive: true },
       },
     });
-    return { batchCode: batch.batchCode, removedLeads: deleted.count };
+    return { batchCode: batch.batchCode, archivedLeads: archived.count, removedLeads: archived.count };
   }, { maxWait: 10000, timeout: 30000 });
 }
 

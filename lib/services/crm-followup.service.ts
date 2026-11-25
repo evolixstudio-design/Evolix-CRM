@@ -153,8 +153,10 @@ export async function getTodayFollowUpsWorkArea(ownerId?: string | null) {
   const { todayStart, todayEnd } = getISTTodayBounds();
 
   const baseWhere: any = {
+    isArchived: false,
     isCompleted: false,
     taskStatus: { in: [FollowUpTaskStatus.OPEN, FollowUpTaskStatus.CONDITIONAL] },
+    lead: { isArchived: false },
   };
   if (ownerId && ownerId !== "ALL") {
     baseWhere.assignedToId = ownerId;
@@ -508,6 +510,7 @@ export async function rescheduleFollowUp(params: {
  */
 export async function createCrmFollowUp(params: {
   leadId: string;
+  opportunityId?: string | null;
   dueDate: string;
   action: string;
   type?: FollowUpType;
@@ -524,6 +527,8 @@ export async function createCrmFollowUp(params: {
   const duplicate = await prisma.leadFollowUp.findFirst({
     where: {
       leadId: params.leadId,
+      opportunityId: params.opportunityId ?? null,
+      isArchived: false,
       isCompleted: false,
       taskStatus: FollowUpTaskStatus.OPEN,
       dueDate: { gte: dayStart, lte: dayEnd },
@@ -540,6 +545,7 @@ export async function createCrmFollowUp(params: {
     const created = await tx.leadFollowUp.create({
       data: {
         leadId: params.leadId,
+        opportunityId: params.opportunityId ?? null,
         dueDate: dueDateObj,
         action: params.action,
         timeIST: params.timeIST || null,

@@ -27,7 +27,7 @@ function calculateClientProgress(tasks: any[]): number {
  * Helper to build role-scoped Prisma where condition for Clients
  */
 function getClientWhereClause(user: AuthUser, options: ClientFilterOptions): Prisma.ClientWhereInput {
-  const where: Prisma.ClientWhereInput = {};
+  const where: Prisma.ClientWhereInput = { isArchived: false };
 
   if (user.role !== "CO_FOUNDER") {
     where.OR = [
@@ -456,21 +456,17 @@ export async function updateClient(user: AuthUser, clientId: string, data: any) 
 }
 
 /**
- * Delete a client record (Co-Founder only)
+ * Archive a client record safely without permanent deletion (Co-Founder only)
  */
-export async function deleteClient(user: AuthUser, clientId: string) {
+export async function deleteClient(user: AuthUser, clientId: string, reason = "Client archived") {
   if (user.role !== "CO_FOUNDER") {
-    throw AppError.forbidden("Only Co-Founders can delete client accounts.");
+    throw AppError.forbidden("Only Co-Founders can archive client accounts.");
   }
-
-  const existing = await prisma.client.findUnique({ where: { id: clientId } });
-  if (!existing) {
-    throw AppError.notFound("Client not found.");
-  }
-
-  await prisma.client.delete({
-    where: { id: clientId },
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  const entry = await archiveBusinessRecord(user, {
+    entityType: EntityType.CLIENT,
+    entityId: clientId,
+    reason,
   });
-
-  return { success: true, id: clientId };
+  return { success: true, id: clientId, archived: true, archiveEntryId: entry.id };
 }

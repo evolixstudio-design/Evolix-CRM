@@ -104,21 +104,24 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
   const [paidAggregate, pendingInvoices, expenseAggregate] = await Promise.all([
     prisma.payment.aggregate({
       _sum: { amount: true },
-      where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
+      where: { isArchived: false, isReversed: false, status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
     }),
     prisma.invoice.findMany({
       where: {
+        isArchived: false,
+        isReversed: false,
         status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID] },
       },
       select: {
         totalAmount: true,
         payments: {
-          where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
+          where: { isArchived: false, isReversed: false, status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
           select: { amount: true },
         },
       },
     }),
     prisma.expense.aggregate({
+      where: { isArchived: false, isReversed: false },
       _sum: { amount: true },
     }),
   ]);
@@ -151,10 +154,11 @@ export async function getFinanceChartData(user: AuthUser): Promise<FinanceChartP
 
   const [rawPayments, rawExpenses] = await Promise.all([
     prisma.payment.findMany({
-      where: { status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
+      where: { isArchived: false, isReversed: false, status: { in: [PaymentStatus.PAID, PaymentStatus.PARTIAL] } },
       select: { amount: true, paymentDate: true },
     }),
     prisma.expense.findMany({
+      where: { isArchived: false, isReversed: false },
       select: { amount: true, expenseDate: true },
     }),
   ]);
@@ -203,7 +207,7 @@ export async function getPayments(
   const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.PaymentWhereInput = {};
+  const where: Prisma.PaymentWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -328,7 +332,10 @@ async function validatePaymentLinks(tx: Prisma.TransactionClient, data: PaymentL
 async function assertInvoiceReconciled(tx: Prisma.TransactionClient, invoiceIds: (string | null | undefined)[]) {
   for (const id of Array.from(new Set(invoiceIds.filter((value): value is string => Boolean(value))))) {
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id } });
-    const received = await tx.payment.aggregate({ where: { invoiceId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true } });
+    const received = await tx.payment.aggregate({
+      where: { invoiceId: id, isArchived: false, isReversed: false, status: { in: RECEIVED_PAYMENT_STATUSES } },
+      _sum: { amount: true },
+    });
     const paid = received._sum.amount || new Prisma.Decimal(0);
     const expected = paid.gt(0) ? (paid.gte(invoice.totalAmount) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID) : null;
     if ((expected && invoice.status !== expected) || (!expected && (invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.PARTIALLY_PAID))) {
@@ -339,7 +346,11 @@ async function assertInvoiceReconciled(tx: Prisma.TransactionClient, invoiceIds:
 
 async function getPhasePaymentState(tx: Prisma.TransactionClient, id: string) {
   const phase = await tx.projectPhase.findUniqueOrThrow({ where: { id } });
-  const aggregate = await tx.payment.aggregate({ where: { phaseId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true }, _max: { paymentDate: true } });
+  const aggregate = await tx.payment.aggregate({
+    where: { phaseId: id, isArchived: false, isReversed: false, status: { in: RECEIVED_PAYMENT_STATUSES } },
+    _sum: { amount: true },
+    _max: { paymentDate: true },
+  });
   const paid = aggregate._sum.amount || new Prisma.Decimal(0);
   const fullyPaid = paid.gt(0) && paid.gte(phase.amount || 0);
   return {
@@ -363,7 +374,10 @@ async function assertPhasesReconciled(tx: Prisma.TransactionClient, phaseIds: (s
 async function reconcilePaymentTargets(tx: Prisma.TransactionClient, invoiceIds: (string | null | undefined)[], phaseIds: (string | null | undefined)[]) {
   for (const id of Array.from(new Set(invoiceIds.filter((value): value is string => Boolean(value))))) {
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id } });
-    const aggregate = await tx.payment.aggregate({ where: { invoiceId: id, status: { in: RECEIVED_PAYMENT_STATUSES } }, _sum: { amount: true } });
+    const aggregate = await tx.payment.aggregate({
+      where: { invoiceId: id, isArchived: false, isReversed: false, status: { in: RECEIVED_PAYMENT_STATUSES } },
+      _sum: { amount: true },
+    });
     const paid = aggregate._sum.amount || new Prisma.Decimal(0);
     const status = paid.gt(0)
       ? (paid.gte(invoice.totalAmount) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID)
@@ -440,7 +454,7 @@ export async function getExpenses(
   const limit = options.limit || 50;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.ExpenseWhereInput = {};
+  const where: Prisma.ExpenseWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -691,38 +705,29 @@ export async function createExpenseCategory(user: AuthUser, name: string) {
 }
 
 /**
- * Delete expense record (Co-Founder only)
+ * Archive & reverse an expense record (Co-Founder only; strict no-deletion policy)
  */
-export async function deleteExpense(user: AuthUser, expenseId: string) {
-  await requireCoFounder(user);
-
-  const existing = await prisma.expense.findUnique({ where: { id: expenseId } });
-  if (!existing) throw AppError.notFound("Expense record not found.");
-
-  await prisma.expense.delete({ where: { id: expenseId } });
-
-  return { success: true, id: expenseId };
+export async function deleteExpense(user: AuthUser, expenseId: string, reason = "Expense reversed and archived") {
+  const { reverseFinancialRecord } = await import("@/lib/services/archive.service");
+  const entry = await reverseFinancialRecord(user, {
+    entityType: "EXPENSE",
+    entityId: expenseId,
+    reason,
+  });
+  return { success: true, id: expenseId, archived: true, archiveEntryId: entry.id };
 }
 
 /**
- * Delete payment record (Co-Founder only)
+ * Archive & reverse a payment record cleanly while recalculating balances (Co-Founder only; zero deletion)
  */
-export async function deletePayment(user: AuthUser, paymentId: string) {
-  await requireCoFounder(user);
-
-  await withSequenceRetry(() => prisma.$transaction(async (tx) => {
-    const existing = await tx.payment.findUnique({ where: { id: paymentId } });
-    if (!existing) throw AppError.notFound("Payment record not found.");
-    await assertInvoiceReconciled(tx, [existing.invoiceId]);
-    await assertPhasesReconciled(tx, [existing.phaseId]);
-    await tx.payment.delete({ where: { id: paymentId } });
-    await reconcilePaymentTargets(tx, [existing.invoiceId], [existing.phaseId]);
-    await tx.activityLog.create({ data: {
-      userId: user.id, action: ActivityAction.PAYMENT_UPDATED, entityType: EntityType.PAYMENT, entityId: paymentId,
-      metadata: { operation: "DELETE", invoiceId: existing.invoiceId, phaseId: existing.phaseId },
-    } });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
-  return { success: true, id: paymentId };
+export async function deletePayment(user: AuthUser, paymentId: string, reason = "Payment reversed and archived") {
+  const { reverseFinancialRecord } = await import("@/lib/services/archive.service");
+  const entry = await reverseFinancialRecord(user, {
+    entityType: "PAYMENT",
+    entityId: paymentId,
+    reason,
+  });
+  return { success: true, id: paymentId, archived: true, archiveEntryId: entry.id };
 }
 
 

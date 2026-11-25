@@ -173,16 +173,16 @@ export default function InvoicesPage() {
   };
 
   const handleDeleteInvoice = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this invoice?")) return;
+    if (!confirm("Cancel & archive this unpaid invoice into Archive Vault (zero deletion)?")) return;
     try {
       const res = await fetch(`/api/invoices/${id}`, { method: "DELETE" });
       const json = await res.json();
       if (res.ok && json.success) {
-        setToast({ type: "success", title: "Invoice Deleted", message: "Invoice removed successfully." });
+        setToast({ type: "success", title: "Invoice Archived", message: "Invoice cancelled and moved to Archive Vault." });
         fetchInvoices();
       }
     } catch {
-      setToast({ type: "error", title: "Error", message: "Failed to delete invoice." });
+      setToast({ type: "error", title: "Error", message: "Failed to archive invoice." });
     }
   };
 

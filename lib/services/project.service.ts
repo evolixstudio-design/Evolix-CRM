@@ -179,7 +179,7 @@ export async function getProjects(
   const limit = options.limit || 10;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.ProjectWhereInput = {};
+  const where: Prisma.ProjectWhereInput = { isArchived: false };
 
   if (user.role !== "CO_FOUNDER") {
     where.OR = [
@@ -660,17 +660,21 @@ export async function removeProjectMember(user: AuthUser, projectId: string, tar
 }
 
 /**
- * Delete a project phase
+ * Archive a project phase cleanly without permanent deletion
  */
-export async function deleteProjectPhase(user: AuthUser, phaseId: string) {
+export async function deleteProjectPhase(user: AuthUser, phaseId: string, reason = "Milestone phase archived") {
   const phase = await prisma.projectPhase.findUnique({ where: { id: phaseId } });
   if (!phase) {
     throw AppError.notFound("Project phase not found.");
   }
 
   await requireProjectAccess(user.id, phase.projectId, user.role);
-
-  await prisma.projectPhase.delete({ where: { id: phaseId } });
+  const { archiveBusinessRecord } = await import("@/lib/services/archive.service");
+  await archiveBusinessRecord(user, {
+    entityType: EntityType.PHASE,
+    entityId: phaseId,
+    reason,
+  });
 
   return getProjectById(user, phase.projectId);
 }

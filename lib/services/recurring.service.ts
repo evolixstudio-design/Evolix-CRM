@@ -91,7 +91,7 @@ export async function getRecurringContracts(
   const limit = options.limit || 10;
   const skip = (page - 1) * limit;
 
-  const where: Prisma.RecurringContractWhereInput = {};
+  const where: Prisma.RecurringContractWhereInput = { isArchived: false };
 
   if (options.search) {
     const q = options.search.trim();
@@ -481,14 +481,21 @@ export async function updateRecurringContractStatus(
 }
 
 /**
- * Delete recurring contract
+ * Archive recurring contract safely without permanent deletion
  */
-export async function deleteRecurringContract(user: AuthUser, contractId: string) {
+export async function deleteRecurringContract(user: AuthUser, contractId: string, reason = "Recurring contract archived") {
   await requireCoFounder(user);
 
-  await prisma.recurringContract.delete({
+  await prisma.recurringContract.update({
     where: { id: contractId },
+    data: {
+      status: "ARCHIVED",
+      isArchived: true,
+      archivedAt: new Date(),
+      archivedById: user.id,
+      archiveReason: reason,
+    },
   });
 
-  return { success: true };
+  return { success: true, archived: true };
 }
