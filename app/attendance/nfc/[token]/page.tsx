@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentUser } from "@/lib/auth/session";
-import { processNfcTap } from "@/lib/services/nfc-attendance.service";
+import { getNfcTagStatus, processNfcTap } from "@/lib/services/nfc-attendance.service";
+import { NfcTokenPopupClient } from "@/components/attendance/nfc-token-popup-client";
 import { AutoRedirect } from "./auto-redirect";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,6 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
   const token = resolvedParams?.token ? decodeURIComponent(resolvedParams.token).trim() : "";
-  const isTestMode = resolvedSearchParams?.test === "true";
   const breakChoice = resolvedSearchParams?.choice === "LUNCH" || resolvedSearchParams?.choice === "BREAK"
     ? (resolvedSearchParams.choice as "LUNCH" | "BREAK")
     : undefined;
@@ -48,21 +48,28 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
   // 1. Authenticate Current User
   const user = await getCurrentUser();
 
-  // 2. Process Tap Server-Side (Instant execution, zero client-side hydration freeze)
+  // 2. Inspect tag status read-only first so 2-in-1 Break/Lunch opens an interactive modal popup cleanly
+  let tagStatus: any = null;
   let tapResult: any = null;
   let errorMessage: string | null = null;
+  let renderInteractivePopup = false;
 
   if (!token) {
     errorMessage = "No NFC tag token detected in URL. Please scan a valid registered Evolix NFC tag.";
   } else if (user) {
     try {
-      tapResult = await processNfcTap({
-        user,
-        token,
-        ipAddress,
-        userAgent,
-        breakChoice,
-      });
+      tagStatus = await getNfcTagStatus(user, token);
+      if (tagStatus?.valid && tagStatus.tag?.action === "BREAK_LUNCH_COMBINED" && !breakChoice) {
+        renderInteractivePopup = true;
+      } else {
+        tapResult = await processNfcTap({
+          user,
+          token,
+          ipAddress,
+          userAgent,
+          breakChoice,
+        });
+      }
     } catch (err: any) {
       errorMessage = err?.message || "An unexpected error occurred processing your NFC tap.";
     }
@@ -70,13 +77,13 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
 
   const isSuccess = tapResult?.status === "SUCCESS";
   const isDuplicate = tapResult?.status === "DUPLICATE";
-  const isRejected = tapResult?.status === "REJECTED";
+  const hasWarning = !!tapResult?.warning;
   const requiresChoice = !!tapResult?.requiresChoice;
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-slate-900 flex flex-col justify-between p-4 sm:p-6 font-sans">
-      {/* Auto-redirect meta fallback for complete reliability across all mobile browsers (only when no interactive choice pending) */}
-      {(isSuccess || isDuplicate) && !requiresChoice && (
+      {/* Auto-redirect meta fallback only when no interactive popup and no warning to acknowledge */}
+      {(isSuccess || isDuplicate) && !requiresChoice && !renderInteractivePopup && !hasWarning && (
         <head>
           <meta httpEquiv="refresh" content="3;url=/attendance" />
         </head>
@@ -129,8 +136,13 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
             </div>
           )}
 
-          {/* STATE 2A: Interactive Break Selection (Combined Tag Scanned While Working) */}
-          {user && tapResult && requiresChoice && (
+          {/* STATE 2A-NEW: Always Interactive Modal Popup for Combined Break/Lunch Tag */}
+          {user && renderInteractivePopup && tagStatus && (
+            <NfcTokenPopupClient token={token} initialStatus={tagStatus} />
+          )}
+
+          {/* STATE 2A: Interactive Break Selection (Fallback) */}
+          {user && !renderInteractivePopup && tapResult && requiresChoice && (
             <div className="py-2 space-y-5">
               <div className="flex flex-col items-center text-center space-y-3">
                 <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-50 to-orange-50 border border-amber-200 flex items-center justify-center text-amber-600 shadow-md shadow-amber-500/10">
@@ -233,8 +245,21 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
           )}
 
           {/* STATE 2B: Tap Processed (Success or Duplicate) */}
-          {user && tapResult && !requiresChoice && (
+          {user && !renderInteractivePopup && tapResult && !requiresChoice && (
             <div className="py-2 space-y-5">
+              {/* RED OVERAGE WARNING BANNER WHEN EXCEEDED */}
+              {tapResult.warning && (
+                <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-400 text-rose-900 flex items-start gap-2.5 animate-pulse">
+                  <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-1">
+                    <p className="font-extrabold uppercase tracking-wide text-rose-800">
+                      Lunch / Break Overage Warning
+                    </p>
+                    <p className="font-medium leading-relaxed">{tapResult.warning}</p>
+                  </div>
+                </div>
+              )}
+
               {/* Status Graphic & Headline */}
               <div className="flex flex-col items-center text-center space-y-3">
                 <div
@@ -347,16 +372,20 @@ export default async function NfcTapPage({ params, searchParams }: PageProps) {
                 </p>
               </div>
 
-              {/* Auto-redirect countdown & manual link */}
-              {(isSuccess || isDuplicate) ? (
+              {/* Auto-redirect countdown & manual link (never auto-skip warning alerts) */}
+              {(isSuccess || isDuplicate) && !hasWarning ? (
                 <AutoRedirect target="/attendance" delaySeconds={3} />
               ) : (
                 <div className="pt-2">
                   <Link
                     href="/attendance"
-                    className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl shadow-sm text-xs flex items-center justify-center gap-2"
+                    className={`w-full font-bold py-2.5 rounded-xl shadow-sm text-xs flex items-center justify-center gap-2 ${
+                      hasWarning
+                        ? "bg-rose-600 hover:bg-rose-700 text-white"
+                        : "bg-slate-900 hover:bg-slate-800 text-white"
+                    }`}
                   >
-                    <span>View Attendance Dashboard</span>
+                    <span>{hasWarning ? "I Understand — Open Dashboard" : "View Attendance Dashboard"}</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>

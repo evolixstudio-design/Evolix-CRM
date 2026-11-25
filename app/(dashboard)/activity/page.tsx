@@ -37,8 +37,19 @@ export default function GlobalActivityPage() {
   const [selectedUserFilter, setSelectedUserFilter] = React.useState("");
   const [actionFilter, setActionFilter] = React.useState("");
   const [entityTypeFilter, setEntityTypeFilter] = React.useState("");
+  const [entityIdFilter, setEntityIdFilter] = React.useState("");
   const [startDateFilter, setStartDateFilter] = React.useState("");
   const [endDateFilter, setEndDateFilter] = React.useState("");
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const et = sp.get("entityType");
+      const eid = sp.get("entityId");
+      if (et) setEntityTypeFilter(et);
+      if (eid) setEntityIdFilter(eid);
+    }
+  }, []);
 
   // Metadata Inspector Modal
   const [inspectingLog, setInspectingLog] = React.useState<ActivityLogItem | null>(null);
@@ -67,6 +78,7 @@ export default function GlobalActivityPage() {
       if (selectedUserFilter) query += `&userId=${selectedUserFilter}`;
       if (actionFilter) query += `&action=${actionFilter}`;
       if (entityTypeFilter) query += `&entityType=${entityTypeFilter}`;
+      if (entityIdFilter) query += `&entityId=${entityIdFilter}`;
       if (startDateFilter) query += `&startDate=${startDateFilter}`;
       if (endDateFilter) query += `&endDate=${endDateFilter}`;
 
@@ -107,7 +119,7 @@ export default function GlobalActivityPage() {
       setIsLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userRole, page, search, selectedUserFilter, actionFilter, entityTypeFilter, startDateFilter, endDateFilter]);
+  }, [userRole, page, search, selectedUserFilter, actionFilter, entityTypeFilter, entityIdFilter, startDateFilter, endDateFilter]);
 
   if (userRole === "INTERN") {
     return (

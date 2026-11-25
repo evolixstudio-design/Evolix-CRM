@@ -342,6 +342,7 @@ enum NotificationType {
   OPPORTUNITY_CREATED
   CHANGE_REQUEST_CREATED
   SUPPORT_TICKET_CREATED
+  ATTENDANCE_UPDATED
   SYSTEM
 }
 
@@ -386,6 +387,7 @@ enum ActivityAction {
   MEETING_COMPLETED
   ATTENDANCE_CHECKIN
   ATTENDANCE_CHECKOUT
+  ATTENDANCE_STATUS_CHANGED
   OPPORTUNITY_CREATED
   OPPORTUNITY_CLASSIFIED
   OPPORTUNITY_CONVERTED
@@ -1495,7 +1497,9 @@ model Attendance {
   durationMinutes    Int?
   regularMinutes     Int              @default(0)
   lunchMinutes       Int              @default(0)
+  lunchOverageMinutes Int             @default(0)
   breakMinutes       Int              @default(0)
+  breakOverageMinutes Int             @default(0)
   overtimeMinutes    Int              @default(0)
   cutoffProcessedAt  DateTime?
   isCutoffProcessed  Boolean          @default(false)

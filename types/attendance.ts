@@ -34,8 +34,16 @@ export interface AttendanceItem {
   durationMinutes: number | null;
   regularMinutes: number;
   lunchMinutes: number;
+  lunchOverageMinutes?: number;
   breakMinutes: number;
+  breakOverageMinutes?: number;
   overtimeMinutes: number;
+  overtimeActiveSince?: string | null;
+  activeIntervalStart?: string | null;
+  activeIntervalType?: AttendanceIntervalType | null;
+  hasFlaggedIntervals?: boolean;
+  hasAuditHistory?: boolean;
+  overtimeStatus?: string | null;
   isCutoffProcessed: boolean;
   cutoffProcessedAt: string | null;
   isNfcVerified?: boolean;
@@ -55,14 +63,42 @@ export interface TodayAttendanceStatus {
   regularMinutes: number;
   lunchMinutesUsed: number;
   lunchMinutesRemaining: number;
+  lunchOverageMinutes?: number;
   hasTakenLunchToday: boolean;
   breakMinutesUsed: number;
   breakMinutesRemaining: number;
+  breakOverageMinutes?: number;
   overtimeMinutes: number;
+  overtimeActiveSince?: string | null;
+  canCheckInToday?: boolean;
+  checkInBlockedReason?: string | null;
   activeIntervalStart: string | null;
   activeIntervalType: AttendanceIntervalType | null;
   intervals?: AttendanceIntervalItem[];
   record: AttendanceItem | null;
+}
+
+export interface PartnerLiveAuditItem {
+  userId: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  attendanceId: string | null;
+  status: AttendanceStatusType | null;
+  currentState: AttendanceStateType;
+  checkIn: string | null;
+  checkOut: string | null;
+  regularMinutes: number;
+  lunchMinutesUsed: number;
+  lunchOverageMinutes: number;
+  hasTakenLunchToday: boolean;
+  breakMinutesUsed: number;
+  breakOverageMinutes: number;
+  overtimeMinutes: number;
+  overtimeActiveSince: string | null;
+  activeIntervalStart: string | null;
+  activeIntervalType: AttendanceIntervalType | null;
+  hasFlaggedIntervals: boolean;
 }
 
 export interface AttendanceSummary {
@@ -90,6 +126,7 @@ export interface AttendanceFilterOptions {
 export interface PaginatedAttendanceResponse {
   records: AttendanceItem[];
   summary: AttendanceSummary;
+  partnersLive?: PartnerLiveAuditItem[];
   total: number;
   page: number;
   limit: number;

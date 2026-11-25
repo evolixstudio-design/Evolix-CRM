@@ -1,10 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Radio, Utensils, Coffee, Clock, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Radio, Utensils, Coffee, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { NfcTapResponse } from "@/types/nfc";
+import {
+  NfcBreakLunchPopupModal,
+  NfcPopupPromptState,
+  LunchProgressBar,
+} from "./attendance-visuals";
 
 interface NfcTapScannerProps {
   currentUser?: { id: string; name: string; email: string; role: string } | null;
@@ -22,13 +26,7 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
   const [status, setStatus] = React.useState<"IDLE" | "STARTING" | "LISTENING" | "PROCESSING" | "SUCCESS" | "ERROR">("IDLE");
   const [result, setResult] = React.useState<NfcTapResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [choicePrompt, setChoicePrompt] = React.useState<{
-    token: string;
-    hasTakenLunchToday?: boolean;
-    breakMinutesRemaining?: number;
-    lunchMinutesUsed?: number;
-    breakMinutesUsed?: number;
-  } | null>(null);
+  const [choicePrompt, setChoicePrompt] = React.useState<NfcPopupPromptState | null>(null);
   const controller = React.useRef<AbortController | null>(null);
   const busy = React.useRef(false);
   const mounted = React.useRef(true);
@@ -39,7 +37,9 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
     return () => { mounted.current = false; controller.current?.abort(); };
   }, []);
 
-  const handleSelectBreakChoice = async (choice: "LUNCH" | "BREAK") => {
+  const handleSelectBreakChoice = async (
+    confirmAction: "LUNCH_START" | "BREAK_START" | "LUNCH_END" | "BREAK_END"
+  ) => {
     if (!choicePrompt) return;
     const currentToken = choicePrompt.token;
     setChoicePrompt(null);
@@ -49,7 +49,7 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
       const response = await fetch("/api/attendance/nfc/tap", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: currentToken, breakChoice: choice }),
+        body: JSON.stringify({ token: currentToken, confirmAction }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.data) {
@@ -61,7 +61,7 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
       onAttendanceUpdated?.();
     } catch (failure) {
       if (mounted.current) {
-        setError(failure instanceof Error ? failure.message : "Failed to record break choice.");
+        setError(failure instanceof Error ? failure.message : "Failed to record break action.");
         setStatus("ERROR");
       }
     }
@@ -117,14 +117,21 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
           }
           if (!mounted.current) return;
 
-          // If combined tag requires choosing Lunch vs Break
+          // If combined tag requires choosing Lunch vs Break or confirming End Lunch/Break
           if (payload.data.requiresChoice) {
             setChoicePrompt({
               token,
+              tagName: payload.data.tagName,
+              popupMode: payload.data.popupMode || "CHOICE",
               hasTakenLunchToday: payload.data.hasTakenLunchToday,
               breakMinutesRemaining: payload.data.breakMinutesRemaining,
               lunchMinutesUsed: payload.data.lunchMinutesUsed,
+              lunchMinutesRemaining: payload.data.lunchMinutesRemaining,
               breakMinutesUsed: payload.data.breakMinutesUsed,
+              activeSessionElapsedMinutes: payload.data.activeSessionElapsedMinutes,
+              overageMinutes: payload.data.overageMinutes,
+              warning: payload.data.warning,
+              message: payload.data.message,
             });
             setStatus("IDLE");
             return;
@@ -167,78 +174,14 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
           : "Web NFC is unavailable in this browser. Use a compatible Android device with Chrome or request an authorized manual punch."}
       </p>
 
-      {/* Choice Prompt Modal / Card */}
-      {choicePrompt && (
-        <div className="p-4 bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 rounded-2xl space-y-3 animate-in fade-in zoom-in-95 duration-200">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <h4 className="font-bold text-sm text-amber-950 dark:text-amber-200">Cafeteria Tag Detected: Choose Break Type</h4>
-          </div>
-          <p className="text-xs text-amber-900/80 dark:text-amber-300/80">
-            Please choose which break session you want to start. Employees cannot take both breaks simultaneously.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            {/* Lunch Option */}
-            <Button
-              type="button"
-              disabled={choicePrompt.hasTakenLunchToday}
-              onClick={() => handleSelectBreakChoice("LUNCH")}
-              className={`h-auto py-3 px-4 flex flex-col items-start text-left justify-start gap-1 rounded-xl transition-all ${
-                choicePrompt.hasTakenLunchToday
-                  ? "opacity-50 cursor-not-allowed bg-slate-200 text-slate-500 hover:bg-slate-200"
-                  : "bg-amber-500 hover:bg-amber-600 text-white shadow-sm shadow-amber-500/20"
-              }`}
-            >
-              <div className="flex items-center justify-between w-full">
-                <span className="font-bold text-xs flex items-center gap-1.5">
-                  <Utensils className="h-3.5 w-3.5" />
-                  Lunch Break (60m)
-                </span>
-                <Badge variant="outline" className={`text-[9px] ${choicePrompt.hasTakenLunchToday ? "border-slate-300 text-slate-500" : "border-white/40 text-white"}`}>
-                  {choicePrompt.hasTakenLunchToday ? "Used Today" : "Single Session"}
-                </Badge>
-              </div>
-              <span className="text-[10px] text-white/90">
-                {choicePrompt.hasTakenLunchToday
-                  ? "Already completed today (1 session max)"
-                  : "Paid daily lunch allowance"}
-              </span>
-            </Button>
-
-            {/* Short Break Option */}
-            <Button
-              type="button"
-              onClick={() => handleSelectBreakChoice("BREAK")}
-              className="h-auto py-3 px-4 flex flex-col items-start text-left justify-start gap-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm shadow-sky-600/20"
-            >
-              <div className="flex items-center justify-between w-full">
-                <span className="font-bold text-xs flex items-center gap-1.5">
-                  <Coffee className="h-3.5 w-3.5" />
-                  Short Break (30m)
-                </span>
-                <Badge variant="outline" className="text-[9px] border-white/40 text-white">
-                  {choicePrompt.breakMinutesRemaining ?? 30}m Left
-                </Badge>
-              </div>
-              <span className="text-[10px] text-white/90">
-                Cumulative allowance • Remaining time preserved
-              </span>
-            </Button>
-          </div>
-
-          <div className="flex justify-end pt-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setChoicePrompt(null)}
-              className="text-xs text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Interactive Break / Lunch Selection & Warning Modal Popup */}
+      <NfcBreakLunchPopupModal
+        isOpen={!!choicePrompt}
+        prompt={choicePrompt}
+        isSubmitting={status === "PROCESSING"}
+        onSelectAction={handleSelectBreakChoice}
+        onClose={() => setChoicePrompt(null)}
+      />
 
       <div role="status" aria-live="polite" className="text-sm">
         {status === "LISTENING" && (
@@ -252,8 +195,14 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
         )}
         {status === "PROCESSING" && "Recording attendance punch on server..."}
         {status === "SUCCESS" && result && (
-          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl space-y-1">
-            <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200">
+          <div className={`p-3.5 rounded-xl space-y-2 border ${
+            result.warning
+              ? "bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-400"
+              : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800"
+          }`}>
+            <div className={`flex items-center gap-2 font-bold ${
+              result.warning ? "text-rose-800 dark:text-rose-200" : "text-emerald-800 dark:text-emerald-200"
+            }`}>
               {result.action === "LUNCH_START" || result.action === "LUNCH_END" ? (
                 <Utensils className="h-4 w-4 text-amber-600" />
               ) : result.action === "BREAK_START" || result.action === "BREAK_END" ? (
@@ -265,15 +214,23 @@ export function NfcTapScanner({ currentUser, onAttendanceUpdated, className = ""
               )}
               <span>{result.action.replace("_", " ")}: {result.message}</span>
             </div>
+            {result.warning && (
+              <div className="p-2.5 rounded-lg bg-rose-100/90 border border-rose-300 text-xs font-bold text-rose-900 flex items-start gap-1.5">
+                <AlertCircle className="h-4 w-4 text-rose-700 shrink-0 mt-0.5" />
+                <span>{result.warning}</span>
+              </div>
+            )}
             {result.breakMinutesRemaining !== undefined && (
               <p className="text-xs text-stone-600 dark:text-stone-300">
                 Break remaining today: <strong>{result.breakMinutesRemaining} minutes</strong> (used {result.breakMinutesUsed || 0}m / 30m allowance)
               </p>
             )}
-            {result.lunchMinutesRemaining !== undefined && (
-              <p className="text-xs text-stone-600 dark:text-stone-300">
-                Lunch remaining today: <strong>{result.lunchMinutesRemaining} minutes</strong> (used {result.lunchMinutesUsed || 0}m / 60m allowance)
-              </p>
+            {result.lunchMinutesUsed !== undefined && (
+              <LunchProgressBar
+                usedMinutes={result.lunchMinutesUsed}
+                limitMinutes={60}
+                hasTakenLunchToday={result.hasTakenLunchToday}
+              />
             )}
           </div>
         )}

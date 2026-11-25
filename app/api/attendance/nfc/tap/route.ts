@@ -8,6 +8,7 @@ import { z } from "zod";
 const tapSchema = z.object({
   token: z.string().trim().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/),
   breakChoice: z.enum(["LUNCH", "BREAK"]).optional(),
+  confirmAction: z.enum(["LUNCH_START", "BREAK_START", "LUNCH_END", "BREAK_END"]).optional(),
 });
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
 
     assertSameOrigin(request, "Cross-origin tap submission rejected.");
 
-    const { token, breakChoice } = tapSchema.parse(await request.json());
+    const { token, breakChoice, confirmAction } = tapSchema.parse(await request.json());
 
     const ipAddress =
       request.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       ipAddress,
       userAgent,
       breakChoice,
+      confirmAction,
     });
 
     return NextResponse.json({

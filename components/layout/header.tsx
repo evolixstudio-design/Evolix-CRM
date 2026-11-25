@@ -26,6 +26,8 @@ export interface NotificationData {
   type: string;
   title: string;
   message: string;
+  entityType?: string | null;
+  entityId?: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -112,11 +114,16 @@ export function Header({
         fetchNotifications(false);
       }
     };
+    const onRefreshEvent = () => {
+      fetchNotifications(false);
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("evolix:notifications:refresh", onRefreshEvent);
 
     return () => {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("evolix:notifications:refresh", onRefreshEvent);
     };
   }, [fetchNotifications]);
 
@@ -191,6 +198,8 @@ export function Header({
         return <IndianRupee className="h-4 w-4 text-teal-600" />;
       case "TASK_ASSIGNED":
         return <CheckCircle2 className="h-4 w-4 text-indigo-500" />;
+      case "ATTENDANCE_UPDATED":
+        return <AlertCircle className="h-4 w-4 text-orange-600" />;
       default:
         return <AlertCircle className="h-4 w-4 text-blue-500" />;
     }
@@ -305,7 +314,13 @@ export function Header({
                   notifications.map((n) => (
                     <div
                       key={n.id}
-                      onClick={() => !n.isRead && handleMarkAsRead(n.id)}
+                      onClick={() => {
+                        if (!n.isRead) handleMarkAsRead(n.id);
+                        if (n.entityType === "ATTENDANCE" && n.entityId) {
+                          setIsNotificationsOpen(false);
+                          router.push(`/attendance?audit=${encodeURIComponent(n.entityId)}`);
+                        }
+                      }}
                       className={`flex items-start space-x-3 rounded-2xl p-2.5 transition-colors cursor-pointer ${
                         n.isRead
                           ? "bg-white dark:bg-[#171412] hover:bg-[#faf9f5] dark:hover:bg-stone-800/40 opacity-75"
@@ -325,6 +340,11 @@ export function Header({
                         <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5 leading-snug line-clamp-2">
                           {n.message}
                         </p>
+                        {n.entityType === "ATTENDANCE" && n.entityId && (
+                          <span className="inline-block text-[10px] font-bold text-[#c2410c] dark:text-orange-400 mt-1">
+                            Open Audit Trail →
+                          </span>
+                        )}
                       </div>
                       {!n.isRead && (
                         <div className="mt-1.5 h-2 w-2 rounded-full bg-[#ea580c] flex-shrink-0" />

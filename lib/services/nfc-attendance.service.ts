@@ -29,6 +29,10 @@ import {
   getIST10pmCutoff,
   getISTStartOfDay,
   getISTDateString,
+  isOvertimeTimeWindow,
+  evaluateCheckInEligibility,
+  evaluatePendingCutoffsAndSafeguards,
+  computeLiveIntervalMetrics,
 } from "./attendance.service";
 
 /**
@@ -429,31 +433,61 @@ export async function getNfcTagStatus(
     return { valid: false, error: "This NFC tag has been deactivated." };
   }
 
+  const now = new Date();
   const isAssignedToCurrentUser = !tag.assignedUserId || tag.assignedUserId === user.id;
 
-  // Retrieve user's current attendance state for the logical shift
-  const shiftDate = getCurrentShiftDate();
-  const attendance = await findOpenAttendance(user.id) ?? await prisma.attendance.findUnique({
+  // Retrieve user's current attendance state for the logical shift (strictly read-only)
+  const shiftDate = getCurrentShiftDate(now);
+  const openShift = await findOpenAttendance(user.id, now);
+  const shiftRecord = await prisma.attendance.findUnique({
     where: {
       userId_date: {
         userId: user.id,
         date: shiftDate,
       },
     },
+    include: {
+      intervals: { orderBy: { startTime: "asc" } },
+      overtimeEntries: { orderBy: { startTime: "asc" } },
+    },
   });
+  const attendance = openShift ?? shiftRecord;
+  const eligibility = evaluateCheckInEligibility(now, shiftRecord, openShift);
+  const live = computeLiveIntervalMetrics(attendance, now);
 
   const isCheckedIn = !!attendance?.checkIn;
-  const isCheckedOut = !!attendance?.checkOut;
+  const isCheckedOut = !!attendance?.checkOut && attendance?.currentState === AttendanceState.CHECKED_OUT;
+  const isActiveShift = isCheckedIn && !isCheckedOut;
 
-  const canCheckIn = !isCheckedIn && tag.action === NfcTagAction.CHECK_IN_ONLY && isAssignedToCurrentUser;
-  const canCheckOut = isCheckedIn && !isCheckedOut && tag.action === NfcTagAction.CHECK_OUT_ONLY;
-  const canLunchToggle = isCheckedIn && !isCheckedOut && (tag.action === NfcTagAction.LUNCH_TOGGLE || tag.action === NfcTagAction.BREAK_LUNCH_COMBINED);
-  const canBreakToggle = isCheckedIn && !isCheckedOut && (tag.action === NfcTagAction.BREAK_TOGGLE || tag.action === NfcTagAction.BREAK_LUNCH_COMBINED);
-  const canBreakLunchCombined = isCheckedIn && !isCheckedOut && tag.action === NfcTagAction.BREAK_LUNCH_COMBINED;
+  const currentState =
+    attendance?.currentState ||
+    (isCheckedOut ? AttendanceState.CHECKED_OUT : isCheckedIn ? AttendanceState.WORKING : AttendanceState.NOT_CHECKED_IN);
+
+  let activeSessionElapsedMinutes = 0;
+  if (live.activeIntervalStart && (currentState === AttendanceState.ON_LUNCH || currentState === AttendanceState.ON_BREAK)) {
+    activeSessionElapsedMinutes = Math.max(
+      0,
+      Math.floor((now.getTime() - new Date(live.activeIntervalStart).getTime()) / 60000)
+    );
+  }
+
+  const canCheckIn =
+    tag.action === NfcTagAction.CHECK_IN_ONLY &&
+    isAssignedToCurrentUser &&
+    (eligibility.allowed || (isOvertimeTimeWindow(now) && currentState !== AttendanceState.OVERTIME_WORKING));
+  const canCheckOut = isActiveShift && tag.action === NfcTagAction.CHECK_OUT_ONLY;
+  const canLunchToggle =
+    isActiveShift &&
+    (tag.action === NfcTagAction.LUNCH_TOGGLE || tag.action === NfcTagAction.BREAK_LUNCH_COMBINED);
+  const canBreakToggle =
+    isActiveShift &&
+    (tag.action === NfcTagAction.BREAK_TOGGLE || tag.action === NfcTagAction.BREAK_LUNCH_COMBINED);
+  const canBreakLunchCombined = isActiveShift && tag.action === NfcTagAction.BREAK_LUNCH_COMBINED;
 
   return {
     valid: true,
     tag: {
+      id: tag.id,
       name: tag.name,
       action: tag.action,
       location: tag.location || null,
@@ -463,7 +497,7 @@ export async function getNfcTagStatus(
     userAttendanceState: {
       isCheckedIn,
       isCheckedOut,
-      currentState: attendance?.currentState || (isCheckedOut ? AttendanceState.CHECKED_OUT : isCheckedIn ? AttendanceState.WORKING : AttendanceState.NOT_CHECKED_IN),
+      currentState,
       checkInTime: formatISTTime(attendance?.checkIn || null),
       checkOutTime: formatISTTime(attendance?.checkOut || null),
       canCheckIn,
@@ -471,6 +505,15 @@ export async function getNfcTagStatus(
       canLunchToggle,
       canBreakToggle,
       canBreakLunchCombined,
+      hasTakenLunchToday: live.hasTakenLunchToday,
+      lunchMinutesUsed: live.lunchMinutes,
+      lunchOverageMinutes: live.lunchOverageMinutes,
+      breakMinutesUsed: live.breakMinutes,
+      breakMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - live.breakMinutes),
+      activeSessionElapsedMinutes,
+      activeIntervalStart: live.activeIntervalStart,
+      isPast10pmOrOvertimeWindow: isOvertimeTimeWindow(now),
+      checkInBlockedReason: eligibility.reason,
     },
   };
 }
@@ -487,8 +530,9 @@ export async function processNfcTap(params: {
   userAgent?: string | null;
   timestamp?: Date;
   breakChoice?: "LUNCH" | "BREAK";
+  confirmAction?: "LUNCH_START" | "BREAK_START" | "LUNCH_END" | "BREAK_END";
 }): Promise<NfcTapResponse> {
-  const { user, token, ipAddress, userAgent, timestamp, breakChoice } = params;
+  const { user, token, ipAddress, userAgent, timestamp, breakChoice, confirmAction } = params;
 
   if (!token || token.trim().length === 0) {
     throw AppError.badRequest("Missing NFC tag token.");
@@ -540,10 +584,17 @@ export async function processNfcTap(params: {
     // Serialize scans across desk/exit/break/lunch tags for the same employee
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
     const now = timestamp || new Date();
-    const todayShiftDate = getISTStartOfDay(getISTDateString(now));
-    const cutoff10pm = getIST10pmCutoff(todayShiftDate);
-    const isPast10pm = now.getTime() >= cutoff10pm.getTime();
-    const shiftDate = todayShiftDate;
+
+    // Ensure any pending 10 PM cutoffs or 6 AM safeguards are evaluated cleanly before processing
+    await evaluatePendingCutoffsAndSafeguards(now, user.id, tx);
+
+    const shiftDate = getCurrentShiftDate(now);
+    const isNightOvertimeWindow = isOvertimeTimeWindow(now);
+
+    const isOvertimeContext = (existingRecord: any) =>
+      existingRecord?.currentState === AttendanceState.OVERTIME_WORKING ||
+      (existingRecord?.overtimeEntries || []).some((o: any) => !o.endTime) ||
+      isNightOvertimeWindow;
 
     // Helper: Finish active lunch session
     const finishLunch = async (existingRecord: any) => {
@@ -580,13 +631,14 @@ export async function processNfcTap(params: {
           where: { id: openLunch.id },
           data: {
             isFlagged: true,
-            flagReason: `Lunch exceeded daily allowance by ${overageMins}m (Recorded for review)`,
+            flagReason: `Lunch exceeded 60m allowance by ${overageMins}m (${totalLunchMins}m total - Recorded for review)`,
           },
         });
       }
 
-      const nextState = isPast10pm ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
-      const nextIntervalType = isPast10pm ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
+      const otActive = isOvertimeContext(existingRecord);
+      const nextState = otActive ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
+      const nextIntervalType = otActive ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
 
       await tx.attendanceInterval.create({
         data: {
@@ -603,10 +655,12 @@ export async function processNfcTap(params: {
         data: {
           currentState: nextState,
           lunchMinutes: totalLunchMins,
+          lunchOverageMinutes: overageMins,
         },
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
@@ -617,17 +671,28 @@ export async function processNfcTap(params: {
           userId: user.id,
           action: tag.action,
           status: NfcScanStatus.SUCCESS,
+          reason: overageMins > 0 ? `Lunch ended (${totalLunchMins}m, +${overageMins}m overage flagged)` : `Lunch ended (${totalLunchMins}m)`,
           attendanceId: updated.id,
           ipAddress: ipAddress || null,
           userAgent: userAgent || null,
         },
       });
 
+      const warning =
+        overageMins > 0
+          ? `LUNCH OVERAGE WARNING: You used ${totalLunchMins}m for lunch (${overageMins}m over the 1-hour limit). The extra ${overageMins}m has been counted and flagged for founder audit.`
+          : null;
+
       return {
         success: true,
         status: NfcScanStatus.SUCCESS,
         action: "LUNCH_END" as const,
-        message: `Lunch break ended (${sessionMins}m). Resumed active working state. Total lunch today: ${totalLunchMins}m. Lunch for today is now completed (1 session max).`,
+        message:
+          overageMins > 0
+            ? `Lunch break ended (${totalLunchMins}m total — ${overageMins}m over 60m limit). Resumed active work.`
+            : `Lunch break ended (${sessionMins}m). Resumed active working state. Total lunch today: ${totalLunchMins}m (1/1 completed).`,
+        warning,
+        overageMinutes: overageMins,
         userName: user.name,
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
@@ -635,7 +700,7 @@ export async function processNfcTap(params: {
         lunchMinutesUsed: totalLunchMins,
         lunchMinutesRemaining: 0,
         hasTakenLunchToday: true,
-        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }, { now }),
       };
     };
 
@@ -670,6 +735,7 @@ export async function processNfcTap(params: {
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
@@ -690,7 +756,7 @@ export async function processNfcTap(params: {
         success: true,
         status: NfcScanStatus.SUCCESS,
         action: "LUNCH_START" as const,
-        message: `Lunch break started at ${formatISTTime(now)} IST. 60-minute paid lunch allowance active (single daily session). Enjoy your meal!`,
+        message: `Lunch break started at ${formatISTTime(now)} IST. 60-minute daily lunch allowance active (single daily session).`,
         userName: user.name,
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
@@ -698,7 +764,7 @@ export async function processNfcTap(params: {
         lunchMinutesUsed: existingRecord.lunchMinutes || 0,
         lunchMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - (existingRecord.lunchMinutes || 0)),
         hasTakenLunchToday: false,
-        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }, { now }),
       };
     };
 
@@ -743,8 +809,9 @@ export async function processNfcTap(params: {
         });
       }
 
-      const nextState = isPast10pm ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
-      const nextIntervalType = isPast10pm ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
+      const otActive = isOvertimeContext(existingRecord);
+      const nextState = otActive ? AttendanceState.OVERTIME_WORKING : AttendanceState.WORKING;
+      const nextIntervalType = otActive ? AttendanceIntervalType.OVERTIME : AttendanceIntervalType.REGULAR_WORK;
 
       await tx.attendanceInterval.create({
         data: {
@@ -761,10 +828,12 @@ export async function processNfcTap(params: {
         data: {
           currentState: nextState,
           breakMinutes: totalBreakMins,
+          breakOverageMinutes: overageMins,
         },
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
@@ -775,24 +844,35 @@ export async function processNfcTap(params: {
           userId: user.id,
           action: tag.action,
           status: NfcScanStatus.SUCCESS,
+          reason: overageMins > 0 ? `Break ended (${totalBreakMins}m total, +${overageMins}m overage)` : `Break ended (${totalBreakMins}m)`,
           attendanceId: updated.id,
           ipAddress: ipAddress || null,
           userAgent: userAgent || null,
         },
       });
 
+      const warning =
+        overageMins > 0
+          ? `SHORT BREAK OVERAGE WARNING: Total short break today is ${totalBreakMins}m (${overageMins}m over the 30m daily limit). Extra time recorded for audit.`
+          : null;
+
       return {
         success: true,
         status: NfcScanStatus.SUCCESS,
         action: "BREAK_END" as const,
-        message: `Break ended (${sessionMins}m). ${remainingAllowance}m remaining in today's 30m paid allowance. Resumed work.`,
+        message:
+          overageMins > 0
+            ? `Break ended (${sessionMins}m). Total break today: ${totalBreakMins}m (${overageMins}m over 30m allowance). Resumed ${otActive ? "Overtime" : "Work"}.`
+            : `Break ended (${sessionMins}m). ${remainingAllowance}m remaining in today's 30m paid allowance. Resumed ${otActive ? "Overtime" : "Work"}.`,
+        warning,
+        overageMinutes: overageMins,
         userName: user.name,
         tagName: tag.name,
         timestamp: formatISTTime(now) || undefined,
         currentState: nextState,
         breakMinutesUsed: totalBreakMins,
         breakMinutesRemaining: remainingAllowance,
-        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+        record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }, { now }),
       };
     };
 
@@ -860,61 +940,76 @@ export async function processNfcTap(params: {
       };
     };
 
-    // 1. COMBINED LUNCH & BREAK TOGGLE (Shared Cafeteria / Break Room Tag)
+    // 1. COMBINED LUNCH & BREAK TOGGLE (Shared Cafeteria / Break Room Tag - ALWAYS INTERACTIVE POPUP)
     if (tag.action === NfcTagAction.BREAK_LUNCH_COMBINED) {
       const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
-      if (!existing || !existing.checkIn || existing.checkOut) {
+      const isShiftFullyCheckedOut =
+        existing?.checkOut !== null && existing?.currentState === AttendanceState.CHECKED_OUT;
+
+      if (!existing || !existing.checkIn || isShiftFullyCheckedOut) {
         return {
           success: false,
           status: NfcScanStatus.REJECTED,
           action: "CHOICE_REQUIRED",
-          message: "No active shift found. Please check in at your desk before taking lunch or a break.",
+          message: "No active shift found. Check in at your desk before taking lunch or a short break.",
           userName: user.name,
           tagName: tag.name,
         };
       }
 
-      // If user is currently ON_LUNCH -> Tap ends lunch and returns to work
+      if (existing.currentState === AttendanceState.REGULAR_SHIFT_CLOSED) {
+        return {
+          success: false,
+          status: NfcScanStatus.REJECTED,
+          action: "CHOICE_REQUIRED",
+          message: "Your 10:00 PM regular shift closed. Tap your personal Desk Tag first if continuing Overtime work before taking a break.",
+          userName: user.name,
+          tagName: tag.name,
+        };
+      }
+
+      const live = computeLiveIntervalMetrics(existing, now);
+
+      // Currently ON_LUNCH -> Show confirmation popup with elapsed & red overage warning, or confirm end
       if (existing.currentState === AttendanceState.ON_LUNCH) {
-        return await finishLunch(existing);
-      }
+        if (confirmAction === "LUNCH_END" || breakChoice === "LUNCH") {
+          return await finishLunch(existing);
+        }
 
-      // If user is currently ON_BREAK -> Tap ends break and returns to work
-      if (existing.currentState === AttendanceState.ON_BREAK) {
-        return await finishBreak(existing);
-      }
+        const activeElapsed = live.activeIntervalStart
+          ? Math.max(0, Math.floor((now.getTime() - new Date(live.activeIntervalStart).getTime()) / 60000))
+          : live.lunchMinutes;
+        const overageMins = Math.max(0, live.lunchMinutes - ATTENDANCE_POLICY.lunchDailyAllowanceMinutes);
+        const warning =
+          overageMins > 0
+            ? `LUNCH OVERAGE WARNING: You have been on lunch for ${live.lunchMinutes}m (+${overageMins}m over the 1-hour limit). Ending lunch will record excess minutes for audit.`
+            : null;
 
-      // If user is currently WORKING -> User wants to take either lunch or break
-      const hasTakenLunchToday = (existing.intervals || []).some(
-        (i) => i.type === AttendanceIntervalType.LUNCH && i.endTime !== null
-      );
-      const breakMinutesUsed = (existing.intervals || []).filter(
-        (i) => i.type === AttendanceIntervalType.BREAK
-      ).reduce((acc, curr) => acc + (curr.durationMins || 0), 0);
-      const breakMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - breakMinutesUsed);
-      const lunchMinutesUsed = existing.lunchMinutes || 0;
-      const lunchMinutesRemaining = hasTakenLunchToday ? 0 : Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - lunchMinutesUsed);
-
-      if (!breakChoice) {
         return {
           success: true,
           status: NfcScanStatus.SUCCESS,
           action: "CHOICE_REQUIRED",
           requiresChoice: true,
-          hasTakenLunchToday,
-          lunchMinutesUsed,
-          lunchMinutesRemaining,
-          breakMinutesUsed,
-          breakMinutesRemaining,
-          message: hasTakenLunchToday
-            ? "Lunch break already taken today. You may select Short Break."
-            : "Please choose Lunch Break (60m) or Short Break (30m).",
+          popupMode: "END_LUNCH",
+          hasTakenLunchToday: false,
+          activeSessionElapsedMinutes: activeElapsed,
+          lunchMinutesUsed: live.lunchMinutes,
+          lunchMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - live.lunchMinutes),
+          breakMinutesUsed: live.breakMinutes,
+          breakMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - live.breakMinutes),
+          overageMinutes: overageMins,
+          warning,
+          message:
+            overageMins > 0
+              ? `Lunch Over Limit (${live.lunchMinutes}m / 60m). Confirm below to end lunch and resume work.`
+              : `Lunch active (${live.lunchMinutes}m / 60m). Tap below to end lunch and resume work.`,
           userName: user.name,
           tagName: tag.name,
           timestamp: formatISTTime(now) || undefined,
@@ -922,13 +1017,85 @@ export async function processNfcTap(params: {
         };
       }
 
-      if (breakChoice === "LUNCH") {
-        if (hasTakenLunchToday) {
+      // Currently ON_BREAK -> Show confirmation popup with elapsed & overage check, or confirm end
+      if (existing.currentState === AttendanceState.ON_BREAK) {
+        if (confirmAction === "BREAK_END" || breakChoice === "BREAK") {
+          return await finishBreak(existing);
+        }
+
+        const activeElapsed = live.activeIntervalStart
+          ? Math.max(0, Math.floor((now.getTime() - new Date(live.activeIntervalStart).getTime()) / 60000))
+          : live.breakMinutes;
+        const overageMins = Math.max(0, live.breakMinutes - ATTENDANCE_POLICY.breakDailyAllowanceMinutes);
+        const warning =
+          overageMins > 0
+            ? `SHORT BREAK OVERAGE WARNING: Total short break today is ${live.breakMinutes}m (+${overageMins}m over 30m limit).`
+            : null;
+
+        return {
+          success: true,
+          status: NfcScanStatus.SUCCESS,
+          action: "CHOICE_REQUIRED",
+          requiresChoice: true,
+          popupMode: "END_BREAK",
+          hasTakenLunchToday: live.hasTakenLunchToday,
+          activeSessionElapsedMinutes: activeElapsed,
+          lunchMinutesUsed: live.lunchMinutes,
+          lunchMinutesRemaining: live.hasTakenLunchToday ? 0 : Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - live.lunchMinutes),
+          breakMinutesUsed: live.breakMinutes,
+          breakMinutesRemaining: Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - live.breakMinutes),
+          overageMinutes: overageMins,
+          warning,
+          message: `Short Break active (${live.breakMinutes}m / 30m daily pool). Tap below to end break and resume work.`,
+          userName: user.name,
+          tagName: tag.name,
+          timestamp: formatISTTime(now) || undefined,
+          currentState: existing.currentState,
+        };
+      }
+
+      // Currently WORKING or OVERTIME_WORKING -> Choose Lunch vs Short Break
+      const breakMinutesRemaining = Math.max(0, ATTENDANCE_POLICY.breakDailyAllowanceMinutes - live.breakMinutes);
+      const lunchMinutesRemaining = live.hasTakenLunchToday
+        ? 0
+        : Math.max(0, ATTENDANCE_POLICY.lunchDailyAllowanceMinutes - live.lunchMinutes);
+
+      const chosenType =
+        confirmAction === "LUNCH_START"
+          ? "LUNCH"
+          : confirmAction === "BREAK_START"
+          ? "BREAK"
+          : breakChoice;
+
+      if (!chosenType) {
+        return {
+          success: true,
+          status: NfcScanStatus.SUCCESS,
+          action: "CHOICE_REQUIRED",
+          requiresChoice: true,
+          popupMode: "CHOICE",
+          hasTakenLunchToday: live.hasTakenLunchToday,
+          lunchMinutesUsed: live.lunchMinutes,
+          lunchMinutesRemaining,
+          breakMinutesUsed: live.breakMinutes,
+          breakMinutesRemaining,
+          message: live.hasTakenLunchToday
+            ? "Lunch break already completed today (1x/day max). You can select Short Break."
+            : "Choose which break you want to start: Lunch Break (60m) or Short Break (30m).",
+          userName: user.name,
+          tagName: tag.name,
+          timestamp: formatISTTime(now) || undefined,
+          currentState: existing.currentState,
+        };
+      }
+
+      if (chosenType === "LUNCH") {
+        if (live.hasTakenLunchToday) {
           return {
             success: false,
             status: NfcScanStatus.REJECTED,
             action: "LUNCH_START",
-            message: "Lunch break can only be used once per day. Your lunch for today is already completed.",
+            message: "Lunch break can only be used once per day. Unused minutes do not remain.",
             userName: user.name,
             tagName: tag.name,
           };
@@ -936,9 +1103,7 @@ export async function processNfcTap(params: {
         return await startLunch(existing);
       }
 
-      if (breakChoice === "BREAK") {
-        return await startBreak(existing, breakMinutesUsed);
-      }
+      return await startBreak(existing, live.breakMinutes);
     }
 
     // 2. LUNCH TOGGLE (Dedicated 60 min single daily session)
@@ -947,10 +1112,12 @@ export async function processNfcTap(params: {
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
-      if (!existing || !existing.checkIn || existing.checkOut) {
+      const isShiftClosed = existing?.checkOut !== null && existing?.currentState === AttendanceState.CHECKED_OUT;
+      if (!existing || !existing.checkIn || isShiftClosed) {
         return {
           success: false,
           status: NfcScanStatus.REJECTED,
@@ -1001,10 +1168,12 @@ export async function processNfcTap(params: {
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
 
-      if (!existing || !existing.checkIn || existing.checkOut) {
+      const isShiftClosed = existing?.checkOut !== null && existing?.currentState === AttendanceState.CHECKED_OUT;
+      if (!existing || !existing.checkIn || isShiftClosed) {
         return {
           success: false,
           status: NfcScanStatus.REJECTED,
@@ -1064,7 +1233,8 @@ export async function processNfcTap(params: {
         };
       }
 
-      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+      const openShift = await findOpenAttendance(user.id, now, tx);
+      const shiftRecord = await tx.attendance.findUnique({
         where: {
           userId_date: {
             userId: user.id,
@@ -1073,17 +1243,29 @@ export async function processNfcTap(params: {
         },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
+          overtimeEntries: { orderBy: { startTime: "asc" } },
         },
       });
+      const existing = openShift ?? shiftRecord;
 
-      // OVERTIME TRIGGER: Desk tap after 10 PM IST
-      if (isPast10pm) {
+      // DESK RETURN FROM LUNCH / BREAK: Scanning own desk tag while ON_LUNCH or ON_BREAK ends break & warns if overage!
+      if (existing && existing.currentState === AttendanceState.ON_LUNCH) {
+        return await finishLunch(existing);
+      }
+      if (existing && existing.currentState === AttendanceState.ON_BREAK) {
+        return await finishBreak(existing);
+      }
+
+      // OVERTIME TRIGGER: Desk tap during night overtime window (10:00 PM - 05:59 AM IST)
+      if (isNightOvertimeWindow) {
         if (existing?.currentState === AttendanceState.OVERTIME_WORKING) {
+          const live = computeLiveIntervalMetrics(existing, now);
           return {
             success: false,
             status: NfcScanStatus.DUPLICATE,
             action: "OVERTIME_START",
-            message: "You are already actively working in an overtime session.",
+            message: `Overtime session already running (${Math.floor(live.overtimeMinutes / 60)}h ${live.overtimeMinutes % 60}m logged so far). Scan Exit Door when leaving.`,
+            overtimeMinutes: live.overtimeMinutes,
             userName: user.name,
             tagName: tag.name,
             timestamp: formatISTTime(now) || undefined,
@@ -1105,7 +1287,7 @@ export async function processNfcTap(params: {
           }
         }
 
-        // Target attendance record
+        // Target attendance record pinned to current workday (never creating next-day check-in)
         let record = existing;
         if (!record) {
           record = await tx.attendance.create({
@@ -1120,6 +1302,7 @@ export async function processNfcTap(params: {
             include: {
               user: { select: { id: true, name: true, email: true, role: true } },
               intervals: true,
+              overtimeEntries: true,
             },
           });
         } else {
@@ -1132,6 +1315,7 @@ export async function processNfcTap(params: {
             include: {
               user: { select: { id: true, name: true, email: true, role: true } },
               intervals: true,
+              overtimeEntries: true,
             },
           });
         }
@@ -1147,6 +1331,22 @@ export async function processNfcTap(params: {
           },
         });
 
+        // Rate: ₹0 for Co-Founders (sweat equity / hours audit tracking); salary-derived or default ₹250 for staff
+        let overtimeHourlyRate = new Prisma.Decimal(0);
+        if (user.role !== "CO_FOUNDER") {
+          const salarySetting = await tx.employeeSalarySetting.findUnique({ where: { userId: user.id } });
+          const gross = salarySetting
+            ? Number(salarySetting.baseSalary) +
+              Number(salarySetting.hra) +
+              Number(salarySetting.specialAllowance) +
+              Number(salarySetting.otherAllowances)
+            : 0;
+          const basisDays = salarySetting?.scheduledDaysBasis || 26;
+          overtimeHourlyRate = new Prisma.Decimal(
+            gross > 0 ? Math.round((gross / (basisDays * 8)) * 100) / 100 : 250
+          );
+        }
+
         // Create OvertimeEntry in Ledger B
         await tx.overtimeEntry.create({
           data: {
@@ -1154,7 +1354,7 @@ export async function processNfcTap(params: {
             attendanceId: record.id,
             date: shiftDate,
             startTime: now,
-            hourlyRate: new Prisma.Decimal(250), // Standard overtime baseline
+            hourlyRate: overtimeHourlyRate,
             approvalStatus: OvertimeApprovalStatus.PENDING_APPROVAL,
             notes: `NFC verified work after 10 PM cutoff at ${tag.name}`,
           },
@@ -1167,6 +1367,7 @@ export async function processNfcTap(params: {
             userId: user.id,
             action: tag.action,
             status: NfcScanStatus.SUCCESS,
+            reason: "Overtime session initiated (post-10 PM)",
             attendanceId: record.id,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
@@ -1177,25 +1378,27 @@ export async function processNfcTap(params: {
           success: true,
           status: NfcScanStatus.SUCCESS,
           action: "OVERTIME_START",
-          message: `Overtime work session initiated at ${formatISTTime(now)} IST. Verified post-10 PM work recorded for review.`,
+          message: `Overtime started at ${formatISTTime(now)} IST. Live overtime counter is now tracking until Exit Door checkout (auto-safeguard at 6:00 AM IST).`,
           userName: user.name,
           tagName: tag.name,
           timestamp: formatISTTime(now) || undefined,
           currentState: AttendanceState.OVERTIME_WORKING,
-          record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }),
+          record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }, { now }),
         };
       }
 
-      // Regular daytime check-in before 10 PM
-      if (existing && existing.checkIn && existing.checkOut) {
+      // Regular daytime check-in before 10 PM (Strict Next-Day Lock)
+      const eligibility = evaluateCheckInEligibility(now, shiftRecord, openShift);
+      if (!eligibility.allowed) {
+        const isCompleted = !!(shiftRecord && shiftRecord.checkIn && shiftRecord.checkOut);
         await tx.nfcScanLog.create({
           data: {
             tagId: tag.id,
             userId: user.id,
             action: tag.action,
             status: NfcScanStatus.DUPLICATE,
-            reason: "Shift already completed today",
-            attendanceId: existing.id,
+            reason: isCompleted ? "Shift already completed today" : "Already checked in today",
+            attendanceId: existing?.id || null,
             ipAddress: ipAddress || null,
             userAgent: userAgent || null,
           },
@@ -1205,35 +1408,10 @@ export async function processNfcTap(params: {
           success: false,
           status: NfcScanStatus.DUPLICATE,
           action: "CHECK_IN",
-          message: "Your shift for today has already been completed.",
+          message: eligibility.reason || "You are already checked in for today's shift.",
           userName: user.name,
           tagName: tag.name,
-          timestamp: formatISTTime(existing.checkIn) || undefined,
-        };
-      }
-
-      if (existing && existing.checkIn) {
-        await tx.nfcScanLog.create({
-          data: {
-            tagId: tag.id,
-            userId: user.id,
-            action: tag.action,
-            status: NfcScanStatus.DUPLICATE,
-            reason: "Already checked in today",
-            attendanceId: existing.id,
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-        });
-
-        return {
-          success: false,
-          status: NfcScanStatus.DUPLICATE,
-          action: "CHECK_IN",
-          message: "You are already checked in for today's shift.",
-          userName: user.name,
-          tagName: tag.name,
-          timestamp: formatISTTime(existing.checkIn) || undefined,
+          timestamp: existing?.checkIn ? (formatISTTime(existing.checkIn) || undefined) : undefined,
         };
       }
 
@@ -1380,26 +1558,24 @@ export async function processNfcTap(params: {
       });
     }
 
-    // If closing an overtime session, update open OvertimeEntry
-    if (existing.currentState === AttendanceState.OVERTIME_WORKING) {
-      const openOt = await tx.overtimeEntry.findFirst({
-        where: { attendanceId: existing.id, endTime: null },
-        orderBy: { startTime: "desc" },
-      });
+    // Always close any open OvertimeEntry when checking out (even if on break during overtime)
+    const openOt = await tx.overtimeEntry.findFirst({
+      where: { attendanceId: existing.id, endTime: null },
+      orderBy: { startTime: "desc" },
+    });
 
-      if (openOt) {
-        const otDur = Math.max(1, Math.floor((now.getTime() - new Date(openOt.startTime).getTime()) / 60000));
-        const rate = Number(openOt.hourlyRate);
-        const earned = new Prisma.Decimal((otDur / 60) * rate).toDecimalPlaces(2);
-        await tx.overtimeEntry.update({
-          where: { id: openOt.id },
-          data: {
-            endTime: now,
-            durationMins: otDur,
-            overtimePay: earned,
-          },
-        });
-      }
+    if (openOt) {
+      const otDur = Math.max(1, Math.floor((now.getTime() - new Date(openOt.startTime).getTime()) / 60000));
+      const rate = Number(openOt.hourlyRate || 0);
+      const earned = new Prisma.Decimal((otDur / 60) * rate).toDecimalPlaces(2);
+      await tx.overtimeEntry.update({
+        where: { id: openOt.id },
+        data: {
+          endTime: now,
+          durationMins: otDur,
+          overtimePay: earned,
+        },
+      });
     }
 
     // Sum all intervals by type
@@ -1418,6 +1594,18 @@ export async function processNfcTap(params: {
       else if (inv.type === AttendanceIntervalType.LUNCH) lunchMins += d;
       else if (inv.type === AttendanceIntervalType.BREAK) breakMins += d;
       else if (inv.type === AttendanceIntervalType.OVERTIME) otMins += d;
+    }
+
+    const lunchOverageMins = Math.max(0, lunchMins - ATTENDANCE_POLICY.lunchDailyAllowanceMinutes);
+    const breakOverageMins = Math.max(0, breakMins - ATTENDANCE_POLICY.breakDailyAllowanceMinutes);
+    if (lunchOverageMins > 0 && openInterval?.type === AttendanceIntervalType.LUNCH) {
+      await tx.attendanceInterval.update({
+        where: { id: openInterval.id },
+        data: {
+          isFlagged: true,
+          flagReason: `Lunch exceeded 60m allowance by ${lunchOverageMins}m (ended at Exit Door)`,
+        },
+      });
     }
 
     const diffMs = now.getTime() - new Date(existing.checkIn).getTime();
@@ -1441,7 +1629,9 @@ export async function processNfcTap(params: {
         durationMinutes: totalDurationMins,
         regularMinutes: regMins,
         lunchMinutes: lunchMins,
+        lunchOverageMinutes: lunchOverageMins,
         breakMinutes: breakMins,
+        breakOverageMinutes: breakOverageMins,
         overtimeMinutes: otMins,
         status: newStatus,
         currentState: AttendanceState.CHECKED_OUT,
@@ -1450,6 +1640,7 @@ export async function processNfcTap(params: {
       include: {
         user: { select: { id: true, name: true, email: true, role: true } },
         intervals: { orderBy: { startTime: "asc" } },
+        overtimeEntries: { orderBy: { startTime: "asc" } },
       },
     });
 
@@ -1468,12 +1659,20 @@ export async function processNfcTap(params: {
 
     const hours = Math.floor(totalDurationMins / 60);
     const mins = totalDurationMins % 60;
+    const checkoutWarning =
+      lunchOverageMins > 0
+        ? `LUNCH OVERAGE WARNING: Total lunch taken was ${lunchMins}m (+${lunchOverageMins}m over the 1-hour limit). Recorded for founder review.`
+        : breakOverageMins > 0
+        ? `BREAK OVERAGE WARNING: Total short break was ${breakMins}m (+${breakOverageMins}m over 30m limit).`
+        : null;
 
     return {
       success: true,
       status: NfcScanStatus.SUCCESS,
       action: "CHECK_OUT",
-      message: `Goodbye, ${user.name}! Checked out successfully via ${tag.name}. Total shift: ${hours}h ${mins}m (Work: ${Math.floor(regMins / 60)}h ${regMins % 60}m, Lunch: ${lunchMins}m, Break: ${breakMins}m, OT: ${otMins}m).`,
+      message: `Goodbye, ${user.name}! Checked out via ${tag.name}. Shift: ${hours}h ${mins}m (Work: ${Math.floor(regMins / 60)}h ${regMins % 60}m, Lunch: ${lunchMins}m, Break: ${breakMins}m, OT: ${otMins}m).`,
+      warning: checkoutWarning,
+      overageMinutes: lunchOverageMins || breakOverageMins,
       userName: user.name,
       tagName: tag.name,
       timestamp: formatISTTime(now) || undefined,
@@ -1483,7 +1682,7 @@ export async function processNfcTap(params: {
       lunchMinutesUsed: lunchMins,
       breakMinutesUsed: breakMins,
       overtimeMinutes: otMins,
-      record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }),
+      record: formatAttendance({ ...updated, nfcScanLogs: [scanLog] }, { now }),
     };
   });
 }

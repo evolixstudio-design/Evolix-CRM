@@ -27,6 +27,31 @@ export async function requireCoFounder(user?: AuthUser, req?: Request): Promise<
   return currentUser;
 }
 
+export const CORE_FOUNDER_EMAILS = [
+  "taikhum@evolix.io",
+  "saifuddin@evolix.io",
+  "qusai@evolix.io",
+] as const;
+
+export const ATTENDANCE_EDITOR_EMAILS = ["taikhum@evolix.io"] as const;
+
+export function isAttendanceEditorEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (ATTENDANCE_EDITOR_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
+
+/**
+ * Ensures user is authenticated, has CO_FOUNDER role, and is explicitly authorized
+ * to edit attendance statuses (taikhum@evolix.io).
+ */
+export async function requireAttendanceEditor(user?: AuthUser, req?: Request): Promise<AuthUser> {
+  const currentUser = await requireCoFounder(user, req);
+  if (!isAttendanceEditorEmail(currentUser.email)) {
+    throw AppError.forbidden("Attendance status modification is restricted exclusively to Taikhum (taikhum@evolix.io).");
+  }
+  return currentUser;
+}
+
 /**
  * Ensures user is authenticated and has INTERN, EMPLOYEE, or CO_FOUNDER role.
  */

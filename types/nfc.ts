@@ -59,6 +59,8 @@ export interface NfcTapResponse {
   status: NfcScanStatus;
   action: NfcTapActionType;
   message: string;
+  warning?: string | null;
+  overageMinutes?: number;
   userName?: string;
   tagName?: string;
   timestamp?: string;
@@ -71,6 +73,8 @@ export interface NfcTapResponse {
   overtimeMinutes?: number;
   regularMinutes?: number;
   requiresChoice?: boolean;
+  popupMode?: "CHOICE" | "END_LUNCH" | "END_BREAK" | null;
+  activeSessionElapsedMinutes?: number;
   hasTakenLunchToday?: boolean;
   record?: any;
   error?: string;
@@ -79,6 +83,7 @@ export interface NfcTapResponse {
 export interface NfcTagStatusResponse {
   valid: boolean;
   tag?: {
+    id?: string;
     name: string;
     action: NfcTagAction;
     location?: string | null;
@@ -96,6 +101,15 @@ export interface NfcTagStatusResponse {
     canLunchToggle?: boolean;
     canBreakToggle?: boolean;
     canBreakLunchCombined?: boolean;
+    hasTakenLunchToday?: boolean;
+    lunchMinutesUsed?: number;
+    lunchOverageMinutes?: number;
+    breakMinutesUsed?: number;
+    breakMinutesRemaining?: number;
+    activeSessionElapsedMinutes?: number;
+    activeIntervalStart?: string | null;
+    isPast10pmOrOvertimeWindow?: boolean;
+    checkInBlockedReason?: string | null;
   };
   error?: string;
 }

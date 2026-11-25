@@ -37,8 +37,15 @@ export default function LoginPage() {
         return;
       }
 
-      // Redirect to dashboard immediately with full navigation to ensure fresh session cookies are sent
-      window.location.href = "/dashboard";
+      // Redirect safely to callbackUrl (prevent open redirect) or fallback to /dashboard
+      let redirectTarget = "/dashboard";
+      if (typeof window !== "undefined") {
+        const cb = new URLSearchParams(window.location.search).get("callbackUrl");
+        if (cb && cb.startsWith("/") && !cb.startsWith("//")) {
+          redirectTarget = cb;
+        }
+      }
+      window.location.href = redirectTarget;
     } catch (err) {
       setErrorMsg("An unexpected network error occurred.");
       setIsLoading(false);

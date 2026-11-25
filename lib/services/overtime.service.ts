@@ -47,6 +47,12 @@ export interface BacklogAdjustmentItem {
  * Format raw Prisma OvertimeEntry into OvertimeItem
  */
 export function formatOvertimeEntry(entry: any): OvertimeItem {
+  const now = new Date();
+  const isOngoing = !entry.endTime && entry.startTime;
+  const computedMins = isOngoing
+    ? Math.max(0, Math.floor((now.getTime() - new Date(entry.startTime).getTime()) / 60000))
+    : (entry.durationMins || 0);
+  const rate = entry.hourlyRate != null ? Number(entry.hourlyRate) : 0;
   return {
     id: entry.id,
     userId: entry.userId,
@@ -56,9 +62,9 @@ export function formatOvertimeEntry(entry: any): OvertimeItem {
     date: getISTDateString(entry.date),
     startTime: entry.startTime.toISOString(),
     endTime: entry.endTime ? entry.endTime.toISOString() : null,
-    durationMinutes: entry.durationMins,
+    durationMinutes: computedMins,
     verifiedMinutes: entry.durationMins,
-    hourlyRate: entry.hourlyRate != null ? Number(entry.hourlyRate) : 250,
+    hourlyRate: rate,
     totalPay: entry.overtimePay != null ? Number(entry.overtimePay) : null,
     approvalStatus: entry.approvalStatus,
     approvedById: entry.approvedById,

@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+export const MIN_ATTENDANCE_EDIT_REASON_WORDS = 10;
+
+export function countReasonWords(reason: string): number {
+  return reason
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 0).length;
+}
+
 export const checkInSchema = z.object({
   notes: z.string().optional().nullable(),
 });
@@ -13,7 +22,14 @@ export const attendanceUpdateSchema = z.object({
   checkIn: z.string().optional().nullable(),
   checkOut: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
-  reason: z.string().min(5, "A documented reason (minimum 5 characters) is required for manual attendance correction").optional(),
+  reason: z
+    .string()
+    .trim()
+    .min(1, `A documented reason of at least ${MIN_ATTENDANCE_EDIT_REASON_WORDS} words is required to modify attendance.`)
+    .refine(
+      (val) => countReasonWords(val) >= MIN_ATTENDANCE_EDIT_REASON_WORDS,
+      `A documented reason of at least ${MIN_ATTENDANCE_EDIT_REASON_WORDS} words is required to modify attendance.`
+    ),
 });
 
 export const attendanceQuerySchema = z.object({

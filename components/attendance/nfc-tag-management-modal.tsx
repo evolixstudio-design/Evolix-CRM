@@ -264,6 +264,29 @@ export function NfcTagManagementModal({
     }
   };
 
+  const handleUpgradeToCombined = async (tag: NfcTagItem) => {
+    if (!confirm(`Convert "${tag.name}" into a 2-in-1 Interactive Lunch & Break Popup tag keeping the SAME sticker token/URL?`)) return;
+    try {
+      const res = await fetch(`/api/attendance/nfc/tags/${tag.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "BREAK_LUNCH_COMBINED",
+          name: tag.name.includes("Cafeteria") || tag.name.includes("2-in-1") ? tag.name : `${tag.name} (2-in-1 Lunch & Break)`,
+          description: "Shared 2-in-1 lunch (60m) & short break (30m) popup tag",
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        await fetchTags();
+      } else {
+        alert(json.error?.message || "Failed to upgrade tag.");
+      }
+    } catch (e: any) {
+      alert(e.message || "Network error.");
+    }
+  };
+
   const handleDeleteTag = async (tag: NfcTagItem) => {
     if (!confirm(`Delete NFC tag "${tag.name}" permanently?`)) return;
     try {
@@ -569,6 +592,18 @@ export function NfcTagManagementModal({
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
+
+                        {(tag.action === "LUNCH_TOGGLE" || tag.action === "BREAK_TOGGLE") && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleUpgradeToCombined(tag)}
+                            className="w-full text-[11px] h-7 font-bold border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100"
+                            title="Convert this physical tag into a 2-in-1 Lunch & Break popup without re-flashing its token"
+                          >
+                            Upgrade to 2-in-1 Lunch & Break Popup (Same Token)
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </div>

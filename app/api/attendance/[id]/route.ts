@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireAttendanceEditor } from "@/lib/permissions";
 import { updateAttendanceRecord } from "@/lib/services/attendance.service";
 import { attendanceUpdateSchema } from "@/lib/validation/attendance";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -11,7 +11,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
+    const user = await requireAttendanceEditor(undefined, req);
     const body = await req.json();
 
     const validation = attendanceUpdateSchema.safeParse(body);
