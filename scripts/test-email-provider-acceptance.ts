@@ -5,7 +5,7 @@ import { randomUUID, createHmac } from 'node:crypto';
 
 async function main() {
   assert.equal(process.env.EVOLIX_TEST_BRANCH_ID, 'br-noisy-wildflower-azosc1ga');
-  assert.equal(new URL(process.env.DATABASE_URL!).hostname, 'ep-crimson-smoke-azv4sypr.c-3.ap-southeast-1.aws.neon.tech');
+  assert(['ep-crimson-smoke-azv4sypr.c-3.ap-southeast-1.aws.neon.tech','ep-crimson-smoke-azv4sypr-pooler.c-3.ap-southeast-1.aws.neon.tech'].includes(new URL(process.env.DATABASE_URL!).hostname));
   assert.equal(process.env.APP_ENV, 'staging');
   const db = new PrismaClient({ log: [] }); Object.assign(globalThis, { prisma: db });
   const mode = process.argv[2] || 'test';
