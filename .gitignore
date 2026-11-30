@@ -24,3 +24,5 @@ backups/*.bundle
 tools/evolix-ai-worker/.venv
 __pycache__
 *.pyc
+
+.next-email-acceptance

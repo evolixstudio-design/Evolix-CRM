@@ -1,5 +1,7 @@
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireCoFounder } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { initializeDefaultEmailTemplates } from "@/lib/services/email/email.service";
@@ -12,8 +14,8 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
-    await initializeDefaultEmailTemplates();
+    await requireCoFounder(undefined, req);
+
 
     const templates = await prisma.emailTemplate.findMany({
       where: { isActive: true },
@@ -29,7 +31,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await requireCoFounder(undefined, req);
-    const body = await req.json();
+    assertSameOrigin(req);
+    const body: any = await readBoundedJson(req, 220000);
 
     const { name, slug, subject, htmlBody, textBody, category } = body;
 

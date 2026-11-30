@@ -11,16 +11,18 @@ export const sendEmailSchema = z.object({
   fromName: z.string().trim().max(100).optional(),
   replyTo: z.string().trim().email().optional(),
   subject: z.string().trim().min(1, "Email subject is required.").max(250, "Subject must be under 250 characters."),
-  html: z.string().trim().min(1, "Email HTML content is required."),
-  text: z.string().trim().optional(),
+  html: z.string().trim().max(100000).optional(),
+  text: z.string().trim().max(100000).optional(),
   leadId: z.string().uuid().optional(),
   clientId: z.string().uuid().optional(),
   contactId: z.string().uuid().optional(),
   campaignId: z.string().uuid().optional(),
   templateId: z.string().uuid().optional(),
-  idempotencyKey: z.string().trim().max(256).optional(),
+  idempotencyKey: z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9_:.-]+$/).optional(),
+  isColdOutreach: z.boolean().default(false),
+  saveDraft: z.boolean().default(false),
   isTest: z.boolean().optional().default(false),
-});
+}).strict().refine((value) => Boolean(value.html || value.text), "Email content is required.");
 
 export type SendEmailInput = z.infer<typeof sendEmailSchema>;
 
@@ -29,9 +31,10 @@ export interface SendcorexSendPayload {
   from: string;
   to: string | string[];
   subject: string;
-  html: string;
-  text?: string;
-  reply_to?: string;
+  senderName: string;
+  body: string;
+  replyTo?: string;
+  transactional: boolean;
 }
 
 export interface SendcorexSendSuccessResponse {

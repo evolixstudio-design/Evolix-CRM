@@ -1,275 +1,86 @@
 import crypto from "crypto";
-import { prisma } from "@/lib/prisma";
+import { z } from "zod";
+import { prisma } from "@/lib/db/prisma";
 import { EmailDeliveryStatus, EmailSuppressionReason } from "@prisma/client";
-import { suppressEmail } from "./deliverability.service";
 
-/**
- * Validates the Sendcorex HMAC-SHA256 signature from the X-Webhook-Signature header.
- * Header format: sha256=<hex_digest>
- * 
- * Cryptographically verifies using timingSafeEqual to avoid timing attack vectors.
- */
-export function verifySendcorexWebhookSignature(
-  rawBody: string,
-  signatureHeader: string | null,
-  secret: string | null | undefined
-): boolean {
-  if (!secret) {
-    // If webhook secret is not configured in env, reject for safety in production
-    if (process.env.NODE_ENV === "production") {
-      console.warn("[Sendcorex Webhook] Rejected: SENDCOREX_WEBHOOK_SECRET is not configured");
-      return false;
-    }
-    // In development/test, allow bypass if explicitly configured
-    return true;
-  }
-
-  if (!signatureHeader) {
-    console.warn("[Sendcorex Webhook] Rejected: Missing X-Webhook-Signature header");
-    return false;
-  }
-
-  try {
-    // Extract hash from "sha256=<digest>"
-    const expectedPrefix = "sha256=";
-    const providedHash = signatureHeader.startsWith(expectedPrefix)
-      ? signatureHeader.slice(expectedPrefix.length).trim()
-      : signatureHeader.trim();
-
-    const computedHmac = crypto
-      .createHmac("sha256", secret)
-      .update(rawBody, "utf8")
-      .digest("hex");
-
-    const providedBuffer = Buffer.from(providedHash, "hex");
-    const computedBuffer = Buffer.from(computedHmac, "hex");
-
-    if (providedBuffer.length !== computedBuffer.length) {
-      return false;
-    }
-
-    return crypto.timingSafeEqual(providedBuffer, computedBuffer);
-  } catch (error) {
-    console.error("[Sendcorex Webhook] Signature verification error:", error);
-    return false;
-  }
+export function verifySendcorexWebhookSignature(rawBody: string, signature: string | null, secret?: string | null): boolean {
+  if (!secret || !signature || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
+  const expected = crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest();
+  return crypto.timingSafeEqual(Buffer.from(signature.slice(7), "hex"), expected);
 }
+
+const eventSchema = z.object({
+  event: z.string().min(1).max(80), emailId: z.string().min(1).max(255).optional(),
+  timestamp: z.iso.datetime({ offset: true }),
+  data: z.object({ recipientEmail: z.email().transform(v => v.toLowerCase()), reason: z.string().max(2000).optional() }).passthrough(),
+}).passthrough();
 
 export interface WebhookProcessResult {
-  success: boolean;
-  messageId?: string;
-  eventType?: string;
-  statusUpdatedTo?: EmailDeliveryStatus;
-  suppressed?: boolean;
-  ignored?: boolean;
-  reason?: string;
+  success: boolean; messageId?: string; eventType?: string; statusUpdatedTo?: EmailDeliveryStatus;
+  suppressed?: boolean; ignored?: boolean; reason?: string;
 }
 
-/**
- * Idempotently processes an incoming Sendcorex webhook payload.
- * - Stores the raw event in EmailWebhookEvent
- * - Updates the related EmailMessage delivery status and timestamps
- * - Auto-suppresses recipient on hard bounce or spam complaint
- */
-export async function processSendcorexWebhook(
-  rawPayload: string,
-  signature: string | null
-): Promise<WebhookProcessResult> {
-  const secret = process.env.SENDCOREX_WEBHOOK_SECRET;
-  const isVerified = verifySendcorexWebhookSignature(rawPayload, signature, secret);
-
-  let parsed: any;
-  try {
-    parsed = JSON.parse(rawPayload);
-  } catch (err: any) {
-    return { success: false, reason: "Invalid JSON payload" };
+export async function processSendcorexWebhook(raw: string, signature: string | null, replayPending = false): Promise<WebhookProcessResult> {
+  // Internal replays are accepted only for the exact verified, previously persisted pending event.
+  if (!replayPending && !verifySendcorexWebhookSignature(raw, signature, process.env.SENDCOREX_WEBHOOK_SECRET)) {
+    return { success: false, reason: "Signature verification failed" };
   }
-
-  // Common Sendcorex webhook event fields
-  // { event: "delivered" | "bounced" | "failed" | "opened" | "clicked" | "unsubscribed" | "spam_complaint",
-  //   id: "evt_...", message_id: "scx_...", email: "recipient@...", timestamp: "...", reason: "..." }
-  const eventType = (parsed.event || parsed.type || parsed.event_type || "unknown").toLowerCase();
-  const providerMessageId = parsed.message_id || parsed.messageId || parsed.id;
-  const recipientEmail = (parsed.email || parsed.recipient || parsed.to || "").toLowerCase().trim();
-  const bounceReason = parsed.reason || parsed.description || parsed.error || null;
-  const eventId = String(parsed.event_id || parsed.id || `evt_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`);
-
-  const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-  // Find related message in DB first so we can link it
-  let messageRecord = null;
-  if (providerMessageId) {
-    const idStr = String(providerMessageId);
-    messageRecord = await prisma.emailMessage.findFirst({
-      where: isUuid(idStr)
-        ? { OR: [{ providerMessageId: idStr }, { id: idStr }] }
-        : { providerMessageId: idStr },
-    });
-  }
-
-  // Persist raw webhook event first for audit trail
-  const webhookEventRecord = await prisma.emailWebhookEvent.upsert({
-    where: { eventId },
-    create: {
-      eventId,
-      provider: "SENDCOREX",
-      eventType,
-      providerMessageId: providerMessageId ? String(providerMessageId) : null,
-      recipient: recipientEmail || null,
-      emailMessageId: messageRecord?.id || null,
-      payload: parsed,
-      signature: signature || null,
-      status: isVerified ? "PROCESSED" : "UNVERIFIED",
-      processedAt: new Date(),
-    },
-    update: {
-      eventType,
-      status: isVerified ? "PROCESSED" : "UNVERIFIED",
-      processedAt: new Date(),
-    },
-  });
-
-  if (!isVerified) {
-    console.warn(`[Sendcorex Webhook] Recorded unverified event ${webhookEventRecord.id}`);
-    return {
-      success: false,
-      reason: "Signature verification failed",
-      eventType,
+  let json: unknown;
+  try { json = JSON.parse(raw); } catch { return { success: false, reason: "Invalid JSON payload" }; }
+  const parsed = eventSchema.safeParse(json);
+  if (!parsed.success) return { success: false, reason: "Invalid event payload" };
+  const value = parsed.data;
+  const eventId = crypto.createHash("sha256").update(JSON.stringify([value.event, value.emailId || null, value.timestamp, value.data])).digest("hex");
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`email_event_${value.emailId || value.data.recipientEmail}`}))`;
+    const existing = await tx.emailWebhookEvent.findUnique({ where: { eventId } });
+    if (replayPending && (!existing || existing.status !== "PENDING" || existing.signature !== signature)) return { success: false, reason: "Invalid pending replay" };
+    if (existing?.status === "PROCESSED") return { success: true, ignored: true, eventType: value.event };
+    const message = value.emailId ? await tx.emailMessage.findUnique({ where: { providerMessageId: value.emailId } }) : null;
+    if (message && message.toEmail.toLowerCase() !== value.data.recipientEmail) return { success: false, reason: "Recipient does not match provider message" };
+    const event = await tx.emailWebhookEvent.upsert({ where: { eventId }, create: {
+      eventId, eventType: value.event, providerMessageId: value.emailId, recipient: value.data.recipientEmail,
+      emailMessageId: message?.id, payload: JSON.parse(raw), signature,
+      status: message || !value.emailId ? "PROCESSED" : "PENDING",
+    }, update: { emailMessageId: message?.id, status: message || !value.emailId ? "PROCESSED" : "PENDING" } });
+    const suppression = value.event === "unsubscribe" ? EmailSuppressionReason.UNSUBSCRIBED :
+      value.event === "bounced" ? EmailSuppressionReason.BOUNCED :
+      value.event === "fbl_complaint" ? EmailSuppressionReason.SPAM_COMPLAINT : null;
+    if (suppression) await tx.emailSuppression.upsert({ where: { email: value.data.recipientEmail }, create: {
+      email: value.data.recipientEmail, reason: suppression, providerMessageId: value.emailId,
+    }, update: { reason: suppression } });
+    if (!message) return { success: true, eventType: value.event, suppressed: Boolean(suppression) };
+    const at = new Date(value.timestamp);
+    const statusMap: Record<string, EmailDeliveryStatus> = {
+      queued: "QUEUED", processing: "PROCESSING", retrying: "RETRYING", delivered: "DELIVERED",
+      failed: "FAILED", bounced: "BOUNCED", spam: "FAILED", fbl_complaint: "COMPLAINED",
     };
-  }
-
-  let statusUpdatedTo: EmailDeliveryStatus | undefined;
-  let didSuppress = false;
-
-  const now = new Date();
-
-  switch (eventType) {
-    case "delivered":
-      statusUpdatedTo = EmailDeliveryStatus.DELIVERED;
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            status: EmailDeliveryStatus.DELIVERED,
-            deliveredAt: now,
-          },
-        });
-      }
-      break;
-
-    case "bounced":
-    case "hard_bounce":
-      statusUpdatedTo = EmailDeliveryStatus.BOUNCED;
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            status: EmailDeliveryStatus.BOUNCED,
-            bouncedAt: now,
-            errorMessage: bounceReason || "Hard bounce received from provider",
-          },
-        });
-      }
-      if (recipientEmail) {
-        await suppressEmail(
-          recipientEmail,
-          EmailSuppressionReason.BOUNCED,
-          bounceReason || "Hard bounce webhook event",
-          webhookEventRecord.id
-        );
-        didSuppress = true;
-      }
-      break;
-
-    case "failed":
-    case "soft_bounce":
-      statusUpdatedTo = EmailDeliveryStatus.FAILED;
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            status: EmailDeliveryStatus.FAILED,
-            errorMessage: bounceReason || "Delivery failure webhook event",
-          },
-        });
-      }
-      break;
-
-    case "spam_complaint":
-    case "complained":
-      statusUpdatedTo = EmailDeliveryStatus.COMPLAINED;
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            status: EmailDeliveryStatus.COMPLAINED,
-            complainedAt: now,
-            errorMessage: bounceReason || "Recipient reported email as spam",
-          },
-        });
-      }
-      if (recipientEmail) {
-        await suppressEmail(
-          recipientEmail,
-          EmailSuppressionReason.SPAM_COMPLAINT,
-          "User reported message as spam",
-          webhookEventRecord.id
-        );
-        didSuppress = true;
-      }
-      break;
-
-    case "unsubscribed":
-      if (recipientEmail) {
-        await suppressEmail(
-          recipientEmail,
-          EmailSuppressionReason.UNSUBSCRIBED,
-          "Recipient clicked unsubscribe link",
-          webhookEventRecord.id
-        );
-        didSuppress = true;
-      }
-      break;
-
-    case "opened":
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            openedAt: messageRecord.openedAt || now,
-          },
-        });
-      }
-      break;
-
-    case "clicked":
-      if (messageRecord) {
-        await prisma.emailMessage.update({
-          where: { id: messageRecord.id },
-          data: {
-            clickedAt: messageRecord.clickedAt || now,
-          },
-        });
-      }
-      break;
-
-    default:
-      console.log(`[Sendcorex Webhook] Unhandled event type: ${eventType}`);
-      break;
-  }
-
-  return {
-    success: true,
-    messageId: messageRecord?.id,
-    eventType,
-    statusUpdatedTo,
-    suppressed: didSuppress,
-  };
+    const next = statusMap[value.event];
+    const events = await tx.emailWebhookEvent.findMany({ where: { emailMessageId: message.id, status: "PROCESSED" } });
+    const latest = Math.max(0, ...events.filter(e => statusMap[e.eventType] && e.id !== event.id).map(e => {
+      const payload = e.payload as { timestamp?: string }; return Date.parse(payload.timestamp || "") || 0;
+    }));
+    const final = ["DELIVERED", "BOUNCED", "FAILED", "COMPLAINED"].includes(message.status);
+    const terminal = next && ["DELIVERED", "BOUNCED", "FAILED", "COMPLAINED"].includes(next);
+    const updateStatus = Boolean(next && at.getTime() >= latest && (!final || terminal));
+    const updated = await tx.emailMessage.update({ where: { id: message.id }, data: {
+      ...(updateStatus ? { status: next } : {}),
+      ...(value.event === "delivered" ? { deliveredAt: message.deliveredAt || at } : {}),
+      ...(value.event === "bounced" ? { bouncedAt: message.bouncedAt || at } : {}),
+      ...(value.event === "fbl_complaint" ? { complainedAt: message.complainedAt || at } : {}),
+      ...(value.event === "email_opened" ? { openedAt: message.openedAt || at } : {}),
+      ...(value.event === "email_clicked" ? { clickedAt: message.clickedAt || at } : {}),
+    } });
+    if (message.leadId && updateStatus) await tx.leadActivity.updateMany({ where: {
+      leadId: message.leadId, metadata: { path: ["emailMessageId"], equals: message.id },
+    }, data: { content: `Sendcorex email status: ${updated.status}.`, metadata: {
+      emailMessageId: message.id, providerMessageId: message.providerMessageId, status: updated.status,
+    } } });
+    return { success: true, eventType: value.event, messageId: message.id,
+      statusUpdatedTo: updateStatus ? updated.status : undefined, suppressed: Boolean(suppression) };
+  }, { maxWait: 15000, timeout: 15000 });
 }
 
-/**
- * Fetches recent webhook events for audit and health monitoring.
- */
 export async function getRecentWebhookEvents(limit: number = 20) {
   return prisma.emailWebhookEvent.findMany({
     take: limit,
@@ -285,7 +96,7 @@ export async function getRecentWebhookEvents(limit: number = 20) {
       errorMessage: true,
       processedAt: true,
       createdAt: true,
-      payload: true,
+
     },
   });
 }

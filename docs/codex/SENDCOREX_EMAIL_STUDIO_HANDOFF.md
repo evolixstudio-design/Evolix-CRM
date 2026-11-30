@@ -1,9 +1,9 @@
 # EVOLIX OS — SENDCOREX EMAIL STUDIO INTEGRATION & DELIVERABILITY HANDOFF
 
-**Date:** November 24, 2026  
-**System:** Evolix OS (v1.0.0 Production Stabilization)  
-**Provider:** Sendcorex API v3.0  
-**Status:** Verified & Production Ready  
+**Date:** November 24, 2026
+**System:** Evolix OS (v1.0.0 Production Stabilization)
+**Provider:** Sendcorex API v3.0
+**Status:** Superseded; production readiness is NOT established. See [final acceptance](EMAIL_STUDIO_FINAL_PROVIDER_ACCEPTANCE.md).
 **Branch:** `feature/sendcorex-email-studio` (Rebased on `main`)
 
 ---
@@ -22,7 +22,9 @@ A secure, enterprise-grade **Email Studio** has been built and integrated into E
 
 ---
 
-## 2. Deliverability & DNS Audit Findings
+## 2. Historical DNS claims (superseded)
+
+These original claims were not backed by runtime DNS verification: the former implementation returned fixed records. Current inbound documentation specifies `bounce.emailsbit.com`. DMARC p=none alone does not explain Spam placement. See the final acceptance report for observed results.
 
 An authoritative DNS query was conducted against `outreach.evolix-studio.in` to inspect email authentication headers:
 

@@ -386,54 +386,26 @@ export async function checkDailySendingLimits(isCold: boolean = false): Promise<
 /**
  * Returns authoritative deliverability health report for outreach.evolix-studio.in
  */
-export function getDeliverabilityHealthReport(domain: string = "outreach.evolix-studio.in"): DeliverabilityHealthCheck {
+export async function getDeliverabilityHealthReport(domain = "outreach.evolix-studio.in"): Promise<DeliverabilityHealthCheck> {
+  if (domain !== "outreach.evolix-studio.in") throw new Error("Only the configured sending domain can be checked.");
+  const { Resolver } = await import("node:dns/promises");
+  const resolver = new Resolver({ timeout: 2500, tries: 1 });
+  const txt = async (name: string) => { try { return (await resolver.resolveTxt(name)).map(parts => parts.join("")); } catch { return []; } };
+  const [spfRecords, dkimRecords, dmarcRecords, mx] = await Promise.all([
+    txt(domain), txt(`sendcorex._domainkey.${domain}`), txt(`_dmarc.${domain}`),
+    resolver.resolveMx(domain).catch(() => []),
+  ]);
+  const spf = spfRecords.find(v => v.startsWith("v=spf1")) || null;
+  const dkim = dkimRecords.find(v => v.includes("p=")) || null;
+  const dmarc = dmarcRecords.find(v => v.startsWith("v=DMARC1")) || null;
   return {
-    domain,
-    senderEmail: "hello@outreach.evolix-studio.in",
-    spf: {
-      status: "PASS",
-      record: "v=spf1 include:smtp.emailsbit.com ~all",
-      details: "SPF record is correctly published on outreach.evolix-studio.in authorizing Sendcorex / emailsbit mail servers.",
-    },
-    dkim: {
-      status: "PASS",
-      selector: "sendcorex",
-      record: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjiyBQ4...",
-      details: "2048-bit RSA DKIM public key is cryptographically verified under sendcorex._domainkey.outreach.evolix-studio.in.",
-    },
-    dmarc: {
-      status: "WARN",
-      policy: "p=none",
-      record: "v=DMARC1; p=none; rua=mailto:dmarc@bounces.outreach.evolix-studio.in",
-      details: "DMARC policy is currently set to p=none (monitoring only). While SPF and DKIM pass, Gmail requires established positive domain reputation before delivering unengaged bulk mail to Inbox.",
-    },
-    mx: {
-      status: "SETUP_REQUIRED",
-      records: [],
-      details: "No MX records are configured for outreach.evolix-studio.in. Inbound email cannot be routed to Sendcorex until MX is pointed to g.sendcorex.com.",
-    },
-    warmupStatus: {
-      isActive: true,
-      dailyLimit: 100,
-      coldDailyLimit: 30,
-      recommendedDailyMax: 15,
-      guidance: "Domain warm-up is active. Limit cold outreach to under 15-20 highly targeted emails per day for the first 14 days to prevent Gmail Spam placement.",
-    },
-    spamRiskAssessment: {
-      riskLevel: "MEDIUM",
-      reasons: [
-        "New subdomain with no historical sending volume",
-        "DMARC policy is p=none (un-enforced)",
-        "One prior test landed in Gmail Spam filter",
-      ],
-      suggestions: [
-        "Send emails with personal, plain-text style rather than heavy HTML templates",
-        "Keep initial sending volume small and encourage prompt replies from friendly recipients",
-        "Avoid more than 1 CTA link per email",
-        "Include an explicit company signature and unsubscribe instruction",
-      ],
-    },
+    domain, senderEmail: "hello@outreach.evolix-studio.in",
+    spf: { status: "WARN", record: spf, details: "DNS publication only; message SPF alignment requires received headers." },
+    dkim: { status: "WARN", selector: "sendcorex", record: dkim, details: "Published key lookup only; this does not verify a message signature." },
+    dmarc: { status: "WARN", record: dmarc, policy: dmarc?.match(/(?:^|;)\s*p=([^;]+)/)?.[1] || null, details: "Policy publication does not establish message alignment or inbox placement." },
+    mx: { status: mx.some(v => v.exchange === "bounce.emailsbit.com") ? "CONFIGURED" : "SETUP_REQUIRED", records: mx.map(v => `${v.priority} ${v.exchange}`), details: "Sendcorex currently documents an MX target of bounce.emailsbit.com. DNS is never changed here." },
+    warmupStatus: { isActive: false, dailyLimit: 1, coldDailyLimit: 0, recommendedDailyMax: 1, guidance: "Warm-up/account limits have not been verified. Only one approved test recipient; bulk sending disabled." },
+    spamRiskAssessment: { riskLevel: "MEDIUM", reasons: ["A prior test reportedly reached Spam; placement remains unverified."], suggestions: ["Inspect received message headers and actual mailbox placement. Content scores do not guarantee Inbox delivery."] },
   };
 }
-
 export const getAuthoritativeDnsAudit = getDeliverabilityHealthReport;

@@ -1,5 +1,7 @@
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { handleApiError } from "@/lib/errors";
 import { getAuthoritativeDnsAudit, analyzeSpamRisk, checkDailySendingLimits } from "@/lib/services/email/deliverability.service";
 
@@ -12,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
+    await requireCoFounder(undefined, req);
 
     const { searchParams } = new URL(req.url);
     const domain = searchParams.get("domain") || process.env.SENDCOREX_FROM_EMAIL?.split("@")[1] || "outreach.evolix-studio.in";
@@ -23,14 +25,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
-        domain,
+        ...dnsAudit,
         dnsAudit,
         limits,
         warmupRecommended: true,
         warmupGuidance: {
-          status: "ACTIVE",
-          dailyLimit: 30,
-          recommendation: "Send <= 10 warm emails daily for week 1. Gradually scale up to 30/day in week 2.",
+          status: "NOT_VERIFIED",
+          dailyLimit: 1,
+          recommendation: "Only one approved test recipient. Campaign sending is disabled.",
         },
       },
     });
@@ -41,8 +43,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
-    const body = await req.json();
+    await requireCoFounder(undefined, req);
+    assertSameOrigin(req);
+    const body: any = await readBoundedJson(req, 220000);
 
     const { subject = "", text = "", html = "" } = body;
     const spamAnalysis = analyzeSpamRisk(subject, text || html);

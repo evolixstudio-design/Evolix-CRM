@@ -13,7 +13,17 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     // Read raw body as text for cryptographic HMAC verification
-    const rawBody = await req.text();
+    if (Number(req.headers.get("content-length") || 0) > 220000) return NextResponse.json({ success: false }, { status: 413 });
+    const reader = req.body?.getReader();
+    if (!reader) return NextResponse.json({ success: false }, { status: 400 });
+    const chunks: Uint8Array[] = []; let size = 0;
+    try { for (;;) {
+      const chunk = await reader.read(); if (chunk.done) break;
+      size += chunk.value.length;
+      if (size > 220000) { await reader.cancel(); return NextResponse.json({ success: false }, { status: 413 }); }
+      chunks.push(chunk.value);
+    } } finally { reader.releaseLock(); }
+    const rawBody = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
     const signatureHeader = req.headers.get("x-webhook-signature") || req.headers.get("X-Webhook-Signature");
 
     if (!rawBody) {
@@ -45,9 +55,9 @@ export async function POST(req: NextRequest) {
       statusUpdatedTo: result.statusUpdatedTo,
     });
   } catch (error: any) {
-    console.error("[Webhook Route] Unhandled exception:", error);
+
     return NextResponse.json(
-      { success: false, error: error.message || "Internal server error" },
+      { success: false, error: "Webhook could not be processed" },
       { status: 500 }
     );
   }

@@ -40,6 +40,7 @@ export function LeadEmailModal({
   const [isColdOutreach, setIsColdOutreach] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<"edit" | "preview">("edit");
 
+  const submission = React.useRef<{ body: string; key: string } | null>(null);
   const [isSending, setIsSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
@@ -61,6 +62,7 @@ export function LeadEmailModal({
       return;
     }
 
+    setSelectedTemplateId(""); setSubject(""); setBodyText(""); setActiveTab("edit"); submission.current = null;
     async function loadTemplates() {
       try {
         const res = await fetch("/api/email/templates");
@@ -68,7 +70,7 @@ export function LeadEmailModal({
         if (json.success && Array.isArray(json.data)) {
           setTemplates(json.data);
           // Set default template if available
-          if (json.data.length > 0 && !selectedTemplateId) {
+          if (json.data.length > 0) {
             const defaultTpl = json.data[0];
             setSelectedTemplateId(defaultTpl.id);
             applyTemplate(defaultTpl, lead);
@@ -90,7 +92,7 @@ export function LeadEmailModal({
     const sub = tpl.subject
       .replace(/\{\{name\}\}/gi, name)
       .replace(/\{\{company\}\}/gi, company);
-    const body = (tpl.textBody || tpl.htmlBody || "")
+    const body = (tpl.textContent || tpl.htmlContent || "")
       .replace(/\{\{name\}\}/gi, name)
       .replace(/\{\{company\}\}/gi, company);
 
@@ -161,6 +163,8 @@ export function LeadEmailModal({
       return;
     }
 
+    if (activeTab !== "preview") { setActiveTab("preview"); return; }
+    if (!window.confirm(`Approve this single email to ${recipientEmail}?`)) return;
     try {
       setIsSending(true);
 
@@ -177,7 +181,7 @@ export function LeadEmailModal({
 </head>
 <body>
   <div>
-    ${bodyText.split("\n").map(line => `<p>${line || "&nbsp;"}</p>`).join("")}
+    ${bodyText.split("\n").map(line => `<p>${line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") || "&nbsp;"}</p>`).join("")}
   </div>
   <div class="signature">
     <strong>EVOLIX STUDIO</strong><br>
@@ -188,6 +192,8 @@ export function LeadEmailModal({
 </html>
       `.trim();
 
+      const identity = JSON.stringify([lead.id, recipientEmail, subject.trim(), bodyText.trim(), isColdOutreach]);
+      if (submission.current?.body !== identity) submission.current = { body: identity, key: crypto.randomUUID() };
       const res = await fetch("/api/email/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -199,19 +205,20 @@ export function LeadEmailModal({
           html: htmlContent,
           leadId: lead.id,
           isColdOutreach,
+          idempotencyKey: submission.current!.key,
         }),
       });
 
       const json = await res.json();
 
       if (!res.ok || !json.success) {
-        throw new Error(json.error || json.message || "Failed to send email");
+        throw new Error(json.error?.message || json.error || json.message || "Failed to send email");
       }
 
       setSuccessMessage(
         json.data?.status === "QUEUED"
           ? "Email queued with Sendcorex for delivery. Message ID: " + (json.data.providerMessageId || "Recorded")
-          : "Email processed successfully."
+          : json.data?.message || "Email processed."
       );
 
       if (onSuccess) {
@@ -350,7 +357,7 @@ export function LeadEmailModal({
           {/* Spam Risk Badge */}
           {spamAnalysis && (
             <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-stone-500 text-[11px]">Spam Risk:</span>
+              <span className="text-stone-500 text-[11px]">Content hints (not inbox prediction):</span>
               {spamAnalysis.riskLevel === "LOW" && (
                 <Badge variant="success" className="px-2 py-0.5 text-[11px] flex items-center gap-1">
                   <ShieldCheck className="h-3 w-3 text-emerald-600" /> Safe Score ({spamAnalysis.score}/100)

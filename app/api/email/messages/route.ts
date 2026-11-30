@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { handleApiError } from "@/lib/errors";
 import { listEmailMessages, getEmailStudioOverview } from "@/lib/services/email/email.service";
 import { EmailDeliveryStatus } from "@prisma/client";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
+    await requireCoFounder(undefined, req);
 
     const { searchParams } = new URL(req.url);
     const overviewOnly = searchParams.get("overview") === "true";
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
       page,
     });
 
-    return NextResponse.json({ success: true, ...data });
+    return NextResponse.json({ success: true, ...data, messages: data.records, total: data.pagination.total }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return handleApiError(error);
   }

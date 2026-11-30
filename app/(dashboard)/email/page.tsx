@@ -76,6 +76,7 @@ export default function EmailStudioPage() {
   const [composeBody, setComposeBody] = React.useState("");
   const [composeTemplateId, setComposeTemplateId] = React.useState("");
   const [composeIsCold, setComposeIsCold] = React.useState(false);
+  const submission = React.useRef<{ body: string; key: string } | null>(null);
   const [isSendingCompose, setIsSendingCompose] = React.useState(false);
   const [composeFeedback, setComposeFeedback] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -201,12 +202,12 @@ export default function EmailStudioPage() {
     const tpl = templates.find((t) => t.id === tplId);
     if (tpl) {
       setComposeSubject(tpl.subject);
-      setComposeBody(tpl.textBody || tpl.htmlBody || "");
+      setComposeBody(tpl.textContent || tpl.htmlContent || "");
     }
   };
 
   // Submit standalone compose
-  const handleSendCompose = async () => {
+  const handleSendCompose = async (saveDraft = false) => {
     setComposeFeedback(null);
     if (!composeRecipient.trim()) {
       setComposeFeedback({ type: "error", text: "Recipient email is required." });
@@ -223,6 +224,9 @@ export default function EmailStudioPage() {
 
     try {
       setIsSendingCompose(true);
+      if (!saveDraft && !window.confirm(`Preview email to ${composeRecipient.trim()}\n\n${composeSubject.trim()}\n\n${composeBody.trim()}\n\nApprove this one email?`)) return;
+      const identity = JSON.stringify([composeRecipient.trim(), composeSubject.trim(), composeBody.trim(), saveDraft, composeIsCold]);
+      if (submission.current?.body !== identity) submission.current = { body: identity, key: crypto.randomUUID() };
       const res = await fetch("/api/email/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -232,16 +236,18 @@ export default function EmailStudioPage() {
           subject: composeSubject.trim(),
           text: composeBody.trim(),
           isColdOutreach: composeIsCold,
+          saveDraft,
+          idempotencyKey: submission.current!.key,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || json.message || "Failed to dispatch email");
+        throw new Error(json.error?.message || json.error || json.message || "Failed to dispatch email");
       }
 
       setComposeFeedback({
         type: "success",
-        text: `Email successfully queued with Sendcorex (Message ID: ${json.data?.providerMessageId || "Recorded"}).`,
+        text: json.data?.message || "Email status updated.",
       });
       setComposeRecipient("");
       setComposeRecipientName("");
@@ -336,12 +342,12 @@ export default function EmailStudioPage() {
         <div className="flex items-start gap-2.5">
           <Flame className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
-            <span className="font-bold">Active Sender Reputation Warm-Up Mode: </span>
+            <span className="font-bold">Controlled email acceptance: </span>
             <span>
-              Initial test email landed in Spam. Bulk cold outreach is throttled to <strong>30 emails/day</strong> (Free tier max 100/day) with DMARC monitoring.
+              A previous test reached Spam. Bulk and cold sending are disabled. Only the single server-approved test recipient can receive email when sending is enabled.
             </span>
             <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
-              SPF: Passed (~all) • DKIM: Active (2048-bit) • DMARC: p=none • Inbound MX: Requires configuration for webmail replies.
+              Inbox setup required: mailbox access and reply import are not configured. Check the DNS tab for current records; content hints cannot predict Inbox placement.
             </div>
           </div>
         </div>
@@ -460,7 +466,7 @@ export default function EmailStudioPage() {
             </div>
 
             <p className="text-xs text-stone-600 dark:text-stone-300">
-              Because <code>outreach.evolix-studio.in</code> is a freshly provisioned sending domain, mailbox providers (like Google Workspace and Gmail) closely monitor open rates, spam clicks, and bounce rates. To ensure maximum inbox placement, follow these rules:
+              Because <code>outreach.evolix-studio.in</code> is a freshly provisioned sending domain, mailbox providers (like Google Workspace and Gmail) closely monitor open rates, spam clicks, and bounce rates. Inbox placement remains unverified. These content suggestions do not guarantee delivery or placement:
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
@@ -646,10 +652,11 @@ export default function EmailStudioPage() {
             </div>
 
             <div className="flex items-center justify-end space-x-2 pt-2">
-              <Button
+              <Button type="button" variant="outline" disabled={isSendingCompose} onClick={() => handleSendCompose(true)}>Save draft</Button>
+                  <Button
                 variant="primary"
                 size="sm"
-                onClick={handleSendCompose}
+                onClick={() => handleSendCompose()}
                 disabled={isSendingCompose}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
               >
@@ -823,7 +830,7 @@ export default function EmailStudioPage() {
                   <strong>Subject:</strong> {tpl.subject}
                 </div>
                 <div className="p-2.5 bg-stone-50 dark:bg-stone-900 rounded-lg text-stone-700 dark:text-stone-300 font-mono text-[11px] whitespace-pre-wrap max-h-36 overflow-y-auto">
-                  {tpl.textBody || tpl.htmlBody}
+                  {tpl.textContent || tpl.htmlContent}
                 </div>
                 <div className="flex items-center justify-end pt-1">
                   <Button
@@ -832,7 +839,7 @@ export default function EmailStudioPage() {
                     onClick={() => {
                       setComposeTemplateId(tpl.id);
                       setComposeSubject(tpl.subject);
-                      setComposeBody(tpl.textBody || tpl.htmlBody || "");
+                      setComposeBody(tpl.textContent || tpl.htmlContent || "");
                       setActiveTab("compose");
                     }}
                     className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white"

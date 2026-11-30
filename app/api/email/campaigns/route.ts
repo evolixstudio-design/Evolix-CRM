@@ -1,5 +1,7 @@
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth, requireCoFounder } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { handleApiError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { EmailCampaignStatus } from "@prisma/client";
@@ -12,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
+    await requireCoFounder(undefined, req);
 
     const campaigns = await prisma.emailCampaign.findMany({
       orderBy: { createdAt: "desc" },
@@ -30,7 +32,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCoFounder(undefined, req);
-    const body = await req.json();
+    assertSameOrigin(req);
+    const body: any = await readBoundedJson(req, 220000);
 
     const { name, subject, htmlBody, textBody, templateId, scheduledAt, isColdOutreach = false } = body;
 

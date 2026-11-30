@@ -1,0 +1,72 @@
+# Email Studio final provider acceptance — 2026-11-24
+
+**Production NO-GO. Real outbound/delivery/reply acceptance is not yet complete.**
+
+Base inspected: `646ecdd152c5f75dab9b32bb11245196f6fe7217`; implementation continues on `codex/sendcorex-provider-acceptance`. Existing interfaces/services/models were reused. No production operation or Git identity change is authorized by this report.
+
+## Implemented repairs
+
+- `lib/services/email/sendcorex.client.ts`: documented `from`, `senderName`, `body`, `replyTo` contract; fixed provider endpoint/no redirects; stable idempotency keys, bounded transient retries, rate-limit delay, no invented message IDs or raw provider errors.
+- `lib/services/email/email.service.ts`: fresh active-founder authorization, CRM recipient matching, server-only sending flag, exactly one allowlisted test recipient, cold/campaign prohibition, serialized send reservations, atomic queued message/lead activity persistence and honest unknown outcomes. Caller `isTest` cannot enable sending. Drafts do not dispatch.
+- `lib/services/email/webhook.service.ts`: strict fail-closed raw-body HMAC, documented `emailId`/`data.recipientEmail` event parsing, transactional event deduplication/status/suppression/lead-activity updates, older-event protection and pending-event reconciliation. Invalid signatures do not write database records.
+- `app/api/webhooks/sendcorex/route.ts` and `middleware.ts`: exact public signature-protected webhook path, bounded raw body, sanitized errors.
+- Existing email routes: founder authorization, bounded same-origin mutations; fixed message-list DTO; template GET no longer seeds data.
+- Existing composers: template field names, stable retry keys, preview/confirmation, functional draft control and truthful draft/status feedback.
+- `lib/services/email/deliverability.service.ts`: actual DNS lookup replaces fixed PASS records. DNS publication is distinguished from message alignment; warm-up/account limits and inbox placement are not certified.
+- `scripts/test-email-provider-acceptance.ts`: guarded synthetic database, mocked provider contract/security/state checks and headed browser acceptance; no actual customer records or unsolicited mail.
+
+## Recovery and schema
+
+Verified complete source bundle at `D:/Codex Output/Audit and stabilize Evolix OS/Recovery/2026-11-24/pre-email-acceptance.bundle`. Existing independent native database recovery branch `br-tiny-hall-azwmly12` was verified READY. No production restore or migration performed.
+
+Applied only the existing `20261124000000_add_sendcorex_email_studio` migration, atomically, on the guarded schema-only synthetic branch `br-noisy-wildflower-azosc1ga`, after confirming zero existing email tables. The first attempt split the migration's DO block incorrectly; the transaction rolled back. The corrected complete-block execution passed. No new Prisma model or migration was added.
+
+## Configuration and provider evidence
+
+Founder approved one recipient privately in the session. Developer API key was entered through a masked desktop field and saved with Windows CurrentUser DPAPI under restricted owner/SYSTEM permissions; no credentials in Git/chat/reports. Server sending remains disabled until controlled acceptance configuration is used. Never inherit production settings into a preview.
+
+Read-only Sendcorex counters request: HTTP 200, command SUCCESS; no send performed. This verifies key access, not delivery or remaining account quota. Existing plan limits are not assumed permanent.
+
+DNS lookup observed DKIM key publication, DMARC `p=none`, and MX `0 bounce.emailsbit.com`. Public resolver separately observed SPF `v=spf1 include:smtp.emailsbit.com ~all`; one local resolver TXT lookup returned no SPF, so authentication alignment remains unverified. No DNS modification performed. A delivered event means receiving-server acceptance, not inbox placement.
+
+## Executed verification
+
+- Baseline typecheck: exit 0. Changed-source typecheck passed before the final test additions; final rerun pending.
+- Prisma schema validation: exit 0. Local client regeneration encountered an existing Windows engine DLL lock; no unrelated owner process was terminated.
+- First production-style isolated Next build: exit 0. Further source changes require final build verification.
+- Focused server/client/database acceptance: **31 assertions PASS**, exit 0; provider mocked, database real and isolated. Includes signatures, contract, key/input rejection, timeouts, retry keys, founder/lead mapping, draft isolation, duplicate send, delivery/CRM update, out-of-order events and suppression.
+- Headed Chromium local browser: **10 functional checks observed**, with real synthetic login, standalone draft, 390/768/1440 layouts/screenshots, lead composer/preview, cross-origin denial, unsigned public webhook denial and no runtime errors. The earlier run then failed test-account cleanup on an activity-log foreign key, so it is not a complete passing browser run. Cleanup was corrected on 2026-11-30 and two leftover owned fixtures were removed successfully. Local loopback login cookie uses a local-test-only secure-flag adjustment; hosted verification must use normal HTTPS.
+- Lint: exit 0 at initial repair run; three inherited image warnings and an existing composer dependency warning (subsequently corrected).
+- Earlier fixture/schema/timeout failures are retained in local execution history; they are not provider acceptance.
+
+Evidence folder: `D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-24/`.
+
+## Live acceptance status
+
+| Required outcome | Current status |
+| --- | --- |
+| Isolated staging deployment with exact source/environment verification | Pending |
+| Real browser lead → Sendcorex → provider message ID → QUEUED | Pending; no acceptance email sent yet |
+| Founder mailbox receipt and Inbox/Spam placement | Pending owner observation |
+| Registered staging webhook and real verified delivered event | Pending provider configuration and acceptance |
+| Correct real-test CRM activity | Pending; deterministic isolated mapping passed |
+| Incoming reply in Sendcorex Webmail and CRM | BLOCKED: no mailbox access/refresh tokens configured; no inbox fetch/import/rotation implemented |
+| Campaigns, sequences, CSV, media, full historical pagination | Not accepted; bulk/cold sends disabled |
+
+## Inbound setup and remaining founder actions
+
+The MX target is now present; do not add the old handoff's `g.sendcorex.com` target. Leave primary-domain MX unchanged. In Sendcorex Webmail, select the registered sender, then Settings → generate a mailbox access/refresh pair. Those are separate from the Developer API key; keep them out of chat. Tokens must be stored encrypted and refresh-token rotation serialized before enabling mailbox import. Until implemented/tested, show “Inbox setup required”; no claim of reply import or follow-up cancellation is valid.
+
+Register only the isolated staging `/api/webhooks/sendcorex` endpoint through the Sendcorex dashboard, using its server-managed webhook secret. Subscribe to queued, processing, delivered, retrying, failed, bounced, spam, fbl_complaint, unsubscribe, email_opened and email_clicked as needed. Do not redirect an existing live webhook without owner authorization.
+
+Official references: [Send API](https://docs.sendcorex.com/api-reference/email/send), [webhook verification/events](https://docs.sendcorex.com/api-reference/webhooks/setup-events), [inbound mailbox/MX/tokens](https://docs.sendcorex.com/api-reference/receive-emails). Real email, receipt and webhook outcomes must be recorded before claiming the definition of done.
+
+## 2026-11-30 continuation and recovery
+
+The root workspace now contains a separate `feat/crm-v3-erp` effort and unfinished quotation edits. Email files are absent on that branch. Recovered only the Email Studio repairs from preserved snapshot `0d3a61d` onto the original email base `646ecdd`, in the separate worktree `D:/Codex Output/Audit and stabilize Evolix OS/EmailAcceptance/Source`, branch `codex/sendcorex-provider-acceptance`. The root workspace was not switched, reset, cleaned or edited. Dependencies are installed from the existing lockfile in the isolated worktree; no dependency versions changed.
+
+Fresh checks: Prisma Client generation, schema validation, typecheck and lint exited 0 (three inherited image warnings). The isolated database suite passed 33 assertions, adding early-event persistence/reconciliation cases. A transient database-startup failure is retained as an incident, not counted as a pass. Read-only provider authentication succeeded again (HTTP 200 / command SUCCESS); no email sent. Current DNS lookup found SPF, DKIM key, DMARC monitoring policy and the documented inbound MX. These do not verify received-message authentication alignment or placement.
+
+The implementation also synchronizes provider-ID persistence and webhook processing with the same advisory-lock key, preventing a callback from being missed between send completion and pending-event replay. The UI now explicitly labels bulk sending disabled and Inbox setup required, and unresolved duplicate submissions produce a conflict instead of a green success response.
+
+Final changed-source build and browser cleanup acceptance are being recorded in `Evidence/2026-11-30`. The exact source commit will be recorded in the external release record after review. Deployment remains pending founder approval, as required by the final integration request; no real-send, delivered-webhook or inbound-reply PASS is claimed.

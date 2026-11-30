@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { handleApiError } from "@/lib/errors";
 import { getRecentWebhookEvents } from "@/lib/services/email/webhook.service";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth(undefined, req);
+    await requireCoFounder(undefined, req);
 
     const { searchParams } = new URL(req.url);
     const limit = Math.min(parseInt(searchParams.get("limit") || "25", 10), 100);
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
           verifiedCount,
           deliveredCount,
           bouncedCount,
-          verificationRate: totalEvents > 0 ? Math.round((verifiedCount / totalEvents) * 100) : 100,
+          verificationRate: totalEvents > 0 ? Math.round((verifiedCount / totalEvents) * 100) : 0,
         },
         events,
       },

@@ -44,213 +44,116 @@ export function interpolateEmailContent(
 /**
  * Check if live sending is enabled via environment flag or explicit test parameter
  */
-export function isLiveSendingActive(isTestMode = false): boolean {
-  // If explicitly in test mode or server env flag enabled
-  const envFlag = process.env.SENDCOREX_SEND_ENABLED === "true";
-  return envFlag || isTestMode;
+export function isLiveSendingActive(_isTestMode = false): boolean {
+  return process.env.SENDCOREX_SEND_ENABLED === "true";
 }
 
-/**
- * Core Service: Send an email to a lead/contact via Sendcorex with full CRM persistence & activity logging
- */
-export async function sendEmailMessage(
-  user: AuthUser,
-  input: SendEmailInput
-): Promise<SendEmailResult> {
+function escapeEmailText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Founder-controlled single-recipient acceptance. Bulk/cold sends remain blocked. */
+export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): Promise<SendEmailResult> {
   const validated = sendEmailSchema.parse(input);
-  const normalizedTo = validated.to.trim().toLowerCase();
-
-  // 1. Deliverability Check: Suppression List
-  const suppression = await checkEmailSuppression(normalizedTo);
-  if (suppression.isSuppressed) {
-    throw new SendcorexSuppressedError(normalizedTo, suppression.reason!);
-  }
-
-  // 2. Deliverability Check: Daily Sending Caps
-  const limits = await checkDailySendingLimits();
-  if (!limits.canSend && !validated.isTest) {
-    throw AppError.badRequest(limits.reason || "Daily email quota reached.");
-  }
-
-  // 3. Sender Identity & Idempotency Key
+  const normalizedTo = validated.to.toLowerCase();
   const sender = sendcorexClient.getSenderIdentity();
-  const fromEmail = validated.from || sender.email;
-  const fromName = validated.fromName || sender.name;
-  const replyTo = validated.replyTo || sender.replyTo;
-  const idempotencyKey = validated.idempotencyKey || generateEmailIdempotencyKey(validated.leadId, normalizedTo);
+  if (validated.isColdOutreach || validated.campaignId) throw AppError.forbidden("Campaign and cold sending are disabled pending deliverability acceptance.");
+  if ((validated.from && validated.from !== sender.email) || (validated.fromName && validated.fromName !== sender.name) ||
+      (validated.replyTo && validated.replyTo !== sender.replyTo)) throw AppError.badRequest("Use the registered server sender.");
+  const html = validated.html || `<p>${escapeEmailText(validated.text || "").replace(/\n/g, "<br />")}</p>`;
+  const key = validated.idempotencyKey;
+  if (!key) throw AppError.badRequest("A stable idempotency key is required.");
+  const live = isLiveSendingActive() && !validated.saveDraft;
+  const allowed = (process.env.SENDCOREX_TEST_RECIPIENTS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
+  if (live && (!allowed.includes(normalizedTo) || allowed.length !== 1)) throw AppError.forbidden("Only the one server-approved test recipient may receive email.");
 
-  // Check for duplicate send using idempotencyKey
-  const existing = await prisma.emailMessage.findUnique({
-    where: { idempotencyKey },
-  });
-  if (existing) {
-    return {
-      success: true,
-      messageId: existing.id,
-      providerMessageId: existing.providerMessageId || undefined,
-      status: existing.status,
-      toEmail: existing.toEmail,
-      subject: existing.subject,
-      isTest: existing.isTest,
-      isDraftOnly: false,
-      message: "Duplicate request detected. Retrieved existing email record.",
-      sentAt: existing.sentAt ? existing.sentAt.toISOString() : null,
-    };
-  }
-
-  // 4. Determine if sending is enabled or draft-only mode
-  const liveSendAllowed = isLiveSendingActive(validated.isTest);
-
-  // 5. Create EmailMessage in Database with initial status
-  const initialStatus: EmailDeliveryStatus = liveSendAllowed
-    ? EmailDeliveryStatus.QUEUED
-    : EmailDeliveryStatus.DRAFT;
-
-  const emailRecord = await prisma.emailMessage.create({
-    data: {
-      idempotencyKey,
-      fromEmail,
-      fromName,
-      toEmail: normalizedTo,
-      toName: validated.toName || null,
-      replyTo,
-      subject: validated.subject,
-      htmlBody: validated.html,
-      textBody: validated.text || null,
-      status: initialStatus,
-      isTest: Boolean(validated.isTest),
-      leadId: validated.leadId || null,
-      clientId: validated.clientId || null,
-      contactId: validated.contactId || null,
-      campaignId: validated.campaignId || null,
-      templateId: validated.templateId || null,
-      createdById: user.id,
-    },
-  });
-
-  // If live sending is disabled and not in test mode, return safe Draft confirmation
-  if (!liveSendAllowed) {
-    // Record CRM Lead Activity for the draft
+  const reservation = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('evolix_email_dispatch'))`;
+    const actor = await tx.user.findUnique({ where: { id: user.id }, select: { isActive: true, role: true } });
+    if (!actor?.isActive || actor.role !== "CO_FOUNDER") throw AppError.forbidden("Founder access is required.");
     if (validated.leadId) {
-      await prisma.leadActivity.create({
-        data: {
-          leadId: validated.leadId,
-          userId: user.id,
-          type: LeadActivityType.EMAIL,
-          content: `[DRAFT EMAIL PREPARED] Subject: ${validated.subject} (Sendcorex live sending currently in draft mode)`,
-          metadata: {
-            emailMessageId: emailRecord.id,
-            toEmail: normalizedTo,
-            status: "DRAFT",
-          },
-        },
-      });
+      const lead = await tx.lead.findUnique({ where: { id: validated.leadId }, select: { email: true } });
+      if (!lead || lead.email?.trim().toLowerCase() !== normalizedTo) throw AppError.badRequest("Recipient does not match this CRM lead.");
     }
-
-    return {
-      success: true,
-      messageId: emailRecord.id,
-      status: EmailDeliveryStatus.DRAFT,
-      toEmail: normalizedTo,
-      subject: validated.subject,
-      isTest: Boolean(validated.isTest),
-      isDraftOnly: true,
-      message: "Email saved as draft in CRM. Live Sendcorex dispatch is currently in protected evaluation mode (SENDCOREX_SEND_ENABLED=false).",
-      sentAt: null,
-    };
+    if (validated.clientId) {
+      const client = await tx.client.findUnique({ where: { id: validated.clientId }, select: { email: true } });
+      if (!client || client.email?.trim().toLowerCase() !== normalizedTo) throw AppError.badRequest("Recipient does not match this CRM client.");
+    }
+    if (validated.contactId) {
+      const contact = await tx.contact.findUnique({ where: { id: validated.contactId }, select: { email: true } });
+      if (!contact || contact.email?.trim().toLowerCase() !== normalizedTo) throw AppError.badRequest("Recipient does not match this CRM contact.");
+    }
+    const existing = await tx.emailMessage.findUnique({ where: { idempotencyKey: key } });
+    if (existing) {
+      if (existing.createdById !== user.id || existing.toEmail !== normalizedTo || existing.subject !== validated.subject ||
+          existing.htmlBody !== html || existing.leadId !== (validated.leadId || null) || existing.clientId !== (validated.clientId || null) ||
+          existing.contactId !== (validated.contactId || null)) throw AppError.badRequest("Idempotency key belongs to a different request.");
+      return { record: existing, dispatch: false };
+    }
+    if (await tx.emailSuppression.findUnique({ where: { email: normalizedTo } })) throw AppError.forbidden("Recipient is suppressed.");
+    if (live) {
+      if (!sendcorexClient.isConfigured()) throw AppError.badRequest("Sendcorex API key is not configured.");
+      const day = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) + "T00:00:00+05:30");
+      const count = await tx.emailMessage.count({ where: { createdAt: { gte: day }, status: { not: EmailDeliveryStatus.DRAFT } } });
+      const limit = Number(process.env.SENDCOREX_TEST_DAILY_LIMIT || "1");
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5 || count >= limit) throw AppError.badRequest("Controlled test sending limit reached.");
+    }
+    const record = await tx.emailMessage.create({ data: {
+      idempotencyKey: key, fromEmail: sender.email, fromName: sender.name, replyTo: sender.replyTo,
+      toEmail: normalizedTo, toName: validated.toName, subject: validated.subject, htmlBody: html, textBody: validated.text,
+      status: live ? EmailDeliveryStatus.PROCESSING : EmailDeliveryStatus.DRAFT, isTest: live,
+      leadId: validated.leadId, clientId: validated.clientId, contactId: validated.contactId,
+      templateId: validated.templateId, createdById: user.id,
+    } });
+    if (record.leadId) await tx.leadActivity.create({ data: {
+      leadId: record.leadId, userId: user.id, type: LeadActivityType.EMAIL,
+      content: live ? "Email submission started; provider acceptance pending." : "Email saved as draft; no email sent.",
+      metadata: { emailMessageId: record.id, status: record.status },
+    } });
+    return { record, dispatch: live };
+  }, { maxWait: 15000, timeout: 15000 });
+  let record = reservation.record;
+  if (reservation.dispatch) {
+    let response;
+    try {
+      response = await sendcorexClient.sendEmail({ to: normalizedTo, subject: record.subject, html: record.htmlBody, idempotencyKey: key });
+    } catch (error) {
+      const known = error instanceof Error && "isRetryable" in error && !(error as { isRetryable: boolean }).isRetryable &&
+        "statusCode" in error && Number(error.statusCode) >= 400 && Number(error.statusCode) < 500;
+      record = await prisma.emailMessage.update({ where: { id: record.id }, data: {
+        status: known ? EmailDeliveryStatus.FAILED : EmailDeliveryStatus.RETRYING,
+        errorCode: known ? "PROVIDER_REJECTED" : "UNKNOWN_OUTCOME",
+        errorMessage: known ? "Provider rejected submission." : "Provider outcome unknown. Review before any resend.",
+      } });
+      if (record.leadId) await prisma.leadActivity.updateMany({ where: { leadId: record.leadId, metadata: { path: ["emailMessageId"], equals: record.id } }, data: {
+        content: record.errorMessage!, metadata: { emailMessageId: record.id, status: record.status },
+      } });
+      throw AppError.badRequest(record.errorMessage!);
+    }
+    // Never classify a successful provider submission as FAILED if database persistence fails.
+    record = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`email_event_${response.id}`}))`;
+      const saved = await tx.emailMessage.update({ where: { id: record.id }, data: {
+        providerMessageId: response.id, status: EmailDeliveryStatus.QUEUED, sentAt: new Date(),
+      } });
+      if (saved.leadId) await tx.leadActivity.updateMany({ where: { leadId: saved.leadId, metadata: { path: ["emailMessageId"], equals: saved.id } }, data: {
+        content: "Sendcorex accepted the email; queued for delivery.",
+        metadata: { emailMessageId: saved.id, providerMessageId: response.id, status: "QUEUED" },
+      } });
+      return saved;
+    });
+    const pending = await prisma.emailWebhookEvent.findMany({ where: { providerMessageId: response.id, status: "PENDING" } });
+    const { processSendcorexWebhook } = await import("./webhook.service");
+    for (const event of pending) await processSendcorexWebhook(JSON.stringify(event.payload), event.signature, true);
+    record = (await prisma.emailMessage.findUnique({ where: { id: record.id } }))!;
   }
-
-  // 6. Live Sendcorex Dispatch
-  try {
-    const providerResponse = await sendcorexClient.sendEmail({
-      to: normalizedTo,
-      subject: validated.subject,
-      html: validated.html,
-      text: validated.text,
-      fromEmail,
-      fromName,
-      replyTo,
-      idempotencyKey,
-    });
-
-    const now = new Date();
-
-    // 7. Update Email Record with Provider Message ID
-    const updated = await prisma.emailMessage.update({
-      where: { id: emailRecord.id },
-      data: {
-        providerMessageId: providerResponse.id,
-        status: EmailDeliveryStatus.QUEUED, // Accurately set to QUEUED until webhook confirms delivery
-        sentAt: now,
-      },
-    });
-
-    // 8. Record CRM Lead Activity
-    if (validated.leadId) {
-      await prisma.leadActivity.create({
-        data: {
-          leadId: validated.leadId,
-          userId: user.id,
-          type: LeadActivityType.EMAIL,
-          content: `Sent email via Sendcorex: "${validated.subject}" to ${normalizedTo} (Message ID: ${providerResponse.id})`,
-          metadata: {
-            emailMessageId: updated.id,
-            providerMessageId: providerResponse.id,
-            toEmail: normalizedTo,
-            status: "QUEUED",
-            sentAt: now.toISOString(),
-          },
-        },
-      });
-
-      // Update lead updatedAt timestamp
-      await prisma.lead.update({
-        where: { id: validated.leadId },
-        data: { updatedAt: now },
-      });
-    }
-
-    return {
-      success: true,
-      messageId: updated.id,
-      providerMessageId: providerResponse.id,
-      status: EmailDeliveryStatus.QUEUED,
-      toEmail: normalizedTo,
-      subject: validated.subject,
-      isTest: Boolean(validated.isTest),
-      isDraftOnly: false,
-      message: `Email accepted by Sendcorex and queued for delivery (Message ID: ${providerResponse.id}).`,
-      sentAt: now.toISOString(),
-    };
-  } catch (err: any) {
-    // Record Failure in Email Record
-    await prisma.emailMessage.update({
-      where: { id: emailRecord.id },
-      data: {
-        status: EmailDeliveryStatus.FAILED,
-        errorMessage: err.message || "Sendcorex API dispatch failed",
-        errorCode: err.errorCode || "API_ERROR",
-      },
-    });
-
-    if (validated.leadId) {
-      await prisma.leadActivity.create({
-        data: {
-          leadId: validated.leadId,
-          userId: user.id,
-          type: LeadActivityType.EMAIL,
-          content: `[FAILED EMAIL ATTEMPT] Subject: "${validated.subject}" to ${normalizedTo}. Error: ${err.message}`,
-          metadata: {
-            emailMessageId: emailRecord.id,
-            error: err.message,
-            status: "FAILED",
-          },
-        },
-      });
-    }
-
-    throw AppError.badRequest(`Sendcorex failed to send email: ${err.message}`);
-  }
+  return {
+    success: ![EmailDeliveryStatus.FAILED, EmailDeliveryStatus.RETRYING, EmailDeliveryStatus.PROCESSING].includes(record.status as never),
+    messageId: record.id, providerMessageId: record.providerMessageId || undefined, status: record.status,
+    toEmail: record.toEmail, subject: record.subject, isTest: record.isTest, isDraftOnly: record.status === EmailDeliveryStatus.DRAFT,
+    message: record.status === EmailDeliveryStatus.DRAFT ? "Saved as draft. No email sent." : record.errorMessage || `Email status: ${record.status}.`,
+    sentAt: record.sentAt?.toISOString() || null,
+  };
 }
 
 /**
@@ -380,7 +283,7 @@ export async function getEmailStudioOverview() {
   const delivered = counts[EmailDeliveryStatus.DELIVERED] || 0;
   const sent = (counts[EmailDeliveryStatus.SENT] || 0) + (counts[EmailDeliveryStatus.DELIVERED] || 0);
   const bounced = counts[EmailDeliveryStatus.BOUNCED] || 0;
-  const deliveryRate = sent > 0 ? Number(((delivered / sent) * 100).toFixed(1)) : 100.0;
+  const deliveryRate = sent > 0 ? Number(((delivered / sent) * 100).toFixed(1)) : 0;
   const bounceRate = sent > 0 ? Number(((bounced / sent) * 100).toFixed(1)) : 0.0;
 
   return {
@@ -389,8 +292,8 @@ export async function getEmailStudioOverview() {
       todayMessages,
       monthMessages,
       dailyQuotaUsed: todayMessages,
-      dailyQuotaLimit: 100,
-      dailyColdQuotaLimit: 30,
+      dailyQuotaLimit: Number(process.env.SENDCOREX_TEST_DAILY_LIMIT || "1"),
+      dailyColdQuotaLimit: 0,
       delivered,
       bounced,
       deliveryRate,

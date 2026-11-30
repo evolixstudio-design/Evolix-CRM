@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   SendcorexSendPayload,
   SendcorexSendSuccessResponse,
@@ -22,7 +23,7 @@ export interface SendcorexClientConfig {
 export function maskSecret(secret?: string | null): string {
   if (!secret) return "[NOT_CONFIGURED]";
   if (secret.length <= 8) return "********";
-  return `${secret.slice(0, 4)}...${secret.slice(-4)}`;
+  return "[REDACTED]";
 }
 
 /**
@@ -83,16 +84,20 @@ export class SendcorexClient {
 
     const senderEmail = params.fromEmail || this.fromEmail;
     const senderName = params.fromName || this.senderName;
-    const formattedFrom = senderName ? `${senderName} <${senderEmail}>` : senderEmail;
+    z.email().parse(senderEmail);
+    z.union([z.email(), z.array(z.email()).min(1).max(1)]).parse(params.to);
+    if (!params.idempotencyKey || !/^[A-Za-z0-9_:.-]{1,255}$/.test(params.idempotencyKey)) throw new SendcorexClientError("A stable idempotency key is required.");
+    if (this.apiUrl !== "https://mail.sendcorex.com/v3.0/send") throw new SendcorexClientError("Untrusted Sendcorex endpoint.");
     const replyToAddress = params.replyTo || this.replyTo;
 
     const payload: SendcorexSendPayload = {
-      from: formattedFrom,
+      from: senderEmail,
+      senderName,
       to: params.to,
       subject: params.subject,
-      html: params.html,
-      text: params.text,
-      reply_to: replyToAddress,
+      body: params.html,
+      replyTo: z.email().parse(replyToAddress),
+      transactional: true,
     };
 
     let attempt = 0;
@@ -112,7 +117,7 @@ export class SendcorexClient {
 
         if (params.idempotencyKey) {
           headers["Idempotency-Key"] = params.idempotencyKey;
-          headers["X-Idempotency-Key"] = params.idempotencyKey;
+
         }
 
         const response = await fetch(this.apiUrl, {
@@ -120,9 +125,10 @@ export class SendcorexClient {
           headers,
           body: JSON.stringify(payload),
           signal: controller.signal,
+          redirect: "error",
         });
 
-        clearTimeout(timeoutId);
+        // Keep the deadline active while reading the response.
 
         // Parse Response
         let responseJson: any = null;
@@ -135,7 +141,11 @@ export class SendcorexClient {
 
         if (response.ok) {
           // Sendcorex returns { id: "msg_...", message: "Queued" } or similar
-          const messageId = responseJson?.id || responseJson?.message_id || responseJson?.data?.id || `scx_${Date.now()}`;
+          const messageId = responseJson?.id;
+          if (responseJson?.success !== true || typeof messageId !== "string" || !messageId) {
+            throw new SendcorexClientError("Provider acceptance could not be confirmed.", 502, "UNKNOWN_OUTCOME", false);
+          }
+          clearTimeout(timeoutId);
           return {
             id: String(messageId),
             message: responseJson?.message || "Queued",
@@ -144,15 +154,24 @@ export class SendcorexClient {
         }
 
         // Handle specific HTTP Status Codes
-        const errorMessage = responseJson?.error?.message || responseJson?.message || `Sendcorex API error (${response.status})`;
+        const errorMessage = `Sendcorex rejected the request (HTTP ${response.status}).`;
         const errorCode = responseJson?.error?.code || `HTTP_${response.status}`;
 
         if (response.status === 401 || response.status === 403) {
           throw new SendcorexAuthError(`Sendcorex authentication rejected: ${errorMessage}`);
         }
 
+        if (response.status === 409) {
+          throw new SendcorexClientError("Request is still processing. Retry with the same key.", 409, "IN_PROGRESS", true);
+        }
+
         if (response.status === 429) {
-          throw new SendcorexRateLimitError(`Sendcorex rate limit exceeded: ${errorMessage}`);
+          const error = new SendcorexRateLimitError();
+          const seconds = Number(response.headers.get("retry-after") || "1");
+          const delay = Number.isFinite(seconds) ? seconds * 1000 : 5000;
+          Object.assign(error, { retryAfterMs: Math.max(0, delay) });
+          if (delay > 5000) error.isRetryable = false;
+          throw error;
         }
 
         // 4xx errors are not retryable client errors (e.g. invalid domain, bad email format)
@@ -168,7 +187,7 @@ export class SendcorexClient {
         if (err.name === "AbortError") {
           lastError = new SendcorexClientError(`Sendcorex API timed out after ${this.timeoutMs}ms`, 504, "TIMEOUT", true);
         } else {
-          lastError = err;
+          lastError = err instanceof SendcorexClientError ? err : new SendcorexClientError("Sendcorex network outcome is unknown.", 502, "NETWORK_ERROR", true);
         }
 
         // Only retry if marked retryable and haven't exceeded maxRetries
@@ -178,7 +197,7 @@ export class SendcorexClient {
         }
 
         // Exponential backoff before retry (e.g. 500ms, 1500ms)
-        const backoffMs = attempt * 750;
+        const backoffMs = Math.max(Number((lastError as unknown as { retryAfterMs?: number }).retryAfterMs || 0), Math.min(4000, 750 * 2 ** (attempt - 1)));
         await new Promise((resolve) => setTimeout(resolve, backoffMs));
       }
     }
