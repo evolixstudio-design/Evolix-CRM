@@ -151,6 +151,11 @@ async function main() {
         const event={event:'delivered',emailId:providerId,timestamp:new Date().toISOString(),data:{recipientEmail:recipient}};
         const before=await db.emailWebhookEvent.count();
         check(!(await processSendcorexWebhook(JSON.stringify(event),'sha256=invalid')).success && await db.emailWebhookEvent.count()===before,'invalid webhook writes nothing');
+        const unrelated=JSON.stringify({...event,emailId:randomUUID(),data:{recipientEmail:'unrelated@example.invalid'}});
+        check((await processSendcorexWebhook(unrelated,signature(unrelated))).ignored && await db.emailWebhookEvent.count()===before,'signed account-wide event for another recipient is ignored without persistence');
+        const savedRecipients=process.env.SENDCOREX_TEST_RECIPIENTS;delete process.env.SENDCOREX_TEST_RECIPIENTS;
+        check((await processSendcorexWebhook(JSON.stringify(event),signature(JSON.stringify(event)))).ignored && await db.emailWebhookEvent.count()===before,'missing test recipient disables webhook imports');
+        process.env.SENDCOREX_TEST_RECIPIENTS=savedRecipients;
         const deliver=JSON.stringify(event);await processSendcorexWebhook(deliver,signature(deliver));
         check((await db.emailMessage.findUniqueOrThrow({where:{id:sent.id}})).status==='DELIVERED','documented delivered event updates matching message');
         check((await processSendcorexWebhook(deliver,signature(deliver))).ignored,'duplicate webhook safely ignored');

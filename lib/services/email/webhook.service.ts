@@ -30,6 +30,12 @@ export async function processSendcorexWebhook(raw: string, signature: string | n
   const parsed = eventSchema.safeParse(json);
   if (!parsed.success) return { success: false, reason: "Invalid event payload" };
   const value = parsed.data;
+  // The account-wide webhook must not import other recipients during controlled acceptance.
+  const approved = (process.env.SENDCOREX_TEST_RECIPIENTS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
+  if (approved.length !== 1 || approved[0] !== value.data.recipientEmail) {
+    return { success: true, ignored: true, eventType: value.event };
+  }
+
   const eventId = crypto.createHash("sha256").update(JSON.stringify([value.event, value.emailId || null, value.timestamp, value.data])).digest("hex");
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`email_event_${value.emailId || value.data.recipientEmail}`}))`;
