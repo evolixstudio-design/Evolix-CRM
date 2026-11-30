@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
+import { LeadEmailModal } from "@/components/communications/lead-email-modal";
+import { EmailInbox } from "@/components/communications/email-inbox";
 import {
   X,
   Phone,
@@ -14,6 +17,7 @@ import {
   ArrowRightLeft,
   Clock,
   Send,
+  Mail,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -50,8 +54,12 @@ export function LeadProfileDrawer({
 }: LeadProfileDrawerProps) {
   const [lead, setLead] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(false);
+  const [profileError, setProfileError] = React.useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = React.useState(false);
+  const request = React.useRef<AbortController | null>(null);
+  const dialog = React.useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = React.useState<
-    "overview" | "opportunities" | "commercial" | "meetings_docs" | "followups" | "timeline"
+    "overview" | "opportunities" | "commercial" | "meetings_docs" | "followups" | "timeline" | "email"
   >("overview");
 
   // Quick note / call state
@@ -106,35 +114,47 @@ export function LeadProfileDrawer({
   const [ledgerReceived, setLedgerReceived] = React.useState("");
 
   const fetchProfile = React.useCallback(async (id: string) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setIsLoading(true);
+    setProfileError(null);
     try {
-      const res = await fetch(`/api/crm/leads/${id}`);
+      const res = await fetch(`/api/crm/leads/${encodeURIComponent(id)}`, { signal: controller.signal, cache: "no-store" });
       const json = await res.json();
-      if (json.success) setLead(json.data);
-    } catch (err) {
-      console.error(err);
+      if (!res.ok || !json.success || !json.data) throw new Error(res.status === 404 ? "This lead was not found." : "Could not load lead details. Please retry.");
+      if (!controller.signal.aborted) setLead(json.data);
+    } catch (error) {
+      if (!controller.signal.aborted) setProfileError(error instanceof Error && error.message === "This lead was not found." ? error.message : "Could not load lead details. Please retry.");
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
     if (isOpen && leadId) {
+      setLead(null);
+      setEmailOpen(false);
       setActiveTab("overview");
       fetchProfile(leadId);
-      if (serviceCatalogue.length === 0) {
+    } else setLead(null);
+    return () => request.current?.abort();
+  }, [isOpen, leadId, fetchProfile]);
+
+  React.useEffect(() => {
+      let active = true;
+      if (isOpen && serviceCatalogue.length === 0) {
         Promise.all([
           fetch("/api/settings/services").then((r) => r.json()).catch(() => null),
           fetch("/api/settings/third-party-services").then((r) => r.json()).catch(() => null),
         ]).then(([srvRes, tpRes]) => {
+          if (!active) return;
           if (srvRes?.success && Array.isArray(srvRes.data)) setServiceCatalogue(srvRes.data);
           if (tpRes?.success && Array.isArray(tpRes.data)) setThirdPartyCatalogue(tpRes.data);
         });
       }
-    } else {
-      setLead(null);
-    }
-  }, [isOpen, leadId, fetchProfile, serviceCatalogue.length]);
+      return () => { active = false; };
+  }, [isOpen, serviceCatalogue.length]);
 
   const patchLead = async (payload: Record<string, any>) => {
     if (!lead) return;
@@ -286,27 +306,46 @@ export function LeadProfileDrawer({
     }
   };
 
-  if (!isOpen) return null;
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    if (!emailOpen) dialog.current?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (emailOpen) return;
+      if (event.key === "Escape") { event.preventDefault(); onClose(); }
+      if (event.key === "Tab") {
+        const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') || []).filter(node => node.getClientRects().length);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first) { event.preventDefault(); return; }
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("keydown", close); before?.focus(); };
+  }, [isOpen, emailOpen, onClose]);
+
+  if (!isOpen || typeof document === "undefined") return null;
 
   const isCompliance = lead?.salesStage === SalesStage.COMPLIANCE_HOLD;
   const whatsAppLink = lead && !isCompliance ? getWhatsAppLink(lead.phoneNormalized || lead.phone) : null;
   const telLink = lead && !isCompliance ? getTelLink(lead.phoneNormalized || lead.phone) : null;
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-sm">
-      <div className="absolute inset-y-0 right-0 max-w-full flex pl-8">
-        <div className="w-screen max-w-2xl bg-[#faf9f5] dark:bg-[#141210] border-l border-[#ede8df] dark:border-stone-800 shadow-2xl flex flex-col">
+  return createPortal(<>
+    <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Lead details" className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="absolute inset-y-0 right-0 flex w-full max-w-2xl sm:pl-8">
+        <div className="w-full min-w-0 bg-[#faf9f5] dark:bg-[#141210] border-l border-[#ede8df] dark:border-stone-800 shadow-2xl flex flex-col">
           {/* Header */}
           <div className="p-5 border-b border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] space-y-3">
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   {lead?.externalId && (
                     <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
                       {lead.externalId}
                     </span>
                   )}
-                  <h2 className="text-base font-extrabold text-stone-900 dark:text-white">
+                  <h2 className="break-words text-base font-extrabold text-stone-900 dark:text-white">
                     {lead?.displayName || lead?.name || "Loading..."}
                   </h2>
                   {lead?.priority && (
@@ -324,6 +363,7 @@ export function LeadProfileDrawer({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2.5 mt-2.5">
+                  <Button size="sm" variant="outline" disabled={!lead?.email || isLoading} onClick={() => setEmailOpen(true)}><Mail className="h-3.5 w-3.5 mr-1" />Send Email</Button>
                   <span className="font-mono text-xs font-bold text-stone-900 dark:text-white">
                     {lead?.phoneDisplay || lead?.phone || "No phone"}
                   </span>
@@ -384,6 +424,7 @@ export function LeadProfileDrawer({
                 { id: "meetings_docs", label: `Meetings & Docs (${(lead?.meetings?.length || 0) + (lead?.attachments?.length || 0)})` },
                 { id: "followups", label: `Follow-ups (${lead?.followUps?.length || 0})` },
                 { id: "timeline", label: `Timeline (${lead?.activities?.length || 0})` },
+                { id: "email", label: "Email conversation" },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -402,12 +443,13 @@ export function LeadProfileDrawer({
 
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-            {isLoading || !lead ? (
+            {profileError ? <div role="alert" className="py-12 text-center space-y-3"><p>{profileError}</p><Button variant="outline" onClick={() => leadId && fetchProfile(leadId)}>Retry lead details</Button></div> : isLoading || !lead ? (
               <div className="py-12 text-center text-stone-400">
                 {isLoading ? "Loading contact profile..." : "Contact not found."}
               </div>
             ) : (
               <>
+                {activeTab === "email" && <EmailInbox leadId={lead.id} />}
                 {activeTab === "overview" && (
                   <div className="space-y-4">
                     {lead.blocker && (
@@ -1221,5 +1263,6 @@ export function LeadProfileDrawer({
         </div>
       </div>
     </div>
-  );
+    <LeadEmailModal isOpen={emailOpen} onClose={() => setEmailOpen(false)} lead={lead} onSuccess={() => { setEmailOpen(false); if (leadId) fetchProfile(leadId); onLeadUpdated(); }} />
+    </>, document.body);
 }

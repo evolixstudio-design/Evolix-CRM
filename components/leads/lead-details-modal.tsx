@@ -36,6 +36,7 @@ import { LeadStatus, LeadPriority, LeadActivityType } from "@prisma/client";
 import { getSourceConfig } from "@/lib/lead-source-utils";
 import { NoteAttachments } from "@/components/ui/note-attachments";
 import { formatLeadSummaryNote } from "@/lib/utils/ai-summary";
+import { LeadEmailModal } from "@/components/communications/lead-email-modal";
 
 export interface LeadDetailsModalProps {
   isOpen: boolean;
@@ -104,6 +105,7 @@ export function LeadDetailsModal({
   const [showFullTranscript, setShowFullTranscript] = React.useState(false);
   const [isEditingCallNotes, setIsEditingCallNotes] = React.useState(false);
   const [editedCallNotes, setEditedCallNotes] = React.useState("");
+  const [isEmailModalOpen, setIsEmailModalOpen] = React.useState(false);
 
   // Authoritatively fetch call recordings bound to this lead
   React.useEffect(() => {
@@ -438,6 +440,18 @@ Action Items:
               >
                 <PhoneCall className="h-3.5 w-3.5 mr-1.5 text-stone-500" />
                 Log Call
+              </Button>
+            )}
+
+            {lead.email && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsEmailModalOpen(true)}
+                className="text-xs text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100"
+              >
+                <Mail className="h-3.5 w-3.5 mr-1.5 text-blue-600 dark:text-blue-400" />
+                Send Email
               </Button>
             )}
 
@@ -1355,6 +1369,16 @@ Action Items:
         {/* File Attachments */}
         <NoteAttachments entityType="LEAD" entityId={lead.id} />
       </div>
+
+      {/* Sendcorex Lead Email Modal */}
+      <LeadEmailModal
+        isOpen={isEmailModalOpen}
+        onClose={() => setIsEmailModalOpen(false)}
+        lead={lead}
+        onSuccess={() => {
+          setIsEmailModalOpen(false);
+        }}
+      />
     </Modal>
   );
 }

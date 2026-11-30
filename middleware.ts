@@ -66,6 +66,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/api/cron/") ||
     pathname.startsWith("/api/whatsapp/webhook") ||
+    pathname === "/api/webhooks/sendcorex" ||
     pathname.startsWith("/api/ai/worker/") ||
     pathname === "/api/health";
   const isProtectedApi = pathname.startsWith("/api/") && !isPublicApi;

@@ -211,9 +211,9 @@ export function CrmLeadsTable({
                               {lead.externalId}
                             </span>
                           )}
-                          <span className="font-bold text-stone-900 dark:text-white hover:text-[#c2410c]">
+                          <button type="button" onClick={(event) => { event.stopPropagation(); onSelectLead(lead.id); }} className="font-bold text-left text-stone-900 dark:text-white hover:text-[#c2410c] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-600">
                             {lead.displayName || lead.name}
-                          </span>
+                          </button>
                         </div>
                         {lead.companyName && (
                           <span className="text-[11px] text-stone-500 block mt-0.5">{lead.companyName}</span>
