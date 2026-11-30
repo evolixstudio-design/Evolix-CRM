@@ -22,7 +22,7 @@ Sending is disabled again. The temporary sending-enabled deployment was retired.
 
 ## Remaining
 
-1. Owner confirms receipt and Inbox/Spam placement. Inspect received-message headers before claiming authentication alignment.
+1. Owner confirmed Gmail Inbox receipt with a matching screenshot. Inspect received-message headers before claiming authentication alignment.
 2. Reply import is BLOCKED. Generate the registered mailbox's separate access/refresh tokens privately in Webmail Settings. Implement encrypted storage, serialized refresh rotation, fetch and deduplicated lead/conversation mapping; then test an owner reply and applicable follow-up cancellation.
 3. Review integration with the independently changing CRM v3 branch and obtain separate production approval. Keep bulk/cold sending disabled. This acceptance does not cover campaigns, sequences, CSV/media or full mailbox history.
 

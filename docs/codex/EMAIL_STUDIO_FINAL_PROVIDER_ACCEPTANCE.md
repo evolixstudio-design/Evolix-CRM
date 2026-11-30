@@ -4,7 +4,7 @@ Updated November 30, 2026. This report supersedes earlier pending-provider state
 
 ## Result and release decision
 
-Real outbound sending, signed delivery callbacks and correct CRM lead activity passed on isolated staging. Exactly one approved email was sent to the founder-controlled mailbox. Mailbox receipt and Inbox/Spam placement await the owner's observation; provider delivery alone does not establish either. Incoming reply import is BLOCKED. Production remains NO-GO.
+Real outbound sending, signed delivery callbacks and correct CRM lead activity passed on isolated staging. Exactly one approved email was sent to the founder-controlled mailbox. The owner confirmed receipt in Gmail Inbox, not Spam, and supplied a screenshot showing the matching subject and sender. Incoming reply import is BLOCKED. Production remains NO-GO.
 
 Test site: https://evolix-email-test-aa17-evolix-studio.vercel.app/email
 
@@ -56,10 +56,10 @@ Evidence folder: D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-
 
 ## Deliverability and incoming replies
 
-Public DNS checked read-only: MX 0 bounce.emailsbit.com; SPF v=spf1 include:smtp.emailsbit.com ~all; DKIM key at sendcorex._domainkey; DMARC p=none. No DNS changes. Records and delivery do not prove received-message SPF/DKIM/DMARC alignment or Inbox placement. An older spam-placement observation is not attributed to this message. Await owner receipt/placement and received-message headers.
+Public DNS checked read-only: MX 0 bounce.emailsbit.com; SPF v=spf1 include:smtp.emailsbit.com ~all; DKIM key at sendcorex._domainkey; DMARC p=none. No DNS changes. Owner confirmation and the supplied Gmail screenshot establish Inbox placement for this message. Received-message SPF/DKIM/DMARC alignment remains unverified without authentication headers. An older spam-placement observation is not attributed to this message.
 
 Incoming reply import is BLOCKED: no mailbox access/refresh pair configured, no validated fetch/import/rotation path, and no accepted reply-triggered follow-up cancellation. Developer API keys cannot substitute for mailbox tokens.
 
 Setup: in Sendcorex Webmail select hello@outreach.evolix-studio.in, then mailbox Settings to generate separate access/refresh tokens. Save through server-side secret configuration without chat/Git exposure. Keep primary-domain MX unchanged. Implement encrypted token storage, serialized refresh rotation, fetch and deduplicated CRM conversation mapping before enabling import. Then have the founder reply to this existing message; verify it in Webmail and CRM, including applicable follow-up cancellation. Do not send another acceptance email automatically.
 
-Remaining: owner receipt/placement, message authentication headers, inbound implementation and separate production review/approval. Campaigns, sequences, CSV/media and full historical pagination are not accepted. No broad CRM-recovery-complete claim.
+Remaining: message authentication headers, inbound implementation and separate production review/approval. Campaigns, sequences, CSV/media and full historical pagination are not accepted. No broad CRM-recovery-complete claim.
