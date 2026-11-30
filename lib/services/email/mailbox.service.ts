@@ -21,8 +21,9 @@ function unseal(value: unknown, id: string) {
 }
 
 async function verifyIdentity(token: string) {
-  const identity = z.object({ mailbox: z.object({ email: z.email() }) }).parse(await mailboxCommand(token, "whoami"));
+  const identity = z.object({ mailbox: z.object({ email: z.email() }), token: z.object({ expires_at: z.iso.datetime({ offset: true }).nullable().optional() }).optional() }).parse(await mailboxCommand(token, "whoami"));
   if (identity.mailbox.email.toLowerCase() !== mailboxEmail()) throw AppError.badRequest("These tokens belong to a different mailbox.");
+  return identity;
 }
 
 export async function mailboxStatus() {
@@ -46,7 +47,8 @@ async function saveRotation(id: string, nonce: string, pair: MailboxTokens) {
 export async function connectMailbox(raw: unknown) {
   const input = connectMailboxSchema.parse(raw);
   if (!credentialEncryptionConfigured()) throw AppError.serviceUnavailable("Mailbox encryption must be configured on the server first.");
-  await verifyIdentity(input.accessToken);
+  const identity = await verifyIdentity(input.accessToken);
+  if (!input.refreshToken && identity.token?.expires_at !== null) throw AppError.badRequest("This access token needs its matching refresh token. Use access/refresh mode and provide both.");
   const nonce = randomUUID();
   const mailbox = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"email_mailbox_" + mailboxEmail()}))`;

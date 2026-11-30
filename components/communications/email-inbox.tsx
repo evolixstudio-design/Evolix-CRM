@@ -13,7 +13,7 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [accessToken, setAccessToken] = React.useState("");
   const [refreshToken, setRefreshToken] = React.useState("");
-  const [legacyTokens, setLegacyTokens] = React.useState(false);
+  const [legacyTokens, setLegacyTokens] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState("");
@@ -49,10 +49,10 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
       await read(await fetch("/api/email/mailbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: access, ...(legacyTokens ? { refreshToken: refresh } : {}) }) }));
       await load(); setSetupOpen(false); setNotice("Mailbox connected. Use Sync mailbox to import incoming emails.");
     }); }}>
-      <p className="text-sm">Open <a href="https://app.sendcorex.com/dashboard/webmail?tab=security" target="_blank" rel="noopener noreferrer" className="underline">Sendcorex mailbox settings</a>, choose API tokens for this mailbox, select Read only and generate a token. Paste it here. It is stored encrypted and never displayed again.</p>
+      <p className="text-sm">Open <a href="https://app.sendcorex.com/dashboard/webmail?tab=security" target="_blank" rel="noopener noreferrer" className="underline">Sendcorex mailbox settings</a>, select Read only and generate credentials. Paste the access and refresh tokens from the same pair. Only turn off access/refresh mode if your provider issued one explicitly non-expiring token. Credentials are stored encrypted and never displayed again.</p>
       {!status?.encryptionConfigured && <p className="text-sm">Server-side mailbox encryption must be configured before connecting.</p>}
       <label className="block text-sm">{legacyTokens ? "Access token" : "Mailbox API token"}<input type="password" autoComplete="off" value={accessToken} onChange={event => setAccessToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={legacyTokens} onChange={event => { setLegacyTokens(event.target.checked); setRefreshToken(""); }} />Use legacy access/refresh tokens</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={legacyTokens} onChange={event => { setLegacyTokens(event.target.checked); setRefreshToken(""); }} />Use access and refresh tokens</label>
       {legacyTokens && <label className="block text-sm">Refresh token<input type="password" autoComplete="off" value={refreshToken} onChange={event => setRefreshToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>}
       <Button type="submit" disabled={busy || !status?.encryptionConfigured}>Connect mailbox</Button>
     </form>}

@@ -12,7 +12,7 @@ async function main() {
   process.env.SENDCOREX_INBOX_ENABLED = "true";
   let mailbox: any = { id: mailboxId, email: process.env.SENDCOREX_FROM_EMAIL, encryptedTokens: encryptCredentialSecret(JSON.stringify({ token: "fixture-access-token-original", refresh_token: "fixture-refresh-token-original" }), mailboxId, key, "v1"), connectionState: "CONNECTED", refreshNonce: null, cursor: null, updatedAt: new Date() };
   const imported = new Map<string, any>(); const activities: any[] = [];
-  let duplicateContacts = false, uid = "fixture-uid-1", expired = false, staticExpired = false, refreshFailed = false, refreshCalls = 0, requests = 0;
+  let duplicateContacts = false, uid = "fixture-uid-1", expired = false, expiringIdentity = false, staticExpired = false, refreshFailed = false, refreshCalls = 0, requests = 0;
   const db: any = {
     emailMailbox: {
       findUnique: async () => ({ ...mailbox }), findUniqueOrThrow: async () => ({ ...mailbox }),
@@ -40,7 +40,7 @@ async function main() {
     }
     if ((expired && (init?.headers as any)?.Authorization === "fixture-access-token-original") || (staticExpired && (init?.headers as any)?.Authorization === "fixture-access-token-static")) return Response.json({ type: "ERROR", code: "TOKEN_EXPIRED" }, { status: 401 });
     const command = body.commands[0];
-    if (command.command === "whoami") return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { mailbox: { email: mailbox.email }, token: { type: "mailbox_token" } } }] });
+    if (command.command === "whoami") return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { mailbox: { email: mailbox.email }, token: { type: "mailbox_token", expires_at: expiringIdentity ? new Date(Date.now() + 3600000).toISOString() : null } } }] });
     if (command.command === "search") {
       assert.equal(command.args.query, "approved@example.invalid"); assert.equal(command.args.field, "from");
       return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { messages: [{ message_uid: uid, from_email: "approved@example.invalid" }, { message_uid: "unrelated", from_email: "other@example.invalid" }], has_more: false, next_cursor: null } }] });
@@ -66,11 +66,18 @@ async function main() {
     refreshFailed = true; await assert.rejects(() => syncMailbox(actorId)); assert.equal(mailbox.connectionState, "REFRESHING");
     const before = refreshCalls; await assert.rejects(() => syncMailbox(actorId)); assert.equal(refreshCalls, before, "an uncertain single-use refresh must never be retried");
     mailbox.updatedAt = new Date(Date.now() - 31000);
+    expiringIdentity = true;
+    await assert.rejects(() => connectMailbox({ accessToken: "fixture-access-token-static" }), /matching refresh token/);
+    assert.equal(refreshCalls, before, "reject incomplete expiring credentials without consuming any refresh token");
+    expiringIdentity = false;
     const connected = await connectMailbox({ accessToken: "fixture-access-token-static" });
     assert(connected.connected); assert.equal(refreshCalls, before, "single mailbox API token must not call the legacy refresh endpoint");
     assert(!JSON.stringify(mailbox.encryptedTokens).includes("fixture-access-token-static"));
     staticExpired = true; await assert.rejects(() => syncMailbox(actorId));
     assert.equal(mailbox.connectionState, "RECONNECT_REQUIRED"); assert.equal(refreshCalls, before);
+    expired = false; staticExpired = false; refreshFailed = false;
+    const connectedPair = await connectMailbox({ accessToken: "fixture-access-token-original", refreshToken: "fixture-refresh-token-original" });
+    assert(connectedPair.connected); assert.equal(refreshCalls, before + 1, "the matching pair is rotated exactly once and persisted on connection");
     const { controlledEmailMode, emailDailyLimit } = await import("../lib/services/email/policy");
     process.env.SENDCOREX_TRANSACTIONAL_ENABLED = "true"; assert(controlledEmailMode(), "staging cannot enable broad customer sending");
     process.env.APP_ENV = "production"; assert(!controlledEmailMode()); process.env.SENDCOREX_DAILY_LIMIT = "101"; assert.equal(emailDailyLimit(), 0);

@@ -26,7 +26,7 @@ async function main() {
     globalThis.fetch = async (_url, options) => {
       assert(String(_url).startsWith("https://g.sendcorex.com/v1"));
       const command = JSON.parse(String(options?.body)).commands[0];
-      if (command.command === "whoami") return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { mailbox: { email: address }, token: { type: "mailbox_token" } } }] });
+      if (command.command === "whoami") return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { mailbox: { email: address }, token: { type: "mailbox_token", expires_at: null } } }] });
       const data = command.command === "search" ? { messages: [{ message_uid: uid, from_email: correspondent }], has_more: false, next_cursor: null } : { messages: [{ message_uid: uid, thread_id: "fixture-thread", from_email: correspondent, subject: "Controlled reply fixture", received_at: new Date().toISOString(), to: [{ email: address }], folders: ["INBOX"], body: { text: "Synthetic reply; never sent to a provider." } }] };
       return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data }] });
     };
