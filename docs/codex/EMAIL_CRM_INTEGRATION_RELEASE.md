@@ -2,6 +2,8 @@
 
 November 30, 2026. Branch: codex/email-inbox-lead-details. This combines the verified Sendcorex feature with the committed CRM v3 baseline 9dcd02f; the owner's uncommitted quotation work remains untouched in its original worktree. Exact commit/deployment metadata is recorded outside Git in the chat output. No production release is performed by this change.
 
+Latest result: [real incoming and renewal acceptance](EMAIL_INBOUND_LIVE_ACCEPTANCE.md). The owner supplied the matching refresh token privately; real reply import, repeat-sync deduplication and encrypted paired-credential storage are now verified. Setup steps below remain for future connections.
+
 ## Lead details
 
 The current lead drawer previously tied profile loading to catalogue length: completing that unrelated request could reload the profile and reset the selected tab. Failed profile requests were swallowed and stale requests were not cancelled. The drawer now separates catalogue loading, cancels obsolete profile requests, shows a recoverable error, and offers Retry. Names are explicit keyboard-accessible buttons. A body portal keeps the drawer outside ancestor clipping/stacking contexts; dialog semantics, focus handling and Escape are included.

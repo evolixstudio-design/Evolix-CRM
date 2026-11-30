@@ -6,7 +6,7 @@ For the subsequent CRM v3 lead-drawer repair, encrypted inbox implementation and
 
 ## Result and release decision
 
-Real outbound sending, signed delivery callbacks and correct CRM lead activity passed on isolated staging. Exactly one approved email was sent to the founder-controlled mailbox. The owner confirmed receipt in Gmail Inbox, not Spam, and supplied a screenshot showing the matching subject and sender. Incoming reply import is BLOCKED. Production remains NO-GO.
+Real outbound sending, signed delivery callbacks and correct CRM lead activity passed on isolated staging. Exactly one approved email was sent to the founder-controlled mailbox. The owner confirmed receipt in Gmail Inbox, not Spam, and supplied a screenshot showing the matching subject and sender. The original outbound revision had reply import blocked; the subsequent [real incoming and renewal acceptance](EMAIL_INBOUND_LIVE_ACCEPTANCE.md) completed it on staging. Production remains NO-GO pending its separate release review and approval.
 
 Test site: https://evolix-email-test-aa17-evolix-studio.vercel.app/email
 
@@ -60,7 +60,7 @@ Evidence folder: D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-
 
 Public DNS checked read-only: MX 0 bounce.emailsbit.com; SPF v=spf1 include:smtp.emailsbit.com ~all; DKIM key at sendcorex._domainkey; DMARC p=none. No DNS changes. Owner confirmation and the supplied Gmail screenshot establish Inbox placement for this message. Received-message SPF/DKIM/DMARC alignment remains unverified without authentication headers. An older spam-placement observation is not attributed to this message.
 
-Incoming reply import is BLOCKED: no mailbox access/refresh pair configured, no validated fetch/import/rotation path, and no accepted reply-triggered follow-up cancellation. Developer API keys cannot substitute for mailbox tokens.
+At the original outbound revision, incoming reply import was blocked by missing mailbox credentials and import/rotation code. It is now verified on staging in the linked incoming-acceptance report. No active email-sequence engine exists, so reply-triggered sequence cancellation is not claimed. Developer API keys cannot substitute for mailbox tokens.
 
 Setup: in Sendcorex Webmail select hello@outreach.evolix-studio.in, then mailbox Settings to generate separate access/refresh tokens. Save through server-side secret configuration without chat/Git exposure. Keep primary-domain MX unchanged. Implement encrypted token storage, serialized refresh rotation, fetch and deduplicated CRM conversation mapping before enabling import. Then have the founder reply to this existing message; verify it in Webmail and CRM, including applicable follow-up cancellation. Do not send another acceptance email automatically.
 
