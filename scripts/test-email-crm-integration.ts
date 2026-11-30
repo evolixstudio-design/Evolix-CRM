@@ -26,10 +26,13 @@ async function main() {
     globalThis.fetch = async (_url, options) => {
       assert(String(_url).startsWith("https://g.sendcorex.com/v1"));
       const command = JSON.parse(String(options?.body)).commands[0];
+      if (command.command === "whoami") return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data: { mailbox: { email: address }, token: { type: "mailbox_token" } } }] });
       const data = command.command === "search" ? { messages: [{ message_uid: uid, from_email: correspondent }], has_more: false, next_cursor: null } : { messages: [{ message_uid: uid, thread_id: "fixture-thread", from_email: correspondent, subject: "Controlled reply fixture", received_at: new Date().toISOString(), to: [{ email: address }], folders: ["INBOX"], body: { text: "Synthetic reply; never sent to a provider." } }] };
       return Response.json({ type: "SUCCESS", results: [{ type: "SUCCESS", data }] });
     };
-    const { syncMailbox, listInbox } = await import("../lib/services/email/mailbox.service");
+    const { syncMailbox, listInbox, connectMailbox } = await import("../lib/services/email/mailbox.service");
+    assert((await connectMailbox({ accessToken: "synthetic-static-mailbox-token" })).connected);
+    console.log("PASS single mailbox API token connects and persists encrypted credentials without legacy refresh");
     assert.equal((await syncMailbox(id)).imported, 1);
     const [repeatA, repeatB] = await Promise.all([syncMailbox(id), syncMailbox(id)]);
     assert.equal(repeatA.imported + repeatB.imported, 0);

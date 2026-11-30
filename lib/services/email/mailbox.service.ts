@@ -6,8 +6,8 @@ import { credentialEncryptionConfigured, credentialEncryptionKey, encryptCredent
 import { mailboxCommand, MailboxProviderError, mailboxMessageSchema, refreshMailboxTokens, MailboxTokens } from "./mailbox.client";
 
 const sealedSchema = z.object({ keyVersion: z.string(), ciphertext: z.string(), iv: z.string(), authTag: z.string() });
-const storedTokens = z.object({ token: z.string().min(16), refresh_token: z.string().min(16), expires_at: z.string().optional(), refresh_expires_at: z.string().optional() });
-export const connectMailboxSchema = z.object({ accessToken: z.string().trim().min(16).max(8192), refreshToken: z.string().trim().min(16).max(8192) }).strict();
+const storedTokens = z.object({ token: z.string().min(16), refresh_token: z.string().min(16).optional(), expires_at: z.string().optional(), refresh_expires_at: z.string().optional() });
+export const connectMailboxSchema = z.object({ accessToken: z.string().trim().min(16).max(8192), refreshToken: z.preprocess(value => value === "" ? undefined : value, z.string().trim().min(16).max(8192).optional()) }).strict();
 const mailboxEmail = () => z.email().parse(process.env.SENDCOREX_FROM_EMAIL || "hello@outreach.evolix-studio.in").toLowerCase();
 
 function seal(value: z.infer<typeof storedTokens>, id: string) {
@@ -53,9 +53,10 @@ export async function connectMailbox(raw: unknown) {
     const existing = await tx.emailMailbox.findUnique({ where: { email: mailboxEmail() } });
     if (existing?.connectionState === "REFRESHING" && Date.now() - existing.updatedAt.getTime() < 30000) throw AppError.conflict("A mailbox refresh is already in progress. Retry reconnecting shortly.");
     const id = existing?.id || randomUUID();
-    const data = { encryptedTokens: seal({ token: input.accessToken, refresh_token: input.refreshToken }, id), connectionState: "REFRESHING", refreshNonce: nonce };
+    const data = { encryptedTokens: seal({ token: input.accessToken, ...(input.refreshToken ? { refresh_token: input.refreshToken } : {}) }, id), connectionState: input.refreshToken ? "REFRESHING" : "CONNECTED", refreshNonce: input.refreshToken ? nonce : null };
     return tx.emailMailbox.upsert({ where: { email: mailboxEmail() }, create: { id, email: mailboxEmail(), ...data }, update: data });
   });
+  if (!input.refreshToken) return mailboxStatus();
   try {
     const pair = await refreshMailboxTokens(input.refreshToken);
     await verifyIdentity(pair.token);
@@ -74,6 +75,10 @@ async function commandWithRefresh(command: "list_messages" | "get_messages" | "s
   const current = unseal(mailbox.encryptedTokens, mailbox.id);
   try { return await mailboxCommand(current.token, command, args); }
   catch (error) {
+    if (error instanceof MailboxProviderError && ["TOKEN_EXPIRED", "INVALID_TOKEN"].includes(error.code) && !current.refresh_token) {
+      await prisma.emailMailbox.updateMany({ where: { id: mailbox.id, updatedAt: mailbox.updatedAt }, data: { connectionState: "RECONNECT_REQUIRED" } });
+      throw AppError.badRequest("The mailbox API token expired or was revoked. Reconnect with a new token.");
+    }
     if (!(error instanceof MailboxProviderError) || error.code !== "TOKEN_EXPIRED") throw error;
     const lease = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"email_mailbox_" + mailboxEmail()}))`;
@@ -81,12 +86,14 @@ async function commandWithRefresh(command: "list_messages" | "get_messages" | "s
       if (latest.connectionState !== "CONNECTED") throw AppError.conflict("Mailbox refresh in progress or reconnect required. Retry shortly.");
       const pair = unseal(latest.encryptedTokens, latest.id);
       if (pair.token !== current.token) return { pair, nonce: null };
+      if (!pair.refresh_token) throw AppError.badRequest("Reconnect this mailbox with a new API token.");
       const nonce = randomUUID();
       await tx.emailMailbox.update({ where: { id: mailbox.id }, data: { connectionState: "REFRESHING", refreshNonce: nonce } });
       return { pair, nonce };
     });
     let pair = lease.pair;
     if (lease.nonce) {
+      if (!pair.refresh_token) throw AppError.badRequest("Reconnect this mailbox with a new API token.");
       try { pair = await saveRotation(mailbox.id, lease.nonce, await refreshMailboxTokens(pair.refresh_token)); }
       catch { throw AppError.serviceUnavailable("Mailbox refresh needs review. Reconnect before syncing again."); }
     }

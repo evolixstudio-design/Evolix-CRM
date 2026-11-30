@@ -13,6 +13,7 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [accessToken, setAccessToken] = React.useState("");
   const [refreshToken, setRefreshToken] = React.useState("");
+  const [legacyTokens, setLegacyTokens] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState("");
@@ -45,13 +46,14 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {setupOpen && <form className="space-y-3 rounded-xl border border-stone-200 p-4" onSubmit={event => { event.preventDefault(); run(async () => {
       const access = accessToken, refresh = refreshToken; setAccessToken(""); setRefreshToken("");
-      await read(await fetch("/api/email/mailbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: access, refreshToken: refresh }) }));
+      await read(await fetch("/api/email/mailbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accessToken: access, ...(legacyTokens ? { refreshToken: refresh } : {}) }) }));
       await load(); setSetupOpen(false); setNotice("Mailbox connected. Use Sync mailbox to import incoming emails.");
     }); }}>
-      <p className="text-sm">In <a href="https://webmail.sendcorex.com" target="_blank" rel="noopener noreferrer" className="underline">Sendcorex Webmail</a>, choose this mailbox, open Settings and generate its access and refresh tokens. Paste them here. Tokens are stored encrypted and never displayed again.</p>
+      <p className="text-sm">Open <a href="https://app.sendcorex.com/dashboard/webmail?tab=security" target="_blank" rel="noopener noreferrer" className="underline">Sendcorex mailbox settings</a>, choose API tokens for this mailbox, select Read only and generate a token. Paste it here. It is stored encrypted and never displayed again.</p>
       {!status?.encryptionConfigured && <p className="text-sm">Server-side mailbox encryption must be configured before connecting.</p>}
-      <label className="block text-sm">Access token<input type="password" autoComplete="off" value={accessToken} onChange={event => setAccessToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>
-      <label className="block text-sm">Refresh token<input type="password" autoComplete="off" value={refreshToken} onChange={event => setRefreshToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>
+      <label className="block text-sm">{legacyTokens ? "Access token" : "Mailbox API token"}<input type="password" autoComplete="off" value={accessToken} onChange={event => setAccessToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={legacyTokens} onChange={event => { setLegacyTokens(event.target.checked); setRefreshToken(""); }} />Use legacy access/refresh tokens</label>
+      {legacyTokens && <label className="block text-sm">Refresh token<input type="password" autoComplete="off" value={refreshToken} onChange={event => setRefreshToken(event.target.value)} required className="block w-full rounded border p-2 bg-transparent" /></label>}
       <Button type="submit" disabled={busy || !status?.encryptionConfigured}>Connect mailbox</Button>
     </form>}
     {leadId && <div className="space-y-2"><h3 className="font-semibold">Sent through CRM</h3>{outbound.length === 0 ? <p>No outgoing email recorded for this lead.</p> : outbound.map(message => <article key={message.id} className="rounded-xl border border-stone-200 p-3"><strong>{message.subject}</strong><span className="ml-2 text-xs">{message.status}</span><p className="whitespace-pre-wrap break-words text-sm">{message.textBody}</p></article>)}</div>}
