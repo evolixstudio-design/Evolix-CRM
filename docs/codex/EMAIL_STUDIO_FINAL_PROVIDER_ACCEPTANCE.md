@@ -80,3 +80,16 @@ The direct endpoint was active and its credentials matched, but Windows' default
 Reviewed the mobile screenshot. Browser artifacts are `email-390.png`, `email-768.png`, `email-1440.png` and `email-browser-results.json` under `D:/Codex Output/Audit and stabilize Evolix OS/Evidence/2026-11-30/`. The final review/test-guard documentation commit is recorded in `email-release-record.json` there; it changes no application behavior relative to the verified application commit above.
 
 **Local candidate ready for isolated staging review; production NO-GO.** Staging deployment is not yet performed because the final integration request explicitly keeps deployment approval-gated. Real send, provider message ID, mailbox receipt/placement, real signed delivery callback, real-test lead activity and reply import remain unverified. Mailbox tokens/import/refresh rotation remain blocked as described above. An approval-enforcing draft-only preview deployment script is prepared; it has not been executed. No cold campaign, production deployment, DNS change, Git push or real acceptance email occurred.
+
+## Founder-approved isolated deployment — 2026-11-30
+
+Founder approval received: “yes deplo the test version”, following the explicit explanation of a separate test site and one previously approved founder-recipient email. Deployed exact reviewed commit `dc208ee5fa452642a54df35c84fe73800e0244fb` via CLI without Git push or production promotion.
+
+- Preview: https://evolix-2f3yp19pk-evolix-studio.vercel.app
+- Provider deployment: `dpl_5CrgEkMaPjhQ6MqcAAZPEbS53MHw`; READY, expected project/source and schema-only branch metadata verified.
+- Server-only Sendcorex configuration; sending remains disabled; actual provider dispatch has not occurred.
+- **12 headed hosted browser checks passed, exit 0**, normal HTTPS certificate verification, including real synthetic login, lead composer/preview, draft persistence, 390/768/1440 widths, cross-origin denial, public unsigned-webhook rejection and zero runtime errors. Fixture cleanup completed. Evidence: `Evidence/2026-11-30/EmailPreview/` in the chat output.
+- The first CLI submission was rejected locally because the encrypted settings contained a null webhook secret. Preserved that encrypted file, generated the missing test-only secret privately, and retried; no API-key rotation or provider-account change occurred. The successful preview now has its signing secret configured server-side, but it is not yet registered in Sendcorex.
+- Live alias independently rechecked: unchanged at `dpl_EHGix6ajp5TqqKkJzukpjpsM6kiF` before/after this deployment. The current live version was observed, not assumed to be the old November 21 hotfix.
+
+Real-provider acceptance remains pending Sendcorex dashboard sign-in and webhook setup. The dashboard is open at its login page for owner authentication. No staging callback was registered, no real acceptance email was sent, and no delivery, mailbox receipt or reply import is claimed. Before enabling account-wide callbacks, ensure unrelated recipients' events cannot be imported into the synthetic test database. Do not replace an existing live webhook or change primary-domain DNS. Incoming mailbox access/refresh tokens and CRM import/rotation remain separately blocked. Production remains NO-GO.
