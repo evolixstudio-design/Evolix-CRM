@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import {
   CreditCard,
   Plus,
@@ -25,7 +26,8 @@ import { InvoiceItem, InvoiceStatus } from "@/types/invoice";
 import { formatDate } from "@/lib/utils";
 
 export default function InvoicesPage() {
-  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('invoiceId');if(!id)return;const c=new AbortController();fetch('/api/invoices/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open invoice.');setSelectedInvoice(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
+  const linkedRecord=useRecordLink('invoiceId');
+  React.useEffect(()=>{const id=linkedRecord.id;if(!id){setIsDetailsOpen(false);return;}const c=new AbortController();fetch('/api/invoices/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open invoice.');setSelectedInvoice(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[linkedRecord.id]);
   const [userRole, setUserRole] = React.useState<string>("CO_FOUNDER");
   const [isForbidden, setIsForbidden] = React.useState(false);
   const [invoices, setInvoices] = React.useState<InvoiceItem[]>([]);
@@ -515,7 +517,7 @@ export default function InvoicesPage() {
 
       <InvoiceDetailsModal
         isOpen={isDetailsOpen}
-        onClose={() => setIsDetailsOpen(false)}
+        onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         invoice={selectedInvoice}
         onStatusChange={handleStatusChange}
       />

@@ -11,5 +11,5 @@ export default async function DashboardLayout({
 }) {
   const user = await getCurrentUser();
 
-  return <DashboardShell user={user}>{children}</DashboardShell>;
+  return <DashboardShell user={user}><React.Suspense fallback={<p role="status">Loading workspace...</p>}>{children}</React.Suspense></DashboardShell>;
 }

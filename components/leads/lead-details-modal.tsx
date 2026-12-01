@@ -348,7 +348,7 @@ Action Items:
   const handleSaveCallIntelligenceToNotes = async () => {
     if (!lead || !callAiResult) return;
     const confirmed = window.confirm(
-      "Approve and save this verified AI Call Intelligence summary into the lead's interaction timeline as a note? (Financial records and lead status will remain unchanged)"
+      "Approve and save this reviewed call summary into the lead's interaction timeline as a note? (Financial records and lead status will remain unchanged)"
     );
     if (!confirmed) return;
 
@@ -585,7 +585,7 @@ Action Items:
                 </span>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                    Executive AI Lead Summary
+                    Lead summary
                     <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
                       Local Ollama
                     </span>
@@ -679,7 +679,7 @@ Action Items:
                 {/* Executive Summary */}
                 <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-indigo-50 dark:border-slate-800 shadow-2xs">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 dark:text-indigo-400 block mb-1">
-                    Executive Overview
+                    Summary
                   </span>
                   <p className="text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
                     {aiResult.summary}
@@ -776,7 +776,7 @@ Action Items:
           </div>
         )}
 
-        {/* AI Call Intelligence & Speech ASR Dossier */}
+        {/* Call transcript and summary Dossier */}
         {(showCallAiSection || callAiStatus !== "IDLE") && (
           <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-gradient-to-br from-teal-50/60 via-white to-slate-50 dark:from-teal-950/20 dark:via-[#171412] dark:to-slate-900/20 p-5 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 dark:border-teal-900/40 pb-3">
@@ -786,7 +786,7 @@ Action Items:
                 </span>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                    AI Call Intelligence & Speech ASR
+                    Call transcript and summary
                     <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300">
                       Local Whisper + Ollama
                     </span>
@@ -1032,10 +1032,10 @@ Action Items:
                   )}
                 </div>
 
-                {/* Executive Call Summary */}
+                {/* Call summary */}
                 <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-teal-50 dark:border-slate-800 shadow-2xs">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-teal-700 dark:text-teal-400 block mb-1">
-                    Executive Call Summary
+                    Call summary
                   </span>
                   <p className="text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
                     {callAiResult.executiveSummary}

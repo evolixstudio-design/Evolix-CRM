@@ -25,6 +25,9 @@ import {
 } from "lucide-react";
 import { UserRole, AuthUser } from "@/types";
 import { cn } from "@/lib/utils";
+import { useDialogFocus } from '@/components/ui/use-dialog-focus';
+import { toggleTheme } from '@/lib/utils/theme';
+import type { RecordSearchResult } from '@/lib/services/search.service';
 
 export interface CommandItem {
   id: string;
@@ -55,7 +58,10 @@ export function CommandPalette({
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const [isSearchingRecords, setIsSearchingRecords] = React.useState(false);
   const [recordResults, setRecordResults] = React.useState<CommandItem[]>([]);
+  const [searchError, setSearchError] = React.useState<string | null>(null);
+  const [searchAttempt, setSearchAttempt] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const dialog = useDialogFocus(isOpen, onClose);
 
   // Focus input on open
   React.useEffect(() => {
@@ -82,7 +88,7 @@ export function CommandPalette({
       },
       {
         id: "nav-attendance",
-        name: "Smart Attendance",
+        name: "Attendance",
         category: "Navigation",
         description: "Check in / Check out & shift logs",
         href: "/attendance",
@@ -161,11 +167,13 @@ export function CommandPalette({
         id: "nav-credentials",
         name: "Credentials Registry",
         category: "Navigation",
-        description: "Secure account metadata & external vault pointers",
+        description: "Accounts, encrypted secrets and explicit access",
         href: "/credentials",
         icon: KeyRound,
         roles: ["CO_FOUNDER", "EMPLOYEE"],
       },
+      { id: 'nav-email', name: 'Email Studio', category: 'Navigation', description: 'Individual email, inbox and approved outreach', href: '/email', icon: Users, roles: ['CO_FOUNDER', 'EMPLOYEE'] },
+      { id: 'nav-payroll', name: 'Payroll and payslips', category: 'Navigation', description: 'Reviewed payroll and your permitted payslips', href: '/payroll', icon: CreditCard },
       {
         id: "nav-tasks",
         name: "My Tasks",
@@ -217,9 +225,10 @@ export function CommandPalette({
 
   // Quick Action items
   const quickActions: CommandItem[] = React.useMemo(() => {
-    return [
+    return ([
       {
         id: "qa-kiosk",
+        roles: ["CO_FOUNDER"],
         name: "Open Attendance Kiosk",
         category: "Quick Action",
         description: "Full-screen office QR display",
@@ -232,7 +241,7 @@ export function CommandPalette({
         category: "Quick Action",
         description: "Switch application visual appearance",
         action: () => {
-          if (onToggleTheme) onToggleTheme();
+          if (onToggleTheme) onToggleTheme(); else toggleTheme();
           onClose();
         },
         icon: Sun,
@@ -252,109 +261,27 @@ export function CommandPalette({
         },
         icon: LogOut,
       },
-    ];
-  }, [onToggleTheme, onClose]);
+    ] as CommandItem[]).filter(item => !item.roles || item.roles.includes(user?.role || "INTERN"));
+  }, [onToggleTheme, onClose, user?.role]);
 
-  // Debounced search for authorized live CRM entities (Tasks, Projects, Clients, Leads)
+  // A single bounded search returns authorized summaries and the current record links.
   React.useEffect(() => {
-    if (!query.trim() || query.length < 2) {
-      setRecordResults([]);
-      setIsSearchingRecords(false);
-      return;
-    }
-
-    let isCancelled = false;
-    setIsSearchingRecords(true);
-
+    if (!isOpen || query.trim().length < 2) { setRecordResults([]); setSearchError(null); setIsSearchingRecords(false); return; }
+    const controller = new AbortController();
+    setRecordResults([]); setSearchError(null); setIsSearchingRecords(true);
     const timer = setTimeout(async () => {
       try {
-        const results: CommandItem[] = [];
-        const isCoFounder = user?.role === "CO_FOUNDER";
-
-        // Query Tasks (authorized for all roles)
-        try {
-          const taskRes = await fetch(`/api/tasks?search=${encodeURIComponent(query)}&limit=3`);
-          if (taskRes.ok) {
-            const json = await taskRes.json();
-            if (json.success && Array.isArray(json.data?.tasks)) {
-              json.data.tasks.forEach((t: { id: string; title: string; priority?: string }) => {
-                results.push({
-                  id: `task-${t.id}`,
-                  name: `Task: ${t.title}`,
-                  category: "Record",
-                  description: `Priority: ${t.priority || "NORMAL"}`,
-                  href: `/tasks?selected=${t.id}`,
-                  icon: CheckSquare,
-                });
-              });
-            }
-          }
-        } catch {
-          // Ignore network errors in query
-        }
-
-        // Query Projects
-        try {
-          const projRes = await fetch(`/api/projects?search=${encodeURIComponent(query)}&limit=3`);
-          if (projRes.ok) {
-            const json = await projRes.json();
-            if (json.success && Array.isArray(json.data?.projects)) {
-              json.data.projects.forEach((p: { id: string; name: string; status?: string }) => {
-                results.push({
-                  id: `proj-${p.id}`,
-                  name: `Project: ${p.name}`,
-                  category: "Record",
-                  description: `Status: ${p.status || "ACTIVE"}`,
-                  href: `/projects?selected=${p.id}`,
-                  icon: FolderKanban,
-                });
-              });
-            }
-          }
-        } catch {
-          // Ignore
-        }
-
-        // Query Leads & Clients (CO_FOUNDER only)
-        if (isCoFounder) {
-          try {
-            const leadRes = await fetch(`/api/leads?search=${encodeURIComponent(query)}&limit=3`);
-            if (leadRes.ok) {
-              const json = await leadRes.json();
-              if (json.success && Array.isArray(json.data?.leads)) {
-                json.data.leads.forEach((l: { id: string; contactName: string; companyName?: string }) => {
-                  results.push({
-                    id: `lead-${l.id}`,
-                    name: `Lead: ${l.contactName}${l.companyName ? ` (${l.companyName})` : ""}`,
-                    category: "Record",
-                    description: "Sales Lead in pipeline",
-                    href: `/leads?selected=${l.id}`,
-                    icon: Target,
-                  });
-                });
-              }
-            }
-          } catch {
-            // Ignore
-          }
-        }
-
-        if (!isCancelled) {
-          setRecordResults(results);
-          setIsSearchingRecords(false);
-        }
-      } catch {
-        if (!isCancelled) {
-          setIsSearchingRecords(false);
-        }
-      }
+        const response = await fetch('/api/search?q=' + encodeURIComponent(query.trim()), { signal: controller.signal, cache: 'no-store' });
+        const json = await response.json();
+        if (!response.ok || !json.success) throw new Error(json.error?.message || 'Could not search records.');
+        const icons = { TASK: CheckSquare, PROJECT: FolderKanban, CLIENT: Users, LEAD: Target };
+        if (!controller.signal.aborted) setRecordResults((json.data as RecordSearchResult[]).map(record => ({ id: record.kind + '-' + record.id, name: record.name, category: 'Record', description: record.kind + ' · ' + record.description, href: record.href, icon: icons[record.kind] })));
+      } catch (error) {
+        if (!controller.signal.aborted) setSearchError(error instanceof Error ? error.message : 'Could not search records.');
+      } finally { if (!controller.signal.aborted) setIsSearchingRecords(false); }
     }, 250);
-
-    return () => {
-      isCancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, user?.role]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [isOpen, query, user?.role, searchAttempt]);
 
   // Filter static items by query
   const filteredStaticItems = React.useMemo(() => {
@@ -390,10 +317,7 @@ export function CommandPalette({
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "ArrowDown") {
+      if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((prev) =>
           prev < allVisibleItems.length - 1 ? prev + 1 : 0
@@ -422,7 +346,9 @@ export function CommandPalette({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-stone-950/50 backdrop-blur-sm p-4 pt-16 sm:pt-24 overflow-y-auto animate-fade-in"
+      className="fixed inset-0 z-[80] flex items-start justify-center bg-stone-950/50 backdrop-blur-sm p-4 pt-16 sm:pt-24 overflow-y-auto animate-fade-in"
+      ref={dialog}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Command Search"
@@ -433,6 +359,8 @@ export function CommandPalette({
           <Search className="w-5 h-5 text-stone-400 dark:text-stone-500 shrink-0 ml-1" />
           <input
             ref={inputRef}
+            aria-label="Search CRM"
+            maxLength={100}
             type="text"
             value={query}
             onChange={(e) => {
@@ -450,6 +378,7 @@ export function CommandPalette({
           </kbd>
         </div>
 
+        {searchError && <div role="alert" className="px-4 py-3 text-sm text-red-700">{searchError} <button type="button" onClick={() => setSearchAttempt(value => value + 1)} className="min-h-11 underline">Retry record search</button></div>}
         {/* Results List */}
         <div className="max-h-96 overflow-y-auto p-2 space-y-1">
           {allVisibleItems.length === 0 ? (
@@ -462,12 +391,14 @@ export function CommandPalette({
               const isSelected = index === selectedIndex;
 
               return (
-                <div
+                <button
+                  type="button"
                   key={item.id}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(index)}
+                  onFocus={() => setSelectedIndex(index)}
                   className={cn(
-                    "flex items-center justify-between px-3.5 py-2.5 rounded-2xl cursor-pointer transition-colors duration-150 text-xs",
+                    "w-full text-left min-h-11 flex items-center justify-between px-3.5 py-2.5 rounded-2xl cursor-pointer transition-colors duration-150 text-xs",
                     isSelected
                       ? "bg-[#ffedd5]/60 text-stone-900 dark:bg-stone-800 dark:text-white"
                       : "text-stone-700 dark:text-stone-300 hover:bg-[#faf9f5] dark:hover:bg-stone-800/40"
@@ -509,7 +440,7 @@ export function CommandPalette({
                       <ArrowRight className="w-3.5 h-3.5 text-[#c2410c] dark:text-orange-400" />
                     )}
                   </div>
-                </div>
+                </button>
               );
             })
           )}

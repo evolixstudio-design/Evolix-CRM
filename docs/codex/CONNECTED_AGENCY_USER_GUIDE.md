@@ -65,16 +65,26 @@ Mark hosting not applicable for a service that does not need it. Linked resource
 
 ## Attendance and payroll
 
-Founders configure and approve the actual agency calendar, holidays, shifts, employee exceptions, employment dates, leave allowance and salary/proration rules before finalizing live payroll. Missing configuration blocks approval; it does not authorize a deduction.
+The owners confirmed Monday–Saturday, 10 AM–8 PM IST, Sundays off and two paid leaves per month. These values are prefilled and editable. Approve the effective calendar date when you want to use it; a month with five Sundays counts all five. Shortfalls always need partner review before a deduction. Partner payroll is optional: no salary, joining date, statutory rule or payment is created automatically. Configure a salary profile only when you want payroll for that person.
 
 NFC retains the 60-minute paid lunch, 30-minute cumulative paid breaks, overtime after 22:00 IST and 06:00 workday boundary. Employees request corrections. Founders review missing punches, conflicts and shortfalls, and enter the reviewed paid minutes and deduction units with a reason. Original punches remain available.
+
+Use the global Search control (or Ctrl+K) to open an authorized client, lead, project or task directly. Search is available on phones as an icon. Notifications for linked work open the corresponding record. Closing a linked drawer clears its URL so the same record can be reopened.
 
 Choose the payroll month/year. Review overtime minutes and its explicit hourly rate. Approved overtime may be allocated against reviewed shortfall through **Use approved overtime against reviewed shortfall**. That allocation is removed from overtime pay, so it is not paid twice. Unlocked allocations can be cancelled with an audit reason.
 
 Generate a draft, review it, approve it and lock it. Record payment only after money has actually been paid. The payment creates one linked finance expense, including on retries. The payslip and expense link to one another. Locked history cannot be recalculated or edited; approved corrections go into a later period.
+
+CSV export includes every pay component and safely preserves names containing quotes, commas and Unicode. Print / Save PDF prints only the payslip, including its draft/shadow and payment status.
 
 Employees can view only their permitted payslips. Salary settings, approval and payment recording remain founder controls. A shadow calculation cannot record payments.
 
 ## Release acceptance
 
 Synthetic service regressions and selected browser journeys are recorded in `CONNECTED_AGENCY_IMPLEMENTATION.md`. They do not certify every historical record, every device or every legacy screen. Live mailbox delivery, physical NFC acceptance and actual payroll configuration require owner acceptance in the intended environment. WhatsApp and Ollama retain their separately reported readiness.
+
+## Local Ollama and WhatsApp
+
+Reports → Local AI Worker shows recent job activity; an idle worker without a recent job is not proof of a missing model. The local qwen3.5:4b model and a synthetic lead-summary/approval journey passed on 1 December 2026. No production worker connection or automatic customer-data processing was enabled. Keep the laptop worker running with its approved private configuration when you intend it to process CRM jobs; summaries become notes only after founder review.
+
+WhatsApp remains isolated until the official provider account, test number and an approved recipient are available. A simulated-provider status does not mean live delivery has been verified.

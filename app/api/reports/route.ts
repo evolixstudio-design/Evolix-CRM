@@ -15,7 +15,7 @@ export async function GET() {
       success: true,
       data: result.data,
       role: result.role,
-    });
+    },{headers:{'Cache-Control':'private, no-store'}});
   } catch (error) {
     return handleApiError(error);
   }

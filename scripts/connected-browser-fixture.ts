@@ -14,6 +14,11 @@ async function main(){
   const payments=await prisma.payment.findMany({where:{recordedById:{in:ids}},select:{id:true}});
   const tasks=await prisma.task.findMany({where:{projectId:{in:projectIds}},select:{id:true}});
   const entities=[...projectIds,...tasks.map(t=>t.id),...payments.map(p=>p.id)];
+  const runs=await prisma.payrollRun.findMany({where:{createdById:{in:ids}},select:{id:true}});
+  await prisma.expense.deleteMany({where:{recordedById:{in:ids}}});
+  await prisma.payrollAdjustment.deleteMany({where:{createdById:{in:ids}}});
+  await prisma.payrollRun.deleteMany({where:{id:{in:runs.map(run=>run.id)}}});
+  await prisma.workCalendarException.deleteMany({where:{approvedById:{in:ids}}});await prisma.workCalendarVersion.deleteMany({where:{approvedById:{in:ids}}});
   await prisma.notification.deleteMany({where:{OR:[{userId:{in:ids}},{entityId:{in:entities}}]}});
   await prisma.noteAttachment.deleteMany({where:{uploadedById:{in:ids}}});
   await prisma.site.deleteMany({where:{createdById:{in:ids}}});await prisma.credentialRegistry.deleteMany({where:{createdById:{in:ids}}});
@@ -36,4 +41,4 @@ async function main(){
  await prisma.projectMember.create({data:{projectId:project.id,userId:staff,role:'MEMBER'}});
  writeFileSync(manifest,JSON.stringify({users:[founder,staff],email,clientId:client.id,projectId:project.id}));console.log('Synthetic browser accounts and linked records prepared.');
 }
-main().catch(()=>{console.error('Synthetic browser fixture setup failed.');process.exitCode=1}).finally(()=>prisma.$disconnect());
+main().catch(error=>{console.error('Synthetic browser fixture operation failed: '+String(error?.code||'UNKNOWN')+' '+String(error?.meta?.field_name||error?.meta?.constraint||''));process.exitCode=1}).finally(()=>prisma.$disconnect());

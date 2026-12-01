@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import { BentoStatCard } from "@/components/ui/bento-card";
 import { CredentialListTable } from "@/components/credentials/credential-list-table";
 import { CredentialFormModal } from "@/components/credentials/credential-form-modal";
@@ -17,7 +18,8 @@ import { AuthUser } from "@/types";
 
 export default function CredentialsPage() {
   const [deepLinkError,setDeepLinkError]=React.useState('');
-  React.useEffect(()=>{const c=new AbortController();const id=new URLSearchParams(location.search).get('credentialId');if(id)fetch('/api/credentials/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked account.');setSelectedCredential(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[]);
+  const linkedRecord=useRecordLink('credentialId');
+  React.useEffect(()=>{const c=new AbortController();const id=linkedRecord.id;if(!id){setIsDetailDrawerOpen(false);return}if(id)fetch('/api/credentials/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked account.');setSelectedCredential(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[linkedRecord.id]);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [credentials, setCredentials] = React.useState<any[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
@@ -295,7 +297,7 @@ export default function CredentialsPage() {
       <CredentialDetailDrawer
         isOpen={isDetailDrawerOpen}
         onClose={() => {
-          setIsDetailDrawerOpen(false);
+          setIsDetailDrawerOpen(false);if(linkedRecord.id)linkedRecord.clear();
           setSelectedCredential(null);
         }}
         credential={selectedCredential}

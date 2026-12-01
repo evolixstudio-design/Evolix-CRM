@@ -1,3 +1,5 @@
+import {assertSameOrigin} from '@/lib/http/same-origin';
+import {readBoundedJson} from '@/lib/http/read-bounded-json';
 import { NextResponse } from "next/server";
 import { requireCoFounder } from "@/lib/permissions";
 import { getPayments, createPayment } from "@/lib/services/finance.service";
@@ -33,7 +35,8 @@ export async function POST(req: Request) {
   try {
     const user = await requireCoFounder();
 
-    const body = await req.json();
+    assertSameOrigin(req);
+    const body = await readBoundedJson(req,16000);
     const validation = paymentCreateSchema.safeParse(body);
 
     if (!validation.success) {

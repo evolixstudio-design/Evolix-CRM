@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import { Plus, FolderKanban, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -94,9 +95,10 @@ export default function ProjectsPage() {
     fetchProjects();
   }, [fetchProjects]);
 
+  const linkedRecord=useRecordLink('projectId');
   React.useEffect(() => {
-    const projectId = new URLSearchParams(window.location.search).get("projectId");
-    if (!projectId) return;
+    const projectId = linkedRecord.id;
+    if (!projectId) {setIsDetailsOpen(false);return;}
     const controller = new AbortController();
     fetch(`/api/projects/${encodeURIComponent(projectId)}`, { signal: controller.signal })
       .then(async (response) => {
@@ -108,7 +110,7 @@ export default function ProjectsPage() {
         if (error.name !== "AbortError") setToast({ type: "error", title: "Project unavailable", message: error.message });
       });
     return () => controller.abort();
-  }, []);
+  }, [linkedRecord.id]);
 
   const handleResetFilters = () => {
     setSearch("");
@@ -355,7 +357,7 @@ export default function ProjectsPage() {
       {/* Project Details Modal */}
       <ProjectDetailsModal
         isOpen={isDetailsOpen}
-        onClose={() => setIsDetailsOpen(false)}
+        onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         project={selectedProjectDetails}
         allTeamMembers={teamMembers}
         userRole={userRole}

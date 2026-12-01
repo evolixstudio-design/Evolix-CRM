@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import Link from "next/link";
 import {
   FileText,
@@ -29,7 +30,8 @@ import { QuotationItem, QuotationStatus } from "@/types/quotation";
 import { formatDate } from "@/lib/utils";
 
 export default function QuotationsPage() {
-  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('quotationId');if(!id)return;const c=new AbortController();fetch('/api/quotations/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open quotation.');setSelectedQuotation(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
+  const linkedRecord=useRecordLink('quotationId');
+  React.useEffect(()=>{const id=linkedRecord.id;if(!id){setIsDetailsOpen(false);return;}const c=new AbortController();fetch('/api/quotations/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open quotation.');setSelectedQuotation(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[linkedRecord.id]);
   const [quotations, setQuotations] = React.useState<QuotationItem[]>([]);
   const [leads, setLeads] = React.useState<any[]>([]);
   const [convertedProject, setConvertedProject] = React.useState<{ id: string; name: string; recurring?:boolean } | null>(null);
@@ -532,7 +534,7 @@ export default function QuotationsPage() {
 
       <QuotationDetailsModal
         isOpen={isDetailsOpen}
-        onClose={() => setIsDetailsOpen(false)}
+        onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         quotation={selectedQuotation}
         onStatusChange={handleStatusChange}
         onConvertToProject={handleConvertToProject}

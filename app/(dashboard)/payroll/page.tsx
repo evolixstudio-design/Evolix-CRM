@@ -3,6 +3,11 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
+import type {Payslip} from '@/types/payroll';
+import {PayslipPrintDocument} from '@/components/payroll/payslip-print-document';
+import {agencySetupDefaults} from '@/lib/workflows/agency-policy';
+import {downloadCsv} from "@/lib/utils/csv";
 import Link from "next/link";
 import {BacklogOffsetPanel} from '@/components/payroll/backlog-offset-panel';
 import {WorkCalendarPanel} from '@/components/payroll/work-calendar-panel';
@@ -86,47 +91,13 @@ interface PayrollRun {
   payslips?: Payslip[];
 }
 
-interface Payslip {
-  id: string;
-  payrollRunId: string;
-  userId: string;
-  baseSalary: string | number;
-  hra: string | number;
-  specialAllowance: string | number;
-  otherAllowances: string | number;
-  grossEarnings: string | number;
-  scheduledDays: number;
-  presentDays: string | number;
-  halfDays: string | number;
-  paidLeaveDays: string | number;
-  unpaidLeaveDays: string | number;
-  payableDays: string | number;
-  unpaidAbsenceDeduction: string | number;
-  pfDeduction: string | number;
-  ptDeduction: string | number;
-  tdsDeduction: string | number;
-  otherDeductions: string | number;
-  totalDeductions: string | number;
-  netSalary: string | number;
-  paymentStatus: "UNPAID" | "PROCESSING" | "PAID";
-  paymentMethod?: string | null;
-  paymentReference?: string | null;
-  payrollRun?: { month: number; year: number };
-  user?: {
-    id: string;
-    name: string;
-    email: string;
-    role: string;
-    department?: string | null;
-  };
-}
 
 export default function PayrollPage() {
   const currentPeriod=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
   const [selectedMonth,setSelectedMonth]=React.useState(Number(currentPeriod.slice(5,7)));
   const [selectedYear,setSelectedYear]=React.useState(Number(currentPeriod.slice(0,4)));
   const [runShadow,setRunShadow]=React.useState(true);
-  const [employmentStart,setEmploymentStart]=React.useState(''),[employmentEnd,setEmploymentEnd]=React.useState(''),[salaryProration,setSalaryProration]=React.useState('UNCONFIGURED'),[deductionProration,setDeductionProration]=React.useState('UNCONFIGURED'),[paidLeaveQuota,setPaidLeaveQuota]=React.useState(''),[salaryShadow,setSalaryShadow]=React.useState(true);
+  const [employmentStart,setEmploymentStart]=React.useState(''),[employmentEnd,setEmploymentEnd]=React.useState(''),[salaryProration,setSalaryProration]=React.useState('UNCONFIGURED'),[deductionProration,setDeductionProration]=React.useState('UNCONFIGURED'),[paidLeaveQuota,setPaidLeaveQuota]=React.useState(String(agencySetupDefaults.paidLeaveMonthlyQuota)),[salaryShadow,setSalaryShadow]=React.useState(true);
   const [currentUser, setCurrentUser] = React.useState<any>(null);
   const [activeTab, setActiveTab] = React.useState<"RUNS" | "SETTINGS" | "RECONCILIATION" | "MY_PAYSLIPS">("RUNS");
   const [runs, setRuns] = React.useState<PayrollRun[]>([]);
@@ -158,8 +129,8 @@ export default function PayrollPage() {
 
   const openNewSalarySetting = () => {
     setSelectedSettingUser(""); setFormBaseSalary("0"); setFormHra("0"); setFormSpecialAllowance("0");
-    setEmploymentStart('');setEmploymentEnd('');setSalaryProration('UNCONFIGURED');setDeductionProration('UNCONFIGURED');setPaidLeaveQuota('');setSalaryShadow(true);
-    setFormScheduledDays(26); setFormCalculationBasis("FIXED_26_DAYS");
+    setEmploymentStart('');setEmploymentEnd('');setSalaryProration('UNCONFIGURED');setDeductionProration('UNCONFIGURED');setPaidLeaveQuota(String(agencySetupDefaults.paidLeaveMonthlyQuota));setSalaryShadow(true);
+    setFormScheduledDays(26); setFormCalculationBasis("WORKING_DAYS");
     setFormEffectiveDate(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
     setFormPfDeduction(false); setFormPtDeduction(false); setFormPfRate("12"); setFormPtAmount("200");
     setFormTdsDeduction("0"); setFormReason(""); setIsSalaryModalOpen(true);
@@ -168,7 +139,9 @@ export default function PayrollPage() {
   // Detailed Payslip Modal
   const [inspectPayslip, setInspectPayslip] = React.useState<Payslip | null>(null);
   const [linkedExpenseId,setLinkedExpenseId]=React.useState(''),[payslipLinkError,setPayslipLinkError]=React.useState('');
-  React.useEffect(()=>{const id=new URLSearchParams(window.location.search).get('payslipId');if(!id)return;const c=new AbortController();fetch('/api/payroll/payslips/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open payslip.');setInspectPayslip(j.data)}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[]);
+  const payslipLink=useRecordLink('payslipId');
+  const [payslipAttempt,setPayslipAttempt]=React.useState(0);
+  React.useEffect(()=>{const id=payslipLink.id;if(!id){setInspectPayslip(null);setPayslipLinkError('');return}setPayslipLinkError('');const c=new AbortController();fetch('/api/payroll/payslips/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open payslip.');setInspectPayslip(j.data)}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[payslipLink.id,payslipAttempt]);
   React.useEffect(()=>{setLinkedExpenseId('');if(!inspectPayslip?.id)return;const c=new AbortController();fetch('/api/payroll/payslips/'+inspectPayslip.id,{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not load linked finance record.');setLinkedExpenseId(j.data.expense?.id||'')}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[inspectPayslip?.id]);
 
 
@@ -400,11 +373,12 @@ export default function PayrollPage() {
       "Total Deductions",
       "Net Salary",
       "Payment Status",
+      "Other Allowances", "Overtime Pay", "Other Deductions", "Reviewed Backlog Credit", "Payable Days", "Paid Leave Days", "Run Status", "Shadow Calculation",
     ];
 
     const rows = selectedRun.payslips.map((p) => [
-      `"${p.user?.name || ""}"`,
-      `"${p.user?.email || ""}"`,
+      p.user?.name || "",
+      p.user?.email || "",
       p.grossEarnings,
       p.scheduledDays,
       p.presentDays,
@@ -417,20 +391,15 @@ export default function PayrollPage() {
       p.totalDeductions,
       p.netSalary,
       p.paymentStatus,
+      p.otherAllowances, p.overtimePay||0, p.otherDeductions, p.backlogAdjustmentAmount||0, p.payableDays, p.paidLeaveDays, selectedRun.status, selectedRun.isShadowMode,
     ]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `payroll_${selectedRun.month}_${selectedRun.year}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`payroll_${selectedRun.month}_${selectedRun.year}.csv`, [headers, ...rows]);
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
+      {payslipLinkError&&<div role="alert" className="text-sm text-red-700"><p>{payslipLinkError}</p><Button variant="outline" onClick={()=>setPayslipAttempt(value=>value+1)}>Retry payslip</Button><Button variant="ghost" onClick={()=>payslipLink.clear()}>Close linked payslip</Button></div>}
       {/* Top Header */}
       <div className="flex flex-wrap items-end gap-3"><label className="text-sm">Month<select aria-label="Month" className="block rounded border p-2" value={selectedMonth} onChange={e=>{setSelectedMonth(Number(e.target.value));setReconciliation(null)}}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2020,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="text-sm">Year<input className="block w-24 rounded border p-2" type="number" min={2020} max={2050} value={selectedYear} onChange={e=>{setSelectedYear(Number(e.target.value));setReconciliation(null)}}/></label>{currentUser?.role==='CO_FOUNDER'&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={runShadow} onChange={e=>setRunShadow(e.target.checked)}/>Shadow calculation (no payment recording)</label>}</div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -554,10 +523,10 @@ export default function PayrollPage() {
                   Monthly Runs
                 </h3>
                 {runs.map((r) => (
-                  <div
+                  <button type="button"
                     key={r.id}
                     onClick={() => loadRunDetails(r.id)}
-                    className={`p-4 rounded-2xl border cursor-pointer transition-all ${
+                    className={`w-full text-left p-4 rounded-2xl border cursor-pointer transition-all ${
                       selectedRun?.id === r.id
                         ? "bg-stone-900 text-white border-stone-900 shadow-md"
                         : "bg-white text-stone-900 border-stone-200 hover:border-amber-300 shadow-xs"
@@ -588,7 +557,7 @@ export default function PayrollPage() {
                         ★ Shadow Mode Simulation
                       </span>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
 
@@ -733,7 +702,7 @@ export default function PayrollPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => setInspectPayslip({ ...slip, payrollRun: { month: selectedRun.month, year: selectedRun.year } })}
+                                  onClick={() => setInspectPayslip({ ...slip, payrollRun: { month: selectedRun.month, year: selectedRun.year, status:selectedRun.status, isShadowMode:selectedRun.isShadowMode } })}
                                   className="text-xs h-7 px-2 font-medium text-stone-600 hover:text-stone-900"
                                 >
                                   <Eye className="h-3.5 w-3.5 mr-1" />
@@ -1131,11 +1100,12 @@ export default function PayrollPage() {
         </form>
       </Modal>
 
+      {inspectPayslip&&<PayslipPrintDocument payslip={inspectPayslip}/>}
       {/* MODAL: DETAILED PAYSLIP INSPECTION & PRINT */}
       <Modal
         isOpen={!!inspectPayslip}
-        onClose={() => setInspectPayslip(null)}
-        title="Official Payslip Record"
+        onClose={() => {setInspectPayslip(null);if(payslipLink.id)payslipLink.clear()}}
+        title="Payslip"
       >
         {inspectPayslip && (
           <div className="space-y-5 print:p-0">
@@ -1176,6 +1146,8 @@ export default function PayrollPage() {
               </div>
             </div>
 
+            {inspectPayslip.payrollRun?.isShadowMode&&<p className="text-sm text-amber-800">Shadow calculation — payment recording is disabled.</p>}
+            {inspectPayslip.payrollRun?.status&&<p className="text-sm">Payroll status: {inspectPayslip.payrollRun.status}</p>}
             {/* Earnings & Deductions Breakdown */}
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div className="space-y-2">
@@ -1192,6 +1164,8 @@ export default function PayrollPage() {
                   <span>Special Allowance</span>
                   <span>₹{Number(inspectPayslip.specialAllowance).toLocaleString("en-IN")}</span>
                 </div>
+                <div className="flex justify-between text-stone-600"><span>Other allowances / adjustments</span><span>₹{Number(inspectPayslip.otherAllowances||0).toLocaleString('en-IN')}</span></div>
+                <div className="flex justify-between text-stone-600"><span>Overtime pay</span><span>₹{Number(inspectPayslip.overtimePay||0).toLocaleString('en-IN')}</span></div>
                 <div className="flex justify-between font-bold text-stone-900 pt-1 border-t border-stone-100">
                   <span>Gross Earnings</span>
                   <span>₹{Number(inspectPayslip.grossEarnings).toLocaleString("en-IN")}</span>
@@ -1216,6 +1190,7 @@ export default function PayrollPage() {
                   <span>TDS</span>
                   <span>₹{Number(inspectPayslip.tdsDeduction).toLocaleString("en-IN")}</span>
                 </div>
+                <div className="flex justify-between text-stone-600"><span>Other reviewed deductions</span><span>₹{Number(inspectPayslip.otherDeductions||0).toLocaleString('en-IN')}</span></div>
                 <div className="flex justify-between font-bold text-rose-700 pt-1 border-t border-stone-100">
                   <span>Total Deductions</span>
                   <span>₹{Number(inspectPayslip.totalDeductions).toLocaleString("en-IN")}</span>
@@ -1227,7 +1202,7 @@ export default function PayrollPage() {
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider block">Net Take-Home Salary</span>
-                <span className="text-[10px] text-emerald-700">Calculated via Decimal precision arithmetic</span>
+                <span className="text-[10px] text-emerald-700">Overtime and reviewed adjustments included</span>
               </div>
               <span className="text-xl font-black text-emerald-800">
                 ₹{Number(inspectPayslip.netSalary).toLocaleString("en-IN")}
@@ -1245,7 +1220,7 @@ export default function PayrollPage() {
               </Button>
               <Button
                 size="sm"
-                onClick={() => setInspectPayslip(null)}
+                onClick={() => {setInspectPayslip(null);if(payslipLink.id)payslipLink.clear()}}
                 className="text-xs rounded-xl bg-stone-900 text-white"
               >
                 Close

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {Prisma} from '@prisma/client';
+import {prisma} from '../lib/db/prisma';
+import type {AuthUser} from '../types';
+import {getReportsData} from '../lib/services/report.service';
+import {searchRecords} from '../lib/services/search.service';
+import {getUserNotifications,markNotificationAsRead} from '../lib/services/notification.service';
+import {recordHref,notificationHref} from '../lib/navigation/record-links';
+import {getClientById,getClients} from '../lib/services/client.service';
+import {getProjectById} from '../lib/services/project.service';
+import {createExpense,updateExpense} from '../lib/services/finance.service';
+import {agencySetupDefaults} from '../lib/workflows/agency-policy';
+import {calendarDay,calendarRules} from '../lib/workflows/work-calendar';
+import {serializeCsv} from '../lib/utils/csv';
+
+async function main(){
+ assert.equal(process.env.APP_ENV,'staging');assert.equal(process.env.EVOLIX_TEST_BRANCH_ID,'br-noisy-wildflower-azosc1ga');assert.equal(new URL(process.env.DATABASE_URL!).searchParams.get('options'),'endpoint=ep-crimson-smoke-azv4sypr');
+ assert.equal(recordHref('TASK','a b'),'/tasks?taskId=a%20b');assert.equal(recordHref('PROJECT','id'),'/projects?projectId=id');assert.equal(recordHref('LEAD','id'),'/leads?leadId=id');assert.equal(recordHref('UNKNOWN','id'),null);
+ for(const actionUrl of ['javascript:alert(1)','//outside.invalid','/\\outside.invalid','/\r\nmalformed'])assert.equal(notificationHref({actionUrl,entityType:'TASK',entityId:'id'}),'/tasks?taskId=id');
+ assert.equal(serializeCsv([['name','value'],['A "quote",#\nउ','=1+1'],[-12.5,null]]),'\uFEFF"name","value"\r\n"A ""quote"",#\nउ","\'=1+1"\r\n"-12.5",""');
+ const rules=calendarRules.parse({weekdays:agencySetupDefaults.weekdays,shiftStart:agencySetupDefaults.shiftStart,shiftEnd:agencySetupDefaults.shiftEnd,deductionMode:'REVIEWED_DAYS'});
+ const monthDays=(year:number,month:number)=>Array.from({length:new Date(Date.UTC(year,month,0)).getUTCDate()},(_,i)=>calendarDay(`${year}-${String(month).padStart(2,'0')}-${String(i+1).padStart(2,'0')}`,rules));
+ assert.equal(monthDays(2026,2).filter(day=>day.working).length,24);assert.equal(monthDays(2026,3).filter(day=>!day.working).length,5);assert.equal(calendarDay('2026-12-01',rules).requiredMinutes,600);assert.equal(agencySetupDefaults.paidLeaveMonthlyQuota,2);
+ const key='Synthetic legacy '+randomUUID();const founder=randomUUID(),staff=randomUUID(),outside=randomUUID();const ids=[founder,staff,outside];const clients:string[]=[];
+ const actor=(id:string,role:AuthUser['role']):AuthUser=>({id,role,isActive:true,name:key,email:`legacy-${id}@example.invalid`,avatarUrl:null});
+ try{
+  await prisma.user.createMany({data:ids.map((id,i)=>({id,name:key,email:`legacy-${id}@example.invalid`,passwordHash:'unusable-synthetic-hash',role:i===0?'CO_FOUNDER':'EMPLOYEE'}))});
+  const before=await getReportsData(actor(founder,'CO_FOUNDER'));assert.equal(before.role,'CO_FOUNDER');if(before.role!=='CO_FOUNDER')throw Error('Founder report missing');
+  const client=await prisma.client.create({data:{name:key}});clients.push(client.id);
+  const privateClient=await prisma.client.create({data:{name:key+' private'}});clients.push(privateClient.id);
+  const archivedClient=await prisma.client.create({data:{name:key+' archived',isArchived:true}});clients.push(archivedClient.id);
+  const project=await prisma.project.create({data:{name:key,clientId:client.id,ownerId:founder,serviceType:'BRANDING'}});
+  const privateProject=await prisma.project.create({data:{name:key+' private',clientId:privateClient.id,ownerId:outside,serviceType:'BRANDING'}});
+  await prisma.project.create({data:{name:key+' archived',clientId:client.id,ownerId:founder,serviceType:'BRANDING',isArchived:true}});
+  await prisma.projectMember.create({data:{projectId:project.id,userId:staff}});
+  const task=await prisma.task.create({data:{title:key,projectId:project.id,clientId:client.id,createdById:founder,assignedInternId:staff,status:'SUBMITTED'}});
+  await prisma.task.create({data:{title:key+' private',projectId:privateProject.id,clientId:privateClient.id,createdById:founder,assignedToId:outside,status:'ASSIGNED'}});
+  await prisma.task.create({data:{title:key+' archived',projectId:project.id,clientId:client.id,createdById:founder,assignedInternId:staff,isArchived:true,status:'COMPLETED'}});
+  await prisma.lead.createMany({data:[{name:key,source:'OTHER',assignedToId:founder},{name:key+' archived',source:'OTHER',assignedToId:founder,isArchived:true}]});
+  const invoice=await prisma.invoice.create({data:{invoiceNumber:'SYN-'+randomUUID(),clientId:client.id,projectId:project.id,createdById:founder,subtotal:100,totalAmount:100,status:'SENT'}});
+  for(const data of [{amount:'10.10',status:'PARTIAL' as const},{amount:'20.20',status:'PAID' as const},{amount:'999',status:'PAID' as const,isArchived:true},{amount:'888',status:'PAID' as const,isReversed:true}])await prisma.payment.create({data:{clientId:client.id,projectId:project.id,invoiceId:invoice.id,recordedById:founder,paymentDate:new Date(),method:'BANK_TRANSFER',...data}});
+  for(const data of [{amount:'5.05'},{amount:'9',isArchived:true},{amount:'7',isReversed:true}])await prisma.expense.create({data:{projectId:project.id,recordedById:founder,category:'OTHER',description:key,expenseDate:new Date(),...data}});
+  const after=await getReportsData(actor(founder,'CO_FOUNDER'));if(after.role!=='CO_FOUNDER')throw Error('Founder report missing');
+  const delta=(a:number,b:number)=>new Prisma.Decimal(a).minus(b).toFixed(2);
+  assert.equal(delta(after.data.financials.revenue,before.data.financials.revenue),'30.30');assert.equal(delta(after.data.financials.expenses,before.data.financials.expenses),'5.05');assert.equal(delta(after.data.financials.pendingPayments,before.data.financials.pendingPayments),'69.70');
+  assert.equal(after.data.clients.totalClients-before.data.clients.totalClients,2);assert.equal(after.data.projects.totalProjects-before.data.projects.totalProjects,2);assert.equal(after.data.tasks.totalTasks-before.data.tasks.totalTasks,2);assert.equal(after.data.sales.totalLeads-before.data.sales.totalLeads,1);
+  const clientDetail=await getClientById(actor(founder,'CO_FOUNDER'),client.id);assert.equal(clientDetail.financials?.totalPayments,30.3);
+  const clientList=await getClients(actor(founder,'CO_FOUNDER'),{search:key});assert.equal(clientList.clients.find(c=>c.id===client.id)?.financials?.totalPayments,30.3);
+  const expenseInput={projectId:project.id,description:key,category:'Other',amount:1,expenseDate:new Date().toISOString()};
+  await assert.rejects(()=>createExpense(actor(founder,'CO_FOUNDER'),{...expenseInput,clientId:privateClient.id}));
+  const linkedExpense=await createExpense(actor(founder,'CO_FOUNDER'),expenseInput);assert.equal(linkedExpense.clientId,client.id);
+  await assert.rejects(()=>updateExpense(actor(founder,'CO_FOUNDER'),linkedExpense.id,{clientId:privateClient.id}));
+  await prisma.expense.update({where:{id:linkedExpense.id},data:{isReversed:true}});await assert.rejects(()=>updateExpense(actor(founder,'CO_FOUNDER'),linkedExpense.id,{amount:2}));
+  const phase=await prisma.projectPhase.create({data:{projectId:project.id,name:'Synthetic decimal receipt phase',amount:'0.80'}});
+  await prisma.payment.createMany({data:['0.10','0.70'].map(amount=>({clientId:client.id,projectId:project.id,phaseId:phase.id,recordedById:founder,paymentDate:new Date(),method:'BANK_TRANSFER' as const,status:'PARTIAL' as const,amount}))});
+  const projectDetail=await getProjectById(actor(founder,'CO_FOUNDER'),project.id);const paidPhase=projectDetail.phases?.find(p=>p.id===phase.id);assert.equal(paidPhase?.amountPending,0);assert.equal(paidPhase?.paymentStatus,'PAID');
+  const employee=await getReportsData(actor(staff,'EMPLOYEE'));assert.ok(!('financials' in employee.data));assert.equal('pendingTasks' in employee.data?employee.data.pendingTasks:-1,1);
+  const found=await searchRecords(staff,{q:key});assert.ok(found.some(r=>r.id===task.id));assert.ok(found.some(r=>r.id===project.id));assert.ok(found.every(r=>!r.name.includes('private')&&!r.name.includes('archived')&&!['CLIENT','LEAD'].includes(r.kind)));assert.ok(found.every(r=>!('contractValue' in r)));
+  assert.ok((await searchRecords(founder,{q:key})).some(r=>r.kind==='LEAD'));assert.ok((await searchRecords(founder,{q:key})).some(r=>r.kind==='CLIENT'));await assert.rejects(()=>searchRecords(founder,{q:'a'}));await assert.rejects(()=>searchRecords(founder,{q:key,role:'CO_FOUNDER'}));
+  const own=await prisma.notification.create({data:{userId:staff,type:'TASK_ASSIGNED',title:key,message:key,entityType:'TASK',entityId:task.id}});const other=await prisma.notification.create({data:{userId:outside,type:'SYSTEM',title:key,message:key}});
+  await markNotificationAsRead(actor(staff,'EMPLOYEE'),other.id);assert.equal((await prisma.notification.findUniqueOrThrow({where:{id:other.id}})).isRead,false);await markNotificationAsRead(actor(staff,'EMPLOYEE'),own.id);assert.equal((await getUserNotifications(actor(staff,'EMPLOYEE'))).unreadCount,0);
+  await prisma.user.update({where:{id:founder},data:{role:'EMPLOYEE'}});assert.ok(!('financials' in (await getReportsData(actor(founder,'CO_FOUNDER'))).data));
+  await prisma.user.update({where:{id:staff},data:{isActive:false}});await assert.rejects(()=>getReportsData(actor(staff,'EMPLOYEE')));await assert.rejects(()=>searchRecords(staff,{q:key}));
+  console.log('PASS role-scoped global search/current record links, notification ownership, quoted Unicode/formula-safe CSV, employee reports, archived/reversed exclusions, partial receipt totals and fresh-role authorization.');
+ }finally{
+  await prisma.activityLog.deleteMany({where:{userId:{in:ids}}});await prisma.notification.deleteMany({where:{userId:{in:ids}}});await prisma.payment.deleteMany({where:{recordedById:{in:ids}}});await prisma.expense.deleteMany({where:{recordedById:{in:ids}}});await prisma.invoice.deleteMany({where:{createdById:{in:ids}}});await prisma.task.deleteMany({where:{createdById:{in:ids}}});await prisma.project.deleteMany({where:{clientId:{in:clients}}});await prisma.lead.deleteMany({where:{assignedToId:{in:ids}}});await prisma.client.deleteMany({where:{id:{in:clients}}});await prisma.user.deleteMany({where:{id:{in:ids}}});
+ }
+}
+main().catch(error=>{console.error('Legacy regression failed: '+String(error instanceof Error?error.message:error).slice(0,500));process.exitCode=1}).finally(()=>prisma.$disconnect());

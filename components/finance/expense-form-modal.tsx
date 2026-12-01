@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {LookupSelect} from "@/components/ui/lookup-select";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -15,8 +16,6 @@ export interface ExpenseFormModalProps {
   onClose: () => void;
   onSubmit: (formData: any) => Promise<void>;
   expense?: ExpenseItem | null;
-  clients: { id: string; name: string }[];
-  projects: { id: string; name: string }[];
   isLoading?: boolean;
 }
 
@@ -25,11 +24,11 @@ export function ExpenseFormModal({
   onClose,
   onSubmit,
   expense,
-  clients,
-  projects,
   isLoading = false,
 }: ExpenseFormModalProps) {
   const isEditing = Boolean(expense);
+  const saving=React.useRef(false);
+  const [isSaving,setIsSaving]=React.useState(false);
 
   const [description, setDescription] = React.useState("");
   const [category, setCategory] = React.useState("Software");
@@ -74,7 +73,7 @@ export function ExpenseFormModal({
       setDescription(expense.description || "");
       setCategory(expense.category || "Software");
       setAmount(expense.amount !== undefined ? String(expense.amount) : "");
-      setExpenseDate(expense.expenseDate ? expense.expenseDate.split("T")[0] : "");
+      setExpenseDate(expense.expenseDate ? new Date(expense.expenseDate).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}) : "");
       setVendor(expense.vendor || "");
       setPaymentMethod(expense.paymentMethod || "");
       setProjectId(expense.projectId || "");
@@ -84,7 +83,7 @@ export function ExpenseFormModal({
       setDescription("");
       setCategory("Software");
       setAmount("");
-      setExpenseDate(new Date().toISOString().split("T")[0]);
+      setExpenseDate(new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}));
       setVendor("");
       setPaymentMethod("");
       setProjectId("");
@@ -105,6 +104,7 @@ export function ExpenseFormModal({
 
   const handleCreateCategory = async (e: React.MouseEvent) => {
     e.preventDefault();
+    if(saving.current)return;
     const name = newCategoryName.trim();
     if (!name) return;
 
@@ -138,6 +138,7 @@ export function ExpenseFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(saving.current)return;
     const payload = {
       description,
       category,
@@ -149,7 +150,9 @@ export function ExpenseFormModal({
       clientId: clientId || null,
       notes: notes || null,
     };
-    await onSubmit(payload);
+    saving.current=true;setIsSaving(true);
+    try{await onSubmit(payload);}finally{saving.current=false;setIsSaving(false)}
+
   };
 
   // Build category options for Select
@@ -266,22 +269,9 @@ export function ExpenseFormModal({
             ]}
           />
 
-          <Select
-            label="Associated Project"
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            placeholder="No Project"
-            options={projects.map((p) => ({ label: p.name, value: p.id }))}
-          />
+          <LookupSelect kind="projects" label="Associated project" clientId={clientId||undefined} value={projectId} initialLabel={expense?.project?.name} onChange={(id,item)=>{setProjectId(id);if(item?.clientId)setClientId(item.clientId)}}/>
         </div>
-
-        <Select
-          label="Associated Client"
-          value={clientId}
-          onChange={(e) => setClientId(e.target.value)}
-          placeholder="No Client"
-          options={clients.map((c) => ({ label: c.name, value: c.id }))}
-        />
+        <LookupSelect kind="clients" label="Associated client" value={clientId} initialLabel={expense?.client?.name} onChange={id=>{setClientId(id);setProjectId('')}}/>
 
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-slate-700">Notes</label>
@@ -304,11 +294,11 @@ export function ExpenseFormModal({
         )}
 
         <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-100">
-          <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isLoading}>
+          <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isLoading||isSaving}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" type="submit" disabled={isLoading}>
-            {isLoading ? "Saving..." : isEditing ? "Update Expense" : "Record Expense"}
+          <Button variant="primary" size="sm" type="submit" disabled={isLoading||isSaving}>
+            {isLoading||isSaving ? "Saving..." : isEditing ? "Update Expense" : "Record Expense"}
           </Button>
         </div>
       </form>

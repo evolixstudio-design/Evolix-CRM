@@ -74,10 +74,11 @@ Generate the structured JSON summary now.`;
   }
 
   const raw = inference.data;
+  if(!raw||typeof raw.summary!=="string"||!raw.summary.trim())return {success:false,error:"The model did not return a usable lead summary. No note was saved."};
 
   // Defensive normalization
   const normalized: LeadSummaryResult = {
-    summary: typeof raw.summary === "string" && raw.summary.trim() ? raw.summary.trim() : "Lead summary generated.",
+    summary: raw.summary.trim(),
     customerRequirements: Array.isArray(raw.customerRequirements)
       ? raw.customerRequirements.filter((x: any) => typeof x === "string")
       : [],

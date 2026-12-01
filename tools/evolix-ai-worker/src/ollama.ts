@@ -8,7 +8,7 @@ export class OllamaClient {
   constructor(customBaseUrl?: string, customModel?: string) {
     this.baseUrl = (customBaseUrl || config.ollamaBaseUrl).replace(/\/$/, "");
     this.model = customModel || config.ollamaModel;
-    this.timeoutMs = Math.max(config.requestTimeoutSeconds * 1000, 300000); // 5-minute timeout for deep speech analysis
+    this.timeoutMs = Math.max(config.requestTimeoutSeconds * 1000, 1000);
   }
 
   /**
@@ -16,13 +16,10 @@ export class OllamaClient {
    */
   public async verifyModel(): Promise<{ ok: boolean; models: string[]; message?: string }> {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
 
       const res = await fetch(`${this.baseUrl}/api/tags`, {
-        signal: controller.signal,
+        signal: AbortSignal.timeout(10000),
       });
-      clearTimeout(timer);
 
       if (!res.ok) {
         return {
@@ -59,26 +56,25 @@ export class OllamaClient {
 
   /**
    * Sends a structured chat completion request to Ollama with strict JSON enforcement.
-   * Uses Ollama's /api/chat endpoint with num_ctx: 8192 for full context preservation.
+   * Uses Ollama's /api/generate endpoint and requests final JSON output.
    */
   public async generateStructuredChat(
     systemPrompt: string,
     userPrompt: string
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
       const combinedPrompt = `${systemPrompt}\n\nCRITICAL: Respond ONLY with a valid, well-formed JSON object matching the requested schema. No code fences, no preamble, no markdown.\n\n${userPrompt}`;
 
       const res = await fetch(`${this.baseUrl}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
+        signal: AbortSignal.timeout(this.timeoutMs),
         body: JSON.stringify({
           model: this.model,
           prompt: combinedPrompt,
           stream: false,
+          think: false,
           format: "json",
           options: {
             num_ctx: 8192,
@@ -87,7 +83,6 @@ export class OllamaClient {
         }),
       });
 
-      clearTimeout(timer);
 
       if (!res.ok) {
         const errorText = await res.text().catch(() => "");
@@ -104,17 +99,8 @@ export class OllamaClient {
       };
       let rawContent = (json.response || json.message?.content || "").trim();
 
-      // Defensive fallback if content is empty: check if thinking contains a complete, valid JSON object
-      if (!rawContent && (json.thinking || json.message?.thinking)) {
-        const thinking = json.thinking || json.message?.thinking || "";
-        const match = thinking.match(/\{[\s\S]*\}/);
-        if (match) {
-          rawContent = match[0];
-        }
-      }
-
       if (!rawContent) {
-        return { success: false, error: "Empty response content from Ollama model." };
+        return { success: false, error: "The model returned no final summary. Retry or review the local worker configuration." };
       }
 
       // If wrapped in markdown code fence, strip it
@@ -136,11 +122,11 @@ export class OllamaClient {
         }
         return {
           success: false,
-          error: `Failed to parse model output as JSON: ${parseErr.message}. Output was: ${rawContent.slice(0, 300)}`,
+          error: "The model did not return valid JSON. No summary was saved.",
         };
       }
     } catch (err: any) {
-      if (err.name === "AbortError") {
+      if (err.name === "AbortError" || err.name === "TimeoutError") {
         return {
           success: false,
           error: `Inference timed out after ${this.timeoutMs / 1000} seconds.`,

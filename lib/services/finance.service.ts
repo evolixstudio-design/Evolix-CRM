@@ -14,7 +14,8 @@ import {
   PaginatedPaymentsResponse,
   PaginatedExpensesResponse,
 } from "@/types/finance";
-import { paymentCreateSchema, paymentUpdateSchema } from "@/lib/validation/finance";
+import {z} from "zod";
+import { paymentCreateSchema, paymentUpdateSchema, expenseCreateSchema, expenseUpdateSchema } from "@/lib/validation/finance";
 import { withSequenceRetry } from "@/lib/db/sequence";
 import { ActivityAction, EntityType, PaymentStatus, InvoiceStatus, NotificationType, Prisma } from "@prisma/client";
 
@@ -559,82 +560,41 @@ export async function getExpenseById(user: AuthUser, expenseId: string): Promise
 /**
  * Create expense record (Co-Founder only)
  */
-export async function createExpense(user: AuthUser, data: any) {
-  await requireCoFounder(user);
-
-  const newExpense = await prisma.expense.create({
-    data: {
-      description: data.description,
-      category: data.category,
-      amount: new Prisma.Decimal(data.amount),
-      expenseDate: new Date(data.expenseDate),
-      vendor: data.vendor || null,
-      paymentMethod: data.paymentMethod || null,
-      notes: data.notes || null,
-      projectId: data.projectId || null,
-      clientId: data.clientId || null,
-      recordedById: user.id,
-    },
-    select: { id: true },
-  });
-
-  // Audit Log
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.EXPENSE_CREATED,
-      entityType: EntityType.EXPENSE,
-      entityId: newExpense.id,
-      metadata: { description: data.description, amount: data.amount },
-    },
-  });
-
-  return getExpenseById(user, newExpense.id);
+async function expenseContext(tx:Prisma.TransactionClient,projectId:string|null|undefined,clientId:string|null|undefined){
+ if(projectId){
+  await lockProjectWorkflow(tx,projectId);
+  const project=await tx.project.findFirst({where:{id:projectId,isArchived:false},select:{clientId:true}});
+  if(!project)throw AppError.notFound('Select an active project for this expense.');
+  if(clientId&&clientId!==project.clientId)throw AppError.unprocessableEntity('Expense client must match the linked project.');
+  clientId=project.clientId;
+ }
+ if(clientId&&!await tx.client.findFirst({where:{id:clientId,isArchived:false},select:{id:true}}))throw AppError.notFound('Select an active client for this expense.');
+ return {projectId:projectId||null,clientId:clientId||null};
 }
-
-/**
- * Update expense record (Co-Founder only)
- */
-export async function updateExpense(user: AuthUser, expenseId: string, data: any) {
-  await requireCoFounder(user);
-
-  const existing = await prisma.expense.findUnique({ where: { id: expenseId } });
-  if (!existing) throw AppError.notFound("Expense record not found.");
+export async function createExpense(user:AuthUser,data:unknown){
+ const input=expenseCreateSchema.parse(data);
+ const id=await prisma.$transaction(async tx=>{
+  await workflowActor(tx,user.id,true);const context=await expenseContext(tx,input.projectId,input.clientId);
+  const expense=await tx.expense.create({data:{...input,...context,amount:new Prisma.Decimal(input.amount),expenseDate:new Date(input.expenseDate),recordedById:user.id},select:{id:true}});
+  await tx.activityLog.create({data:{userId:user.id,action:ActivityAction.EXPENSE_CREATED,entityType:EntityType.EXPENSE,entityId:expense.id,metadata:{description:input.description,amount:input.amount}}});
+  return expense.id;
+ },{maxWait:10000,timeout:30000});
+ return getExpenseById(user,id);
+}
+export async function updateExpense(user:AuthUser,expenseId:string,data:unknown){
+ z.string().uuid().parse(expenseId);const input=expenseUpdateSchema.parse(data);
+ await prisma.$transaction(async tx=>{
+  await workflowActor(tx,user.id,true);
+  await tx.$queryRaw`SELECT id FROM expenses WHERE id=${expenseId}::uuid FOR UPDATE`;
+  const existing=await tx.expense.findUnique({where:{id:expenseId}});
+  if(!existing)throw AppError.notFound('Expense record not found.');
   if(existing.payrollPayslipId)throw AppError.conflict('Payroll expenses follow the locked payslip. Use an audited payroll adjustment.');
-
-  const updatePayload: Prisma.ExpenseUpdateInput = {};
-
-  if (data.description !== undefined) updatePayload.description = data.description;
-  if (data.category !== undefined) updatePayload.category = data.category;
-  if (data.amount !== undefined) updatePayload.amount = new Prisma.Decimal(data.amount);
-  if (data.expenseDate !== undefined) updatePayload.expenseDate = new Date(data.expenseDate);
-  if (data.vendor !== undefined) updatePayload.vendor = data.vendor;
-  if (data.paymentMethod !== undefined) updatePayload.paymentMethod = data.paymentMethod;
-  if (data.notes !== undefined) updatePayload.notes = data.notes;
-  if (data.projectId !== undefined) {
-    updatePayload.project = data.projectId ? { connect: { id: data.projectId } } : { disconnect: true };
-  }
-  if (data.clientId !== undefined) {
-    updatePayload.client = data.clientId ? { connect: { id: data.clientId } } : { disconnect: true };
-  }
-
-  await prisma.expense.update({
-    where: { id: expenseId },
-    data: updatePayload,
-  });
-
-  // Audit Log
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.EXPENSE_UPDATED,
-      entityType: EntityType.EXPENSE,
-      entityId: expenseId,
-      metadata: { changes: Object.keys(updatePayload) },
-    },
-  });
-
-  return getExpenseById(user, expenseId);
+  if(existing.isArchived||existing.isReversed)throw AppError.conflict('Preserve archived and reversed expense history.');
+  const context=await expenseContext(tx,input.projectId===undefined?existing.projectId:input.projectId,input.clientId===undefined?existing.clientId:input.clientId);
+  await tx.expense.update({where:{id:expenseId},data:{...input,...context,amount:input.amount===undefined?undefined:new Prisma.Decimal(input.amount),expenseDate:input.expenseDate===undefined?undefined:new Date(input.expenseDate)}});
+  await tx.activityLog.create({data:{userId:user.id,action:ActivityAction.EXPENSE_UPDATED,entityType:EntityType.EXPENSE,entityId:expenseId,metadata:{changes:Object.keys(input)}}});
+ },{maxWait:10000,timeout:30000});
+ return getExpenseById(user,expenseId);
 }
 
 export const DEFAULT_EXPENSE_CATEGORIES = [

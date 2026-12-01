@@ -3,6 +3,10 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import Link from 'next/link';
+import {Modal} from '@/components/ui/modal';
+import {useRecordLink} from '@/components/ui/use-record-link';
+import {formatCurrency,formatDate} from '@/lib/utils';
 import { DollarSign, CreditCard, RefreshCw, Layers, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,12 +52,13 @@ export default function FinancePage() {
   const [expensesSearch, setExpensesSearch] = React.useState("");
 
   // Relation context
-  const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
-  const [projects, setProjects] = React.useState<{ id: string; name: string }[]>([]);
 
   // State
+  const expenseLink=useRecordLink('expenseId'),paymentLink=useRecordLink('paymentId');
+  const [linkedPayment,setLinkedPayment]=React.useState<PaymentItem|null>(null);
+  React.useEffect(()=>{const id=paymentLink.id;if(!id){setLinkedPayment(null);return}const c=new AbortController();fetch('/api/finance/payments/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked payment.');setLinkedPayment(j.data)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[paymentLink.id]);
   const [linkedExpense,setLinkedExpense]=React.useState<ExpenseItem|null>(null);
-  React.useEffect(()=>{const id=new URLSearchParams(window.location.search).get('expenseId');if(!id)return;const c=new AbortController();fetch('/api/finance/expenses/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked expense.');setLinkedExpense(j.data)}).catch(e=>{if(e.name!=='AbortError')setErrorMsg(e.message)});return()=>c.abort()},[]);
+  React.useEffect(()=>{const id=expenseLink.id;if(!id){setLinkedExpense(null);return}const c=new AbortController();fetch('/api/finance/expenses/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked expense.');setLinkedExpense(j.data)}).catch(e=>{if(e.name!=='AbortError')setErrorMsg(e.message)});return()=>c.abort()},[expenseLink.id]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
@@ -68,34 +73,6 @@ export default function FinancePage() {
   const [deletingExpense, setDeletingExpense] = React.useState<ExpenseItem | null>(null);
 
   const [isDeleting, setIsDeleting] = React.useState(false);
-
-  const fetchContext = React.useCallback(async () => {
-    try {
-      const clientsRes = await fetch("/api/clients?limit=100");
-      const clientsJson = await clientsRes.json();
-      if (clientsJson.success) {
-        const cList = Array.isArray(clientsJson.data?.clients)
-          ? clientsJson.data.clients
-          : Array.isArray(clientsJson.data)
-          ? clientsJson.data
-          : [];
-        setClients(cList.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })));
-      }
-
-      const projectsRes = await fetch("/api/projects?limit=100");
-      const projectsJson = await projectsRes.json();
-      if (projectsJson.success) {
-        const pList = Array.isArray(projectsJson.data?.projects)
-          ? projectsJson.data.projects
-          : Array.isArray(projectsJson.data)
-          ? projectsJson.data
-          : [];
-        setProjects(pList.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })));
-      }
-    } catch {
-      console.error("Failed loading relation context");
-    }
-  }, []);
 
   const fetchFinanceData = React.useCallback(async () => {
     setIsLoading(true);
@@ -160,9 +137,8 @@ export default function FinancePage() {
   }, [paymentsPage, paymentsLimit, paymentsSearch, expensesPage, expensesLimit, expensesSearch]);
 
   React.useEffect(() => {
-    fetchContext();
     fetchFinanceData();
-  }, [fetchContext, fetchFinanceData]);
+  }, [fetchFinanceData]);
 
   const handlePaymentSubmit = async (formData: Record<string, unknown>) => {
     try {
@@ -616,14 +592,15 @@ export default function FinancePage() {
         </>
       )}
 
+      <Modal isOpen={Boolean(linkedPayment)} onClose={()=>{setLinkedPayment(null);paymentLink.clear()}} title="Recorded payment">
+       {linkedPayment&&<div className="space-y-3 text-sm"><p>{linkedPayment.client.name} · {formatCurrency(linkedPayment.amount)}</p><p>{linkedPayment.status} · {formatDate(linkedPayment.paymentDate)} · {linkedPayment.method}</p>{linkedPayment.reference&&<p>Reference: {linkedPayment.reference}</p>}{linkedPayment.projectId&&<Link className="block underline" href={'/projects?projectId='+linkedPayment.projectId}>Open linked project</Link>}{linkedPayment.invoiceId&&<Link className="block underline" href={'/invoices?invoiceId='+linkedPayment.invoiceId}>Open linked invoice</Link>}</div>}
+      </Modal>
       {/* Payment Drawer */}
       <PaymentFormModal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
         onSubmit={handlePaymentSubmit}
         payment={editingPayment}
-        clients={clients}
-        projects={projects}
       />
 
       {/* Expense Drawer */}
@@ -632,8 +609,6 @@ export default function FinancePage() {
         onClose={() => setIsExpenseModalOpen(false)}
         onSubmit={handleExpenseSubmit}
         expense={editingExpense}
-        clients={clients}
-        projects={projects}
       />
 
       {/* Confirm Expense Delete Dialog */}

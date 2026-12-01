@@ -305,7 +305,7 @@ export function NfcTagManagementModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} className="max-w-3xl" title="NFC Smart Attendance Management">
+    <Modal isOpen={isOpen} onClose={onClose} className="max-w-3xl" title="NFC attendance tags">
       <div className="space-y-6">
         {/* Navigation Tabs */}
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
@@ -396,7 +396,7 @@ export function NfcTagManagementModal({
                   <div>
                     <p className="font-bold">NDEF Text Mode (Zero Browser URL Launch)</p>
                     <p className="text-[11px] text-amber-800 dark:text-amber-400 mt-0.5">
-                      Tags must be programmed as <strong>NDEF Text Records</strong> (not URL/URI). Click <em>&quot;Write Tag (NFC)&quot;</em> on Android Chrome or copy the opaque text to NFC Tools. Android will never trigger unwanted URL launches when tapped. <strong>Do NOT permanently lock tags</strong> during hardware pilot testing.
+                      Tags must be programmed as <strong>NDEF Text Records</strong> (not URL/URI). Click <em>&quot;Write Tag (NFC)&quot;</em> on Android Chrome or copy the opaque text to NFC Tools. Android will never trigger unwanted URL launches when tapped. <strong>Do NOT permanently lock tags</strong> during hardware testing.
                     </p>
                   </div>
                 </div>

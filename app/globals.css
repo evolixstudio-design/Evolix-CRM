@@ -139,7 +139,7 @@ body {
    ========================================================= */
 @media print {
   /* Hide all CRM elements, navigation, sidebars, headers, and backgrounds */
-  body > *:not(#quotation-print-portal),
+  body > *:not(#quotation-print-portal):not(#payroll-print-portal),
   header,
   aside,
   nav,
@@ -161,7 +161,8 @@ body {
     print-color-adjust: exact !important;
   }
 
-  #quotation-print-portal {
+  #quotation-print-portal,
+  #payroll-print-portal {
     display: block !important;
     position: static !important;
     background: #ffffff !important;
@@ -169,6 +170,8 @@ body {
     margin: 0 !important;
     width: 100% !important;
   }
+
+  #payroll-print-portal .payroll-print-heading { display: block !important; }
 
   .print-page-1 {
     page-break-after: always !important;

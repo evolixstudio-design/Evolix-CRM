@@ -1,3 +1,4 @@
+import {agencySetupDefaults} from '@/lib/workflows/agency-policy';
 import {withSequenceRetry} from "@/lib/db/sequence";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma, PayrollRunStatus, PayrollPaymentStatus, PayrollCalculationBasis, LeaveStatus } from "@prisma/client";
@@ -161,7 +162,7 @@ export async function upsertEmployeeSalarySetting(
           effectiveDate,
           calculationBasis: input.calculationBasis || PayrollCalculationBasis.FIXED_26_DAYS,
           scheduledDaysBasis: input.scheduledDaysBasis ?? 26,
-          paidLeaveMonthlyQuota: input.paidLeaveMonthlyQuota ?? 1.5,
+          paidLeaveMonthlyQuota: input.paidLeaveMonthlyQuota ?? agencySetupDefaults.paidLeaveMonthlyQuota,
           pfDeduction: input.pfDeduction ?? false,
           pfEmployeeRate: input.pfEmployeeRate !== undefined ? new Prisma.Decimal(input.pfEmployeeRate) : 12.0,
           ptDeduction: input.ptDeduction ?? false,
@@ -454,12 +455,14 @@ export async function getMyPayslips(actor: AuthUser) {
   return await prisma.payslip.findMany({
     where: { userId: actor.id, ...(actor.role === "CO_FOUNDER" ? {} : { payrollRun: { isShadowMode: false, status: { in: [PayrollRunStatus.APPROVED, PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] } } }) },
     include: {
+      user:{select:{id:true,name:true,email:true,role:true,department:true}},
       payrollRun: {
         select: {
           id: true,
           month: true,
           year: true,
           status: true,
+          isShadowMode:true,
           periodStart: true,
           periodEnd: true,
         },

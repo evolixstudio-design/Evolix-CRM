@@ -4,8 +4,8 @@ import * as React from 'react';
 import { Button } from './button';
 import { LookupItem, LookupKind, LookupResult } from '@/lib/validation/lookup';
 
-export function LookupSelect({ kind, label, value, onChange, clientId, initialLabel, optional = true }: {
-  kind: LookupKind; label: string; value: string; onChange: (id: string, item?: LookupItem) => void; clientId?: string; initialLabel?: string; optional?: boolean;
+export function LookupSelect({ kind, label, value, onChange, clientId, projectId, initialLabel, optional = true }: {
+  kind: LookupKind; label: string; value: string; onChange: (id: string, item?: LookupItem) => void; clientId?: string; projectId?:string; initialLabel?: string; optional?: boolean;
 }) {
   const id = React.useId();
   const [search, setSearch] = React.useState('');
@@ -21,14 +21,14 @@ export function LookupSelect({ kind, label, value, onChange, clientId, initialLa
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     const current = ++generation.current; setBusy(true); setError(false);
     try {
-      const query = new URLSearchParams({ kind, search, ...(clientId ? { clientId } : {}), ...(cursor ? { cursor } : {}) });
+      const query = new URLSearchParams({ kind, search, ...(clientId ? { clientId } : {}), ...(projectId ? {projectId}:{}), ...(cursor ? { cursor } : {}) });
       const response = await fetch('/api/lookups?' + query, { signal: controller.signal, cache: 'no-store' });
       const json: { success: boolean; data: LookupResult } = await response.json();
       if (!response.ok || !json.success || !Array.isArray(json.data?.items)) throw new Error('Lookup failed');
       if (current === generation.current) { setItems(previous => cursor ? [...previous, ...json.data.items] : json.data.items); setNext(json.data.nextCursor); }
     } catch (failure) { if (!controller.signal.aborted && current === generation.current) setError(true); }
     finally { if (current === generation.current) setBusy(false); }
-  }, [kind, search, clientId]);
+  }, [kind, search, clientId, projectId]);
   React.useEffect(() => { const timer = setTimeout(() => void load(), 250); return () => { clearTimeout(timer); request.current?.abort(); }; }, [load, retry]);
   const currentSelection = selected?.id === value ? selected : { id: value, label: initialLabel || 'Current selection' };
   const choices = value && !items.some(item => item.id === value) ? [currentSelection, ...items] : items;

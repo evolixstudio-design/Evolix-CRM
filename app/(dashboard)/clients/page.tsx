@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import { Plus, Users, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +21,8 @@ import { WhatsAppMessageModal } from "@/components/communications/whatsapp-messa
 import { ClientItem } from "@/types/client";
 
 export default function ClientsPage() {
-  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('clientId');if(!id)return;const c=new AbortController();fetch('/api/clients/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open client.');setSelectedClientProfile(j.data);setIsProfileOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
+  const linkedRecord=useRecordLink('clientId');
+  React.useEffect(()=>{const id=linkedRecord.id;if(!id){setIsProfileOpen(false);return;}const c=new AbortController();fetch('/api/clients/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open client.');setSelectedClientProfile(j.data);setIsProfileOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[linkedRecord.id]);
   const [clients, setClients] = React.useState<ClientItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
@@ -354,7 +356,7 @@ export default function ClientsPage() {
       {/* Client Profile Modal */}
       <ClientProfileModal
         isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
+        onClose={() => {setIsProfileOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         client={selectedClientProfile}
         userRole={userRole}
       />

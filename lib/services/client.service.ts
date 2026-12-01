@@ -123,7 +123,7 @@ export async function getClients(
           select: { id: true, name: true, email: true, avatarUrl: true },
         },
         tasks: {
-          where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
+          where: {isArchived:false,status:{not:"CANCELLED"},...(user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : {})},
           select: {
             id: true,
             status: true,
@@ -141,10 +141,11 @@ export async function getClients(
         ...(user.role === "CO_FOUNDER"
           ? {
               payments: {
-                where: { status: "PAID" },
+                where: { status: {in:["PAID","PARTIAL"]}, isArchived:false,isReversed:false },
                 select: { amount: true },
               },
               expenses: {
+                where:{isArchived:false,isReversed:false},
                 select: { amount: true },
               },
             }
@@ -158,14 +159,14 @@ export async function getClients(
 
     if (user.role === "CO_FOUNDER") {
       const totalPayments = (client.payments || []).reduce(
-        (sum: number, p: any) => sum + Number(p.amount),
-        0
+        (sum: Prisma.Decimal, p: any) => sum.plus(p.amount),
+        new Prisma.Decimal(0)
       );
       const totalExpenses = (client.expenses || []).reduce(
-        (sum: number, e: any) => sum + Number(e.amount),
-        0
+        (sum: Prisma.Decimal, e: any) => sum.plus(e.amount),
+        new Prisma.Decimal(0)
       );
-      financials = { totalPayments, totalExpenses };
+      financials = { totalPayments:totalPayments.toNumber(), totalExpenses:totalExpenses.toNumber() };
     }
 
     const progressPercentage = calculateClientProgress(client.tasks || []);
@@ -277,7 +278,7 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
         },
       },
       tasks: {
-        where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
+        where: {isArchived:false,status:{not:"CANCELLED"},...(user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : {})},
         select: {
           id: true,
           title: true,
@@ -294,10 +295,11 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
       ...(user.role === "CO_FOUNDER"
         ? {
             payments: {
-              where: { status: "PAID" },
+              where: { status: {in:["PAID","PARTIAL"]}, isArchived:false,isReversed:false },
               select: { amount: true },
             },
             expenses: {
+              where:{isArchived:false,isReversed:false},
               select: { amount: true },
             },
           }
@@ -313,14 +315,14 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
 
   if (user.role === "CO_FOUNDER") {
     const totalPayments = (client.payments || []).reduce(
-      (sum: number, p: any) => sum + Number(p.amount),
-      0
+      (sum: Prisma.Decimal, p: any) => sum.plus(p.amount),
+      new Prisma.Decimal(0)
     );
     const totalExpenses = (client.expenses || []).reduce(
-      (sum: number, e: any) => sum + Number(e.amount),
-      0
+      (sum: Prisma.Decimal, e: any) => sum.plus(e.amount),
+      new Prisma.Decimal(0)
     );
-    financials = { totalPayments, totalExpenses };
+    financials = { totalPayments:totalPayments.toNumber(), totalExpenses:totalExpenses.toNumber() };
   }
 
   return {

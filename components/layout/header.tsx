@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AuthUser } from "@/types";
+import {notificationHref} from '@/lib/navigation/record-links';
+import {toggleTheme as toggleApplicationTheme} from '@/lib/utils/theme';
 
 export interface NotificationData {
   id: string;
@@ -54,6 +56,7 @@ export function Header({
   const [notifications, setNotifications] = React.useState<NotificationData[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
   const [isLoadingNotifications, setIsLoadingNotifications] = React.useState(false);
+  const [notificationError,setNotificationError]=React.useState<string|null>(null);
   const [browserNotifState, setBrowserNotifState] = React.useState<string>("default");
   const lastNotifiedIdsRef = React.useRef<Set<string>>(new Set());
   const [isDarkMode, setIsDarkMode] = React.useState(false);
@@ -84,7 +87,7 @@ export function Header({
       setBrowserNotifState(perm);
       if (perm === "granted") {
         new Notification("Evolix OS CRM Alerts Enabled", {
-          body: "You will receive 09:00 AM IST follow-up briefings and high-priority lead alerts.",
+          body: "New CRM notifications can appear while the application is open.",
           icon: "/evolix-logo.png",
         });
       }
@@ -93,17 +96,12 @@ export function Header({
     }
   };
 
-  const toggleTheme = () => {
-    const nextDark = !isDarkMode;
-    setIsDarkMode(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("theme", "light");
-    }
-  };
+  React.useEffect(()=>{
+    const update=()=>setIsDarkMode(document.documentElement.classList.contains('dark'));
+    window.addEventListener('evolix:theme',update);
+    return()=>window.removeEventListener('evolix:theme',update);
+  },[]);
+  const toggleTheme=()=>toggleApplicationTheme();
 
   // Fetch notifications
   const fetchNotifications = React.useCallback(async (isInitial = false) => {
@@ -114,7 +112,10 @@ export function Header({
 
     try {
       if (isInitial) setIsLoadingNotifications(true);
-      const res = await fetch("/api/notifications");
+      setNotificationError(null);
+      const res = await fetch("/api/notifications",{cache:"no-store"});
+      if(!res.ok)throw new Error("Could not load notifications. Retry to refresh them.");
+      if (!res.ok) throw new Error("Notification request failed.");
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
@@ -145,7 +146,7 @@ export function Header({
         }
       }
     } catch (err) {
-      console.error("Failed to load notifications:", err);
+      setNotificationError(err instanceof Error?err.message:"Could not load notifications.");
     } finally {
       if (isInitial) setIsLoadingNotifications(false);
     }
@@ -203,6 +204,7 @@ export function Header({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notificationId: id }),
       });
+      if (!res.ok) throw new Error("Notification request failed.");
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
@@ -213,7 +215,7 @@ export function Header({
         }
       }
     } catch (err) {
-      console.error("Failed to mark notification as read:", err);
+      setNotificationError("Could not mark the notification read. Retry the action.");
     }
   };
 
@@ -224,6 +226,7 @@ export function Header({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ markAll: true }),
       });
+      if (!res.ok) throw new Error("Notification request failed.");
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
@@ -234,7 +237,7 @@ export function Header({
         }
       }
     } catch (err) {
-      console.error("Failed to mark all as read:", err);
+      setNotificationError("Could not mark notifications read. Retry the action.");
     }
   };
 
@@ -278,17 +281,17 @@ export function Header({
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="relative hidden md:flex items-center justify-between w-64 lg:w-80 h-10 px-4 rounded-full bg-[#1c1917] hover:bg-[#292524] text-stone-300 dark:bg-[#171412] dark:hover:bg-stone-800 border border-stone-800 shadow-sm transition-all duration-200 group cursor-pointer focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+          className="relative flex items-center justify-center md:justify-between w-10 md:w-64 lg:w-80 h-10 px-2 md:px-4 rounded-full bg-[#1c1917] hover:bg-[#292524] text-stone-300 dark:bg-[#171412] dark:hover:bg-stone-800 border border-stone-800 shadow-sm transition-all duration-200 group cursor-pointer focus:outline-none focus:ring-2 focus:ring-orange-500/40"
           title="Search commands and records (⌘K / Ctrl+K)"
           aria-label="Search commands and records"
         >
           <div className="flex items-center space-x-2.5 truncate">
             <Search className="h-4 w-4 text-stone-400 group-hover:text-stone-200 transition-colors shrink-0" />
-            <span className="text-xs text-stone-400 group-hover:text-stone-200 truncate">
+            <span className="hidden md:block text-xs text-stone-400 group-hover:text-stone-200 truncate">
               Search commands (⌘K)...
             </span>
           </div>
-          <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono bg-stone-800 text-stone-400 px-1.5 py-0.5 rounded border border-stone-700 shrink-0">
+          <kbd className="hidden md:inline-flex items-center text-[10px] font-mono bg-stone-800 text-stone-400 px-1.5 py-0.5 rounded border border-stone-700 shrink-0">
             ⌘K
           </kbd>
         </button>
@@ -327,7 +330,7 @@ export function Header({
           </button>
 
           {isNotificationsOpen && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-3xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] p-4 shadow-2xl z-50 animate-fade-in">
+            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] sm:w-96 rounded-3xl border border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412] p-4 shadow-2xl z-50 animate-fade-in">
               <div className="flex items-center justify-between border-b border-[#ede8df] dark:border-stone-800 pb-3 px-1">
                 <div className="flex items-center space-x-2">
                   <h3 className="text-xs font-bold text-stone-900 dark:text-white">Notifications</h3>
@@ -358,6 +361,7 @@ export function Header({
                 </div>
               </div>
 
+              {notificationError&&<p role="alert" className="text-sm text-red-700">{notificationError} <button type="button" className="min-h-11 underline" onClick={()=>fetchNotifications(true)}>Retry notifications</button></p>}
               <div className="mt-2 max-h-80 overflow-y-auto space-y-1.5 pr-1">
                 {isLoadingNotifications && notifications.length === 0 ? (
                   <p className="py-6 text-center text-xs text-stone-400">Loading notifications...</p>
@@ -373,22 +377,15 @@ export function Header({
                   </div>
                 ) : (
                   notifications.map((n) => (
-                    <div
+                    <button
+                      type="button"
                       key={n.id}
                       onClick={() => {
-                        if (!n.isRead) handleMarkAsRead(n.id);
-                        if (n.actionUrl) {
-                          setIsNotificationsOpen(false);
-                          router.push(n.actionUrl);
-                        } else if (n.entityType === "ATTENDANCE" && n.entityId) {
-                          setIsNotificationsOpen(false);
-                          router.push(`/attendance?audit=${encodeURIComponent(n.entityId)}`);
-                        } else if (n.entityType === "LEAD") {
-                          setIsNotificationsOpen(false);
-                          router.push(n.entityId ? `/leads?leadId=${encodeURIComponent(n.entityId)}` : "/leads?view=today_followups");
-                        }
+                        if (!n.isRead) void handleMarkAsRead(n.id);
+                        const href=notificationHref(n);
+                        if(href){setIsNotificationsOpen(false);router.push(href)}
                       }}
-                      className={`flex items-start space-x-3 rounded-2xl p-2.5 transition-colors cursor-pointer ${
+                      className={`w-full text-left min-h-11 flex items-start space-x-3 rounded-2xl p-2.5 transition-colors cursor-pointer ${
                         n.isRead
                           ? "bg-white dark:bg-[#171412] hover:bg-[#faf9f5] dark:hover:bg-stone-800/40 opacity-75"
                           : "bg-[#fff7ed]/80 dark:bg-orange-950/20 border border-[#fed7aa]/60 dark:border-orange-900/40 hover:bg-[#ffedd5]/60"
@@ -416,7 +413,7 @@ export function Header({
                       {!n.isRead && (
                         <div className="mt-1.5 h-2 w-2 rounded-full bg-[#ea580c] flex-shrink-0" />
                       )}
-                    </div>
+                    </button>
                   ))
                 )}
               </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import { BentoStatCard } from "@/components/ui/bento-card";
 import { SiteListView } from "@/components/sites/site-list-view";
 import { SiteFormModal } from "@/components/sites/site-form-modal";
@@ -25,7 +26,8 @@ import { AuthUser } from "@/types";
 
 export default function SitesPage() {
   const [deepLinkError,setDeepLinkError]=React.useState('');
-  React.useEffect(()=>{const c=new AbortController();const id=new URLSearchParams(location.search).get('siteId');if(id)fetch('/api/sites/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked site.');setSelectedSite(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[]);
+  const linkedRecord=useRecordLink('siteId');
+  React.useEffect(()=>{const c=new AbortController();const id=linkedRecord.id;if(!id){setIsDetailDrawerOpen(false);return}if(id)fetch('/api/sites/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked site.');setSelectedSite(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[linkedRecord.id]);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = React.useState<"sites" | "domains">("sites");
 
@@ -560,7 +562,7 @@ export default function SitesPage() {
       <SiteDetailDrawer
         isOpen={isDetailDrawerOpen}
         onClose={() => {
-          setIsDetailDrawerOpen(false);
+          setIsDetailDrawerOpen(false);if(linkedRecord.id)linkedRecord.clear();
           setSelectedSite(null);
         }}
         site={selectedSite}

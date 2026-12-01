@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useRecordLink} from '@/components/ui/use-record-link';
 import {
   Zap,
   Plus,
@@ -35,12 +36,13 @@ export default function RecurringPage() {
   const [selectedContract, setSelectedContract] = React.useState<RecurringContractItem | null>(null);
   const [reminders, setReminders] = React.useState<any>(null);
 
+  const linkedRecord=useRecordLink('contractId');
   React.useEffect(()=>{
-    const contractId=new URLSearchParams(window.location.search).get('contractId');if(!contractId)return;
+    const contractId=linkedRecord.id;if(!contractId){setSelectedContract(null);return}
     const controller=new AbortController();
     fetch('/api/recurring/'+encodeURIComponent(contractId),{signal:controller.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open recurring contract.');setSelectedContract(j.data)}).catch(e=>{if(e.name!=='AbortError')setError(e.message)});
     return()=>controller.abort();
-  },[]);
+  },[linkedRecord.id]);
 
   const fetchData = React.useCallback(async () => {
     setIsLoading(true);
@@ -335,7 +337,7 @@ export default function RecurringPage() {
 
       <RecurringDetailsModal
         isOpen={Boolean(selectedContract)}
-        onClose={() => setSelectedContract(null)}
+        onClose={() => {setSelectedContract(null);if(linkedRecord.id)linkedRecord.clear()}}
         contract={selectedContract}
         onRefresh={async () => {
           await fetchData();

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {LookupSelect} from "@/components/ui/lookup-select";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -13,8 +14,6 @@ export interface PaymentFormModalProps {
   onClose: () => void;
   onSubmit: (formData: any) => Promise<void>;
   payment?: PaymentItem | null;
-  clients: { id: string; name: string }[];
-  projects: { id: string; name: string }[];
   isLoading?: boolean;
 }
 
@@ -23,8 +22,6 @@ export function PaymentFormModal({
   onClose,
   onSubmit,
   payment,
-  clients,
-  projects,
   isLoading = false,
 }: PaymentFormModalProps) {
   const isEditing = Boolean(payment);
@@ -34,8 +31,6 @@ export function PaymentFormModal({
   const [clientId, setClientId] = React.useState("");
   const [projectId, setProjectId] = React.useState("");
   const [invoiceId, setInvoiceId] = React.useState("");
-  const [invoices, setInvoices] = React.useState<{ id: string; invoiceNumber: string; projectId: string | null }[]>([]);
-  const [invoiceError, setInvoiceError] = React.useState<string | null>(null);
   const [amount, setAmount] = React.useState("");
   const [paymentDate, setPaymentDate] = React.useState("");
   const [method, setMethod] = React.useState<PaymentMethod>(PaymentMethod.BANK_TRANSFER);
@@ -49,37 +44,24 @@ export function PaymentFormModal({
       setProjectId(payment.projectId || "");
       setInvoiceId(payment.invoiceId || "");
       setAmount(payment.amount !== undefined ? String(payment.amount) : "");
-      setPaymentDate(payment.paymentDate ? payment.paymentDate.split("T")[0] : "");
+      setPaymentDate(payment.paymentDate ? new Date(payment.paymentDate).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}) : "");
       setMethod(payment.method || PaymentMethod.BANK_TRANSFER);
       setStatus(payment.status || PaymentStatus.PAID);
       setReference(payment.reference || "");
       setNotes(payment.notes || "");
     } else {
-      setClientId(clients[0]?.id || "");
+      setClientId("");
       setProjectId("");
       setInvoiceId("");
       setAmount("");
-      setPaymentDate(new Date().toISOString().split("T")[0]);
+      setPaymentDate(new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}));
       setMethod(PaymentMethod.BANK_TRANSFER);
       setStatus(PaymentStatus.PAID);
       setReference("");
       setNotes("");
     }
-  }, [payment, isOpen, clients]);
+  }, [payment, isOpen]);
 
-  React.useEffect(() => {
-    if (!isOpen || !clientId) { setInvoices([]); return; }
-    const controller = new AbortController();
-    setInvoiceError(null);
-    fetch(`/api/invoices?clientId=${encodeURIComponent(clientId)}&limit=500`, { signal: controller.signal })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error("Could not load invoices.");
-        setInvoices(result.data.invoices || []);
-      })
-      .catch((error) => { if (error.name !== "AbortError") { setInvoices([]); setInvoiceError("Could not load client invoices. Reopen the form to retry."); } });
-    return () => controller.abort();
-  }, [clientId, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,38 +93,9 @@ export function PaymentFormModal({
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-6">
-        <Select
-          label="Client Account *"
-          value={clientId}
-          onChange={(e) => { setClientId(e.target.value); setProjectId(""); setInvoiceId(""); }}
-          options={clients.map((c) => ({ label: c.name, value: c.id }))}
-          required
-        />
-
-        <Select
-          label="Associated Project"
-          value={projectId}
-          onChange={(e) => { setProjectId(e.target.value); setInvoiceId(""); }}
-          placeholder="No specific project"
-          options={projects.map((p) => ({ label: p.name, value: p.id }))}
-        />
-
-        <Select
-          label="Invoice (optional)"
-          value={invoiceId}
-          onChange={(event) => {
-            setInvoiceId(event.target.value);
-            const selected = invoices.find((invoice) => invoice.id === event.target.value);
-            if (selected?.projectId) setProjectId(selected.projectId);
-          }}
-          options={[
-            { label: "No invoice linked", value: "" },
-            ...(invoiceId && !invoices.some((invoice) => invoice.id === invoiceId) ? [{ label: "Current linked invoice", value: invoiceId }] : []),
-            ...invoices.filter((invoice) => !projectId || !invoice.projectId || invoice.projectId === projectId).map((invoice) => ({ label: invoice.invoiceNumber, value: invoice.id })),
-          ]}
-          error={invoiceError || undefined}
-        />
-        <p className="text-xs text-slate-600">Received payments update the linked invoice balance automatically. Existing discrepancies require reconciliation.</p>
+        <LookupSelect kind="clients" label="Client account" optional={false} value={clientId} initialLabel={payment?.client.name} onChange={id=>{setClientId(id);setProjectId('');setInvoiceId('')}}/>
+        <LookupSelect kind="projects" label="Associated project" clientId={clientId||undefined} value={projectId} initialLabel={payment?.project?.name} onChange={(id,item)=>{setProjectId(id);if(item?.clientId)setClientId(item.clientId);setInvoiceId('')}}/>
+        {clientId?<LookupSelect kind="invoices" label="Invoice (optional)" clientId={clientId} projectId={projectId||undefined} value={invoiceId} onChange={(id,item)=>{setInvoiceId(id);if(item?.projectId)setProjectId(item.projectId)}}/>:<p className="text-sm">Choose a client to find its invoices.</p>}
 
         <div className="grid grid-cols-2 gap-3">
           <Input
@@ -185,6 +138,7 @@ export function PaymentFormModal({
             onChange={(e) => setStatus(e.target.value as PaymentStatus)}
             options={[
               { label: "Paid", value: PaymentStatus.PAID },
+              { label: "Part received", value: PaymentStatus.PARTIAL },
               { label: "Pending", value: PaymentStatus.PENDING },
               { label: "Failed", value: PaymentStatus.FAILED },
               { label: "Refunded", value: PaymentStatus.REFUNDED },

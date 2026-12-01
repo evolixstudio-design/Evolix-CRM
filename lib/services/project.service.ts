@@ -21,28 +21,18 @@ function formatProject(project: any, userRole: string): ProjectItem {
 
   // Compute Project Payments
   const rawProjectPayments = project.payments || [];
-  const projectPaidAmountNum = rawProjectPayments
-    .filter((p: any) => p.status === "PAID" || p.status === "PARTIAL")
-    .reduce((acc: number, p: any) => acc + (p.amount ? Number(p.amount) : 0), 0);
-
-  const rawContractVal = project.contractValue ? Number(project.contractValue) : 0;
+  const projectPaid = rawProjectPayments.filter((payment:any)=>payment.status==='PAID'||payment.status==='PARTIAL').reduce((sum:Prisma.Decimal,payment:any)=>sum.plus(payment.amount||0),new Prisma.Decimal(0));
+  const projectPaidAmountNum=projectPaid.toNumber();
+  const contractValue=new Prisma.Decimal(project.contractValue||0);
 
   const phasesList: ProjectPhaseItem[] = (project.phases || []).map((ph: any) => {
-    const phAmountNum = ph.amount ? Number(ph.amount) : 0;
-    const phPayments = ph.payments || [];
-    const phPaidNum = phPayments
-      .filter((p: any) => p.status === "PAID" || p.status === "PARTIAL")
-      .reduce((acc: number, p: any) => acc + (p.amount ? Number(p.amount) : 0), 0);
-    const phPendingNum = Math.max(0, phAmountNum - phPaidNum);
-
-    let phPaymentStatus: PaymentStatus = ph.paymentStatus || PaymentStatus.UNPAID;
-    if (phPaidNum >= phAmountNum && phAmountNum > 0) {
-      phPaymentStatus = PaymentStatus.PAID;
-    } else if (phPaidNum > 0) {
-      phPaymentStatus = PaymentStatus.PARTIAL;
-    } else if (ph.dueDate && new Date(ph.dueDate) < new Date()) {
-      phPaymentStatus = PaymentStatus.UNPAID; // or OVERDUE
-    }
+    const phaseAmount=new Prisma.Decimal(ph.amount||0);
+    const phasePaid=(ph.payments||[]).filter((payment:any)=>payment.status==='PAID'||payment.status==='PARTIAL').reduce((sum:Prisma.Decimal,payment:any)=>sum.plus(payment.amount||0),new Prisma.Decimal(0));
+    const phAmountNum=phaseAmount.toNumber(),phPaidNum=phasePaid.toNumber(),phPendingNum=Prisma.Decimal.max(0,phaseAmount.minus(phasePaid)).toNumber();
+    let phPaymentStatus:PaymentStatus=ph.paymentStatus||PaymentStatus.UNPAID;
+    if(phaseAmount.gt(0)&&phasePaid.gte(phaseAmount))phPaymentStatus=PaymentStatus.PAID;
+    else if(phasePaid.gt(0))phPaymentStatus=PaymentStatus.PARTIAL;
+    else if(ph.dueDate&&new Date(ph.dueDate)<new Date())phPaymentStatus=PaymentStatus.UNPAID;
 
     return {
       id: ph.id,
@@ -69,17 +59,12 @@ function formatProject(project: any, userRole: string): ProjectItem {
   });
 
   // Calculate sum of milestone phase amounts if contractValue is not set
-  const milestoneSumNum = (project.phases || []).reduce((acc: number, ph: any) => acc + (ph.amount ? Number(ph.amount) : 0), 0);
-  const projectValueNum = rawContractVal > 0 ? rawContractVal : milestoneSumNum;
-
-  // Calculate Overall Project Payment Status
-  const projectPendingNum = Math.max(0, projectValueNum - projectPaidAmountNum);
-  let overallPaymentStatus: PaymentStatus = project.paymentStatus || PaymentStatus.UNPAID;
-  if (projectPaidAmountNum >= projectValueNum && projectValueNum > 0) {
-    overallPaymentStatus = PaymentStatus.PAID;
-  } else if (projectPaidAmountNum > 0) {
-    overallPaymentStatus = PaymentStatus.PARTIAL;
-  }
+  const milestoneSum=(project.phases||[]).reduce((sum:Prisma.Decimal,phase:any)=>sum.plus(phase.amount||0),new Prisma.Decimal(0));
+  const projectValue=contractValue.gt(0)?contractValue:milestoneSum;
+  const projectValueNum=projectValue.toNumber(),projectPendingNum=Prisma.Decimal.max(0,projectValue.minus(projectPaid)).toNumber();
+  let overallPaymentStatus:PaymentStatus=project.paymentStatus||PaymentStatus.UNPAID;
+  if(projectValue.gt(0)&&projectPaid.gte(projectValue))overallPaymentStatus=PaymentStatus.PAID;
+  else if(projectPaid.gt(0))overallPaymentStatus=PaymentStatus.PARTIAL;
 
   // Overall Progress Calculation:
   // If phases exist, overall progress = average of phase progress percentages.
