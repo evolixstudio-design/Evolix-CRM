@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { addAttachment } from "@/lib/services/attachment.service";
 import { noteAttachmentCreateSchema } from "@/lib/validation/attachment";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -8,10 +10,11 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const user = await requireAuth();
+    const user = await requireAuth(undefined, req);
+    assertSameOrigin(req);
 
 
-    const body = await req.json();
+    const body = await readBoundedJson(req, 14 * 1024 * 1024);
     const validation = noteAttachmentCreateSchema.safeParse(body);
 
     if (!validation.success) {

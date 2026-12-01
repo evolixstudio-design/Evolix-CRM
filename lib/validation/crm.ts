@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizePhone } from "@/lib/utils/phone";
 import {
   ContactType,
   SalesStage,
@@ -15,13 +16,17 @@ const optionalTrimmedString = z
   .string()
   .optional()
   .nullable()
-  .transform((v) => (typeof v === "string" && v.trim() ? v.trim() : null));
+  .transform((v) => typeof v === "string" ? v.trim() || null : v);
+
+const contactEmail = z.preprocess(value => typeof value === "string" ? value.trim().toLowerCase() || null : value, z.email().nullable().optional());
+const contactPhone = z.preprocess(value => typeof value === "string" ? value.trim() || null : value,
+  z.string().refine(value => normalizePhone(value).isValid, "Enter a valid phone number.").nullable().optional());
 
 const optionalDecimal = z.union([z.number().nonnegative(), z.string(), z.null(), z.undefined()]).transform((v) => {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
   return Number.isFinite(n) && n >= 0 ? n : null;
-});
+}).optional();
 
 export const commercialOptionInputSchema = z.object({
   billingModel: z.nativeEnum(CommercialModel),
@@ -76,14 +81,15 @@ export const initialServiceOpportunityInputSchema = z.object({
 
 /**
  * Simplified Progressive Create Lead Schema:
- * - No email field in creation interface
+ * - Phone or email identifies the contact
  * - Company name optional
- * - ONLY phone & campaignId are mandatory
+ * - Campaign attribution is optional for manual enquiries
  * - Supports multiple service opportunities & third-party requirements cleanly
  */
 export const crmLeadCreateSchema = z.object({
-  phone: z.string().min(8, "Phone / WhatsApp number is required"),
-  campaignId: z.string().uuid("A valid campaign must be selected"),
+  phone: contactPhone.transform(value => value ?? null),
+  email: contactEmail,
+  campaignId: z.string().uuid("Select a valid campaign.").nullable().optional(),
   name: optionalTrimmedString,
   companyName: optionalTrimmedString,
   alternatePhone: optionalTrimmedString,
@@ -113,9 +119,11 @@ export const crmLeadCreateSchema = z.object({
   commercialOptions: z.array(commercialOptionInputSchema).optional().default([]),
   serviceOpportunities: z.array(initialServiceOpportunityInputSchema).optional().default([]),
   linkExistingToCampaign: z.boolean().optional().default(false),
-});
+}).refine(value => Boolean(value.phone || value.email), { message: "Enter a phone number or email address.", path: ["email"] });
 
 export const crmLeadUpdateSchema = z.object({
+  email: contactEmail,
+  phone: contactPhone,
   name: z.string().min(1).max(200).optional(),
   companyName: optionalTrimmedString,
   alternatePhone: optionalTrimmedString,

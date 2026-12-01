@@ -64,6 +64,7 @@ export async function middleware(req: NextRequest) {
   );
   const isPublicApi =
     pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/api/client-actions/") ||
     pathname.startsWith("/api/cron/") ||
     pathname.startsWith("/api/whatsapp/webhook") ||
     pathname === "/api/webhooks/sendcorex" ||

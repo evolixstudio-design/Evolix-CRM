@@ -3,6 +3,8 @@ import { requireCoFounder } from "@/lib/permissions/guards";
 import { getCrmLeadsList, createCrmLead } from "@/lib/services/crm.service";
 import { crmLeadCreateSchema } from "@/lib/validation/crm";
 import { handleApiError, AppError } from "@/lib/errors";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const authUser = await requireCoFounder(undefined, request);
-    const body = await request.json();
+    assertSameOrigin(request);
+    const body = await readBoundedJson(request, 220000);
 
     const parsed = crmLeadCreateSchema.safeParse(body);
     if (!parsed.success) {

@@ -66,15 +66,11 @@ export function ProjectPhasesPanel({
   const [paymentMethod, setPaymentMethod] = React.useState("BANK_TRANSFER");
   const [paymentReference, setPaymentReference] = React.useState("");
 
-  const PRESET_PHASES = [
-    { name: "Phase 1", amount: 30000 },
-    { name: "Phase 2", amount: 30000 },
-    { name: "Phase 3", amount: 30000 },
-    { name: "Phase 4", amount: 30000 },
-  ];
+  const [error,setError]=React.useState('');
+  const receipt=React.useRef<{identity:string;key:string;date:string}|null>(null);
 
   const handleAddPhase = async (phaseName: string, phaseAmt?: number) => {
-    setIsSubmitting(true);
+    setIsSubmitting(true);setError('');
     try {
       const res = await fetch(`/api/projects/${projectId}/phases`, {
         method: "POST",
@@ -91,6 +87,7 @@ export function ProjectPhasesPanel({
         }),
       });
       const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || "Could not save the project milestone. Retry safely.");
       if (res.ok && json.success) {
         setIsAddingPhase(false);
         setName("");
@@ -103,14 +100,14 @@ export function ProjectPhasesPanel({
         await onRefreshProject();
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error?e.message:"Could not save. Check your connection and retry.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleUpdatePhase = async (phaseId: string, status: PhaseStatus, progress: number, newAmount?: number, newDueDate?: string) => {
-    setIsSubmitting(true);
+    setIsSubmitting(true);setError('');
     try {
       const bodyPayload: Record<string, unknown> = { status, progress };
       if (newAmount !== undefined) bodyPayload.amount = newAmount;
@@ -122,12 +119,13 @@ export function ProjectPhasesPanel({
         body: JSON.stringify(bodyPayload),
       });
       const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || "Could not save the project milestone. Retry safely.");
       if (res.ok && json.success) {
         setEditingPhaseId(null);
         await onRefreshProject();
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error?e.message:"Could not save. Check your connection and retry.");
     } finally {
       setIsSubmitting(false);
     }
@@ -135,16 +133,17 @@ export function ProjectPhasesPanel({
 
   const handleDeletePhase = async (phaseId: string) => {
     if (!confirm("Are you sure you want to delete this project phase milestone?")) return;
-    setIsSubmitting(true);
+    setIsSubmitting(true);setError('');
     try {
       const res = await fetch(`/api/projects/phases/${phaseId}`, {
         method: "DELETE",
       });
+      const json=await res.json();if(!res.ok)throw new Error(json.error?.message||"Could not remove milestone.");
       if (res.ok) {
         await onRefreshProject();
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error?e.message:"Could not save. Check your connection and retry.");
     } finally {
       setIsSubmitting(false);
     }
@@ -152,7 +151,9 @@ export function ProjectPhasesPanel({
 
   const handleRecordMilestonePayment = async () => {
     if (!paymentPhaseId || !paymentAmount || !clientId) return;
-    setIsSubmitting(true);
+    if(!paymentReference.trim()){setError("Enter the reference for money actually received.");return;}
+    const identity=JSON.stringify([clientId,projectId,paymentPhaseId,paymentAmount,paymentMethod,paymentReference]);if(receipt.current?.identity!==identity)receipt.current={identity,key:crypto.randomUUID(),date:new Date().toISOString()};
+    setIsSubmitting(true);setError('');
     try {
       const targetPhase = phases.find(p => p.id === paymentPhaseId);
       const res = await fetch("/api/finance/payments", {
@@ -164,21 +165,23 @@ export function ProjectPhasesPanel({
           phaseId: paymentPhaseId,
           invoiceId: targetPhase?.invoiceId || null,
           amount: Number(paymentAmount),
-          paymentDate: new Date().toISOString(),
+          paymentDate: receipt.current.date,
+          requestKey: receipt.current.key,
           method: paymentMethod,
           status: "PAID",
           reference: paymentReference || `Milestone Payment - ${targetPhase?.name || "Phase"}`,
         }),
       });
       const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || "Could not save the project milestone. Retry safely.");
       if (res.ok && json.success) {
-        setPaymentPhaseId(null);
+        receipt.current=null;setPaymentPhaseId(null);
         setPaymentAmount("");
         setPaymentReference("");
         await onRefreshProject();
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error?e.message:"Could not save. Check your connection and retry.");
     } finally {
       setIsSubmitting(false);
     }
@@ -213,6 +216,7 @@ export function ProjectPhasesPanel({
 
   return (
     <div className="space-y-4 rounded-2xl border border-[#ede8df] bg-white p-4">
+      {error&&<p role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{error}</p>}
       {/* Financial Payment Summary Box (Co-Founder Only) */}
       {userRole === "CO_FOUNDER" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gradient-to-r from-[#201d1a] to-[#2e2925] border border-[#3d3731] text-white p-4 rounded-2xl shadow-xs">
@@ -273,21 +277,6 @@ export function ProjectPhasesPanel({
       {/* Phase Action Toolbar */}
       {userRole === "CO_FOUNDER" && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Quick Preset Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-stone-400 text-[11px] font-medium mr-1">Quick Add:</span>
-            {PRESET_PHASES.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                disabled={isSubmitting || phases.some((p) => p.name === preset.name)}
-                onClick={() => handleAddPhase(preset.name, preset.amount)}
-                className="px-2.5 py-1 rounded-xl border border-[#ede8df] bg-[#faf8f5] hover:border-[#fed7aa] hover:bg-[#fff7ed] text-stone-700 disabled:opacity-40 text-xs transition-colors"
-              >
-                + {preset.name} (₹30k)
-              </button>
-            ))}
-          </div>
 
           <Button
             variant="outline"
@@ -351,7 +340,7 @@ export function ProjectPhasesPanel({
       <div className="space-y-2.5">
         {phases.length === 0 ? (
           <p className="text-xs text-stone-400 italic text-center py-4 bg-[#faf8f5] rounded-2xl border border-dashed border-[#ede8df]">
-            No phases or milestones created yet. Use Quick Add or Add Custom Phase above.
+            No delivery phases yet. Add the agreed milestones for this service.
           </p>
         ) : (
           phases.map((ph, idx) => {
@@ -502,6 +491,7 @@ export function ProjectPhasesPanel({
       {paymentPhaseId && (
         <Modal isOpen={true} onClose={() => setPaymentPhaseId(null)} className="max-w-md">
           <div className="space-y-4">
+      {error&&<p role="alert" className="rounded border border-red-200 p-3 text-sm text-red-700">{error}</p>}
             <h3 className="text-base font-bold text-stone-900 border-b border-[#ede8df] pb-2">
               Record Milestone Payment
             </h3>

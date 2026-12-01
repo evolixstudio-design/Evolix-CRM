@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Modal } from "@/components/ui/modal";
+import { LookupMultiSelect } from "@/components/ui/lookup-select";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -147,51 +148,20 @@ export function CredentialFormModal({
     await onSubmit(validation.data);
   };
 
-  const toggleMultiSelect = (
-    id: string,
-    list: string[],
-    setList: React.Dispatch<React.SetStateAction<string[]>>
-  ) => {
-    if (list.includes(id)) {
-      setList(list.filter((x) => x !== id));
-    } else {
-      setList([...list, id]);
-    }
-  };
-
-  const renderLinks = (
-    title: string,
-    items: { id: string; name: string }[],
-    selected: string[],
-    setSelected: React.Dispatch<React.SetStateAction<string[]>>
-  ) => items.length > 0 && (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">{title}</legend>
-      <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
-        {items.map((item) => (
-          <button key={item.id} type="button" aria-pressed={selected.includes(item.id)}
-            onClick={() => toggleMultiSelect(item.id, selected, setSelected)}
-            className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm ${selected.includes(item.id) ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
-            {item.name}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
   const usernameFreeCategory = category === CredentialCategory.COMMUNICATION_API || category === CredentialCategory.OTHER;
   const labelClass = "block text-sm font-medium mb-1.5";
   const optionLabel = (value: string) => value.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={isEditing ? "Edit credential reference" : "Add credential reference"}
-      description="Keep account details and a link to the external vault." className="max-w-2xl">
+    <Modal isOpen={isOpen} onClose={onClose} title={isEditing ? "Edit account" : "Add account"}
+      description="Save the account once and link it to the projects and services that use it." className="max-w-2xl">
       <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
         <div className="p-4 sm:p-6 overflow-y-auto space-y-5 max-h-[70vh]">
           <div className="flex items-start gap-3 rounded-xl border bg-muted/50 p-3.5 text-sm">
             <Lock className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Keep secrets out of account metadata</p>
-              <p className="mt-1 text-muted-foreground">Save account details here. Then open credential details to store a separately encrypted password/API secret, or keep using your external vault reference. Never enter secrets in these metadata fields.</p>
+              <p className="font-semibold">Account details</p>
+              <p className="mt-1 text-muted-foreground">Save this account, then add its password or token in the encrypted secret panel. You can also register the account before its secret is available.</p>
             </div>
           </div>
           {securityError && <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -218,8 +188,8 @@ export function CredentialFormModal({
               <p id={`${fieldId}-username-help`} className="mt-1 text-xs text-muted-foreground">{usernameFreeCategory ? "API key and recovery references do not need a username." : "Use this for the account identity, never its secret."}</p>
             </div>
           </div>
-          <fieldset className="space-y-4 rounded-xl border p-4">
-            <legend className="px-1 text-sm font-semibold">External vault reference</legend>
+          <details className="space-y-4 rounded-xl border p-4">
+            <summary className="cursor-pointer text-sm font-semibold">External vault reference (optional)</summary>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor={`${fieldId}-vault`} className={labelClass}>Vault provider</label>
@@ -235,9 +205,10 @@ export function CredentialFormModal({
               <label htmlFor={`${fieldId}-vault-url`} className={labelClass}>Vault item link</label>
               <Input id={`${fieldId}-vault-url`} name="vaultItemUrl" value={vaultItemUrl} onChange={(event) => setVaultItemUrl(event.target.value)} placeholder="https://vault.example.invalid/item or a vault URI" />
             </div>
-          </fieldset>
-          {renderLinks("Related clients (optional)", clients, selectedClientIds, setSelectedClientIds)}
-          {renderLinks("Related sites (optional)", sites, selectedSiteIds, setSelectedSiteIds)}
+          </details>
+          <LookupMultiSelect key={'clients-'+(initialData?.id||'new')} kind="clients" label="Linked clients" values={selectedClientIds} onChange={setSelectedClientIds} initial={[...clients.map(item => ({ id: item.id, label: item.name })),...(initialData?.clientLinks||[]).map((link:any)=>({id:link.clientId,label:link.client?.name||'Linked client'}))]} />
+          <LookupMultiSelect key={'projects-'+(initialData?.id||'new')} kind="projects" label="Linked projects" values={selectedProjectIds} onChange={setSelectedProjectIds} initial={[...projects.map(item => ({ id: item.id, label: item.name })),...(initialData?.projectLinks||[]).map((link:any)=>({id:link.projectId,label:link.project?.name||'Linked project'}))]} />
+          <LookupMultiSelect key={'sites-'+(initialData?.id||'new')} kind="sites" label="Linked sites" values={selectedSiteIds} onChange={setSelectedSiteIds} initial={[...sites.map(item => ({ id: item.id, label: item.name })),...(initialData?.siteLinks||[]).map((link:any)=>({id:link.siteId,label:link.site?.name||'Linked site'}))]} />
           <div>
             <label htmlFor={`${fieldId}-notes`} className={labelClass}>Notes (no secrets)</label>
             <textarea id={`${fieldId}-notes`} name="notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)}
@@ -273,7 +244,6 @@ export function CredentialFormModal({
                 <input type="checkbox" name="isSharedAgencyAccount" checked={isSharedAgencyAccount} onChange={(event) => setIsSharedAgencyAccount(event.target.checked)} className="h-4 w-4" />
                 Shared agency account
               </label>
-              {renderLinks("Related projects (optional)", projects, selectedProjectIds, setSelectedProjectIds)}
             </div>
           </details>
         </div>

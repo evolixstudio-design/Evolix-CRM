@@ -30,11 +30,13 @@
     }
   },
   "include": [
-    "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    ".next-connected/types/**/*.ts",
+    ".next-stabilization/types/**/*.ts",
     ".next/types/**/*.ts",
-    ".next-stabilization/types/**/*.ts"
+    "next-env.d.ts",
+    ".next-connected-dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

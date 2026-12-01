@@ -4,6 +4,7 @@ import * as React from "react";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { LookupSelect } from "@/components/ui/lookup-select";
 import { Button } from "@/components/ui/button";
 import { ComponentType, SiteVerificationStatus } from "@prisma/client";
 
@@ -41,8 +42,10 @@ export function ComponentFormModal({
   const [repositoryUrl, setRepositoryUrl] = React.useState("");
   const [linkedCredentialId, setLinkedCredentialId] = React.useState("");
   const [notes, setNotes] = React.useState("");
+  const [contextFields,setContextFields]=React.useState<Record<string,string>>({});
 
   React.useEffect(() => {
+    setContextFields(Object.fromEntries(['workspaceName','accountOwner','billingOwner','renewalDate','backupLocation','handoverResponsibility','serviceIdentifier','branchName','responsibleOwnerId'].map(key=>[key,key==='renewalDate'?(initialData?.[key]?.slice(0,10)||''):(initialData?.[key]||'')])));
     if (initialData) {
       setName(initialData.name || "");
       setType(initialData.type || ComponentType.FRONTEND_HOSTING);
@@ -75,12 +78,15 @@ export function ComponentFormModal({
       name,
       type,
       provider,
+      ...contextFields,
+      renewalDate:contextFields.renewalDate?new Date(contextFields.renewalDate+'T00:00:00Z').toISOString():null,
+      responsibleOwnerId:contextFields.responsibleOwnerId||null,
       serviceUrl: serviceUrl.trim() || null,
       dashboardUrl: dashboardUrl.trim() || null,
       repositoryUrl: repositoryUrl.trim() || null,
       linkedCredentialId: linkedCredentialId || null,
       notes: notes.trim() || null,
-      status: SiteVerificationStatus.UNVERIFIED,
+      verificationStatus: SiteVerificationStatus.UNVERIFIED,
     };
 
     await onSubmit(payload);
@@ -102,6 +108,7 @@ export function ComponentFormModal({
             </label>
             <Input
               placeholder="e.g. Next.js Frontend"
+              aria-label="Component Name *"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -113,6 +120,7 @@ export function ComponentFormModal({
               Component Type *
             </label>
             <Select
+              aria-label="Component Type *"
               value={type}
               onChange={(e) => setType(e.target.value as ComponentType)}
               options={[
@@ -139,6 +147,7 @@ export function ComponentFormModal({
             </label>
             <Input
               placeholder="e.g. Vercel, Neon, AWS, Cloudflare"
+              aria-label="Provider *"
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
               required
@@ -150,6 +159,7 @@ export function ComponentFormModal({
               Environment
             </label>
             <Select
+              aria-label="Environment"
               value={environmentId}
               onChange={(e) => setEnvironmentId(e.target.value)}
               options={[
@@ -167,6 +177,7 @@ export function ComponentFormModal({
             </label>
             <Input
               placeholder="https://api.example.com"
+              aria-label="Service URL"
               value={serviceUrl}
               onChange={(e) => setServiceUrl(e.target.value)}
             />
@@ -178,30 +189,16 @@ export function ComponentFormModal({
             </label>
             <Input
               placeholder="https://vercel.com/project"
+              aria-label="Dashboard / Console URL"
               value={dashboardUrl}
               onChange={(e) => setDashboardUrl(e.target.value)}
             />
           </div>
         </div>
 
-        {credentials.length > 0 && (
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Link to Provider Credential
-            </label>
-            <Select
-              value={linkedCredentialId}
-              onChange={(e) => setLinkedCredentialId(e.target.value)}
-              options={[
-                { value: "", label: "No credential linked" },
-                ...credentials.map((cred) => ({
-                  value: cred.id,
-                  label: cred.accountTitle,
-                })),
-              ]}
-            />
-          </div>
-        )}
+        <LookupSelect kind="accounts" label="Provider account" value={linkedCredentialId} initialLabel={initialData?.linkedCredential?.accountTitle} onChange={setLinkedCredentialId} />
+        <div className="grid gap-3 sm:grid-cols-2">{[['workspaceName','Workspace / organisation'],['accountOwner','Account owner'],['billingOwner','Renewal paid by'],['serviceIdentifier','Service identifier'],['renewalDate','Renewal date'],['backupLocation','Backup location'],['handoverResponsibility','Handover responsibility']].map(([key,label])=><label key={key} className="block text-xs font-medium">{label}<Input type={key==='renewalDate'?'date':'text'} value={contextFields[key]||''} onChange={e=>setContextFields(f=>({...f,[key]:e.target.value}))} maxLength={key==='backupLocation'?2000:500}/></label>)}</div>
+        <LookupSelect kind="team" label="Technical owner" value={contextFields.responsibleOwnerId||''} onChange={id=>setContextFields(f=>({...f,responsibleOwnerId:id}))}/>
 
         <div>
           <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">

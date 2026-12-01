@@ -150,7 +150,7 @@ export function CredentialListTable({
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#ea580c]" />
           <span>
-            <strong>Zero Plaintext Storage Policy:</strong> Evolix OS only stores account references and pointers. Passwords stay locked in external enterprise vaults.
+            Passwords and tokens are stored separately with encryption. Project links do not grant secret access.
           </span>
         </div>
         <span className="font-semibold text-stone-700 dark:text-stone-300">

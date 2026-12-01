@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireAuth } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { declineTask } from "@/lib/services/task.service";
 import { taskDeclineSchema } from "@/lib/validation/task";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -11,8 +13,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
-    const body = await req.json();
+    const user = await requireAuth(undefined, req);
+    assertSameOrigin(req);
+    const body = await readBoundedJson(req, 4000);
 
     const validation = taskDeclineSchema.safeParse(body);
     if (!validation.success) {

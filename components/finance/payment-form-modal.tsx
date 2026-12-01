@@ -28,6 +28,8 @@ export function PaymentFormModal({
   isLoading = false,
 }: PaymentFormModalProps) {
   const isEditing = Boolean(payment);
+  const submission=React.useRef<{identity:string;key:string}|null>(null);
+  React.useEffect(()=>{if(!isOpen)submission.current=null},[isOpen]);
 
   const [clientId, setClientId] = React.useState("");
   const [projectId, setProjectId] = React.useState("");
@@ -93,7 +95,8 @@ export function PaymentFormModal({
       reference: reference || null,
       notes: notes || null,
     };
-    await onSubmit(payload);
+    const identity=JSON.stringify(payload);if(submission.current?.identity!==identity)submission.current={identity,key:crypto.randomUUID()};
+    await onSubmit({...payload,...(!isEditing?{requestKey:submission.current.key}:{})});
   };
 
   return (

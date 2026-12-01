@@ -29,9 +29,10 @@ import { QuotationItem, QuotationStatus } from "@/types/quotation";
 import { formatDate } from "@/lib/utils";
 
 export default function QuotationsPage() {
+  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('quotationId');if(!id)return;const c=new AbortController();fetch('/api/quotations/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open quotation.');setSelectedQuotation(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
   const [quotations, setQuotations] = React.useState<QuotationItem[]>([]);
   const [leads, setLeads] = React.useState<any[]>([]);
-  const [convertedProject, setConvertedProject] = React.useState<{ id: string; name: string } | null>(null);
+  const [convertedProject, setConvertedProject] = React.useState<{ id: string; name: string; recurring?:boolean } | null>(null);
   const [convertingId, setConvertingId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -46,6 +47,7 @@ export default function QuotationsPage() {
 
   // Modals
   const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [revisionOf,setRevisionOf]=React.useState<string|null>(null);
   const [selectedQuotation, setSelectedQuotation] = React.useState<QuotationItem | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
   const [isPreviewDocOpen, setIsPreviewDocOpen] = React.useState(false);
@@ -125,7 +127,7 @@ export default function QuotationsPage() {
 
   const handleCreateQuotation = async (formData: any) => {
     try {
-      const res = await fetch("/api/quotations", {
+      const res = await fetch(revisionOf?`/api/quotations/${revisionOf}/revisions`:"/api/quotations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
@@ -139,6 +141,7 @@ export default function QuotationsPage() {
 
       setToast({ type: "success", title: "Quotation Created", message: `Quotation #${json.data.quotationNumber} generated successfully.` });
       setIsFormOpen(false);
+      setRevisionOf(null);
       fetchQuotations();
     } catch {
       setToast({ type: "error", title: "Error", message: "Network error creating quotation." });
@@ -179,11 +182,11 @@ export default function QuotationsPage() {
     }
   };
 
-  const handleConvertToProject = async (id: string) => {
+  const handleConvertToProject = async (id: string, options?: import('@/components/quotations/quotation-details-modal').ConversionOptions) => {
     if (convertingId) return;
     setConvertingId(id);
     try {
-      const res = await fetch(`/api/quotations/${id}/convert`, { method: "POST" });
+      const res = await fetch(`/api/quotations/${id}/convert`, { method: "POST", headers:{'Content-Type':'application/json'}, body:JSON.stringify(options||{}) });
       const json = await res.json();
 
       if (!res.ok || !json.success) {
@@ -194,9 +197,9 @@ export default function QuotationsPage() {
       setToast({
         type: "success",
         title: "Quotation Converted",
-        message: `Project ${json.data.projectName} is ready in Planning.`,
+        message: json.data.contractId?`Recurring service ${json.data.projectName} is active.`:`Project ${json.data.projectName} is ready in Planning.`,
       });
-      setConvertedProject({ id: json.data.projectId, name: json.data.projectName });
+      setConvertedProject({ id: json.data.contractId||json.data.projectId, name: json.data.projectName, recurring:Boolean(json.data.contractId) });
       setIsDetailsOpen(false);
       fetchQuotations();
     } catch {
@@ -262,6 +265,7 @@ export default function QuotationsPage() {
             size="sm"
             onClick={() => {
               setSelectedQuotation(null);
+              setRevisionOf(null);
               setIsFormOpen(true);
             }}
             className="rounded-xl"
@@ -434,13 +438,13 @@ export default function QuotationsPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => { if (q.clientId) void handleConvertToProject(q.id); else { setSelectedQuotation(q); setIsDetailsOpen(true); } }}
+                          onClick={() => { setSelectedQuotation(q); setIsDetailsOpen(true); }}
                           disabled={Boolean(convertingId)}
                           className="h-7 text-[11px] text-[#c2410c] border-[#fed7aa] bg-[#fff7ed] hover:bg-[#ffedd5] rounded-xl"
-                          title={q.clientId ? "Create linked project" : "Link a CRM client before conversion"}
+                          title="Review project setup and required advance"
                         >
                           <ArrowRight className="h-3 w-3 mr-1" />
-                          {q.clientId ? "Convert" : "Link client"}
+                          Create project
                         </Button>
                       )}
 
@@ -515,12 +519,12 @@ export default function QuotationsPage() {
         </div>
       )}
 
-      {convertedProject && <p role="status" className="rounded-lg border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950">Project created: <Link href={`/projects?projectId=${convertedProject.id}`} className="font-semibold underline">{convertedProject.name}</Link></p>}
+      {convertedProject && <p role="status" className="rounded-lg border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950">{convertedProject.recurring?"Recurring service activated: ":"Project created: "}<Link href={convertedProject.recurring?`/recurring?contractId=${convertedProject.id}`:`/projects?projectId=${convertedProject.id}`} className="font-semibold underline">{convertedProject.name}</Link></p>}
 
       {/* Form Drawer & Details Modals */}
       <QuotationFormModal
         isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
+        onClose={() => {setIsFormOpen(false);setRevisionOf(null)}}
         onSubmit={handleCreateQuotation}
         quotation={selectedQuotation}
         leads={leads}
@@ -532,6 +536,7 @@ export default function QuotationsPage() {
         quotation={selectedQuotation}
         onStatusChange={handleStatusChange}
         onConvertToProject={handleConvertToProject}
+        onRevision={q=>{setRevisionOf(q.id);setSelectedQuotation({...q,status:QuotationStatus.DRAFT});setIsDetailsOpen(false);setIsFormOpen(true)}}
         onLinkClient={handleLinkClient}
         isLoading={Boolean(convertingId)}
       />

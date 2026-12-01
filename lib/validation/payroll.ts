@@ -7,6 +7,10 @@ const amount = z.union([z.number().finite().multipleOf(0.01), z.string().regex(/
 const date = z.union([z.date(), z.string().min(1)]).refine((value) => Number.isFinite(new Date(value).getTime()), "Valid date required.");
 
 export const salarySettingSchema = z.object({
+  employmentStartDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  employmentEndDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  salaryProration:z.enum(['CALENDAR_DAYS','WORKING_DAYS','UNCONFIGURED']).optional(),
+  deductionProration:z.enum(['FULL_MONTH','PRORATED','UNCONFIGURED']).optional(),
   userId: z.string().uuid(), baseSalary: amount, hra: amount.optional(), specialAllowance: amount.optional(), otherAllowances: amount.optional(),
   effectiveDate: date.optional(), calculationBasis: z.nativeEnum(PayrollCalculationBasis).optional(),
   scheduledDaysBasis: z.number().int().min(1).max(31).optional(), paidLeaveMonthlyQuota: z.number().min(0).max(31).optional(),

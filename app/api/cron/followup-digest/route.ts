@@ -4,6 +4,7 @@ import { handleApiError, AppError } from "@/lib/errors";
 import { generateDailyFollowUpDigest } from "@/lib/services/followup-reminder.service";
 import { prisma } from "@/lib/db/prisma";
 import { JobRunStatus } from "@prisma/client";
+import { recoverEmailCampaigns } from '@/lib/services/email/campaign.service';
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
       forceDateIST: forceDate,
       dryRun: isDryRun,
     });
+    const emailRecovery=isDryRun?{processed:0}:await recoverEmailCampaigns();
 
     if (jobRunId) {
       await prisma.scheduledJobRun.update({
@@ -58,7 +60,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(
-      { success: true, data: digest },
+      { success: true, data: {...digest,emailRecovery} },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error: any) {

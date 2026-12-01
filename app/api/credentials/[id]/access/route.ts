@@ -1,3 +1,4 @@
+import {assertSameOrigin} from "@/lib/http/same-origin";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -19,6 +20,7 @@ export async function POST(
       throw AppError.unauthorized("Authentication required");
     }
 
+    assertSameOrigin(req);
     const body = await req.json();
     const validation = credentialGrantAccessSchema.safeParse(body);
 
@@ -33,6 +35,7 @@ export async function POST(
       userId: validation.data.userId,
       role: validation.data.role,
       notes: validation.data.notes ?? null,
+      expiresAt:validation.data.expiresAt,
     });
 
     return NextResponse.json({
@@ -50,11 +53,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    assertSameOrigin(req);
     const user = await getCurrentUser(req);
     if (!user) {
       throw AppError.unauthorized("Authentication required");
     }
 
+    assertSameOrigin(req);
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId");
 

@@ -7,6 +7,7 @@ import { QuotationStatus, EntityType, ActivityAction, Prisma, ProjectServiceType
 import { z } from "zod";
 import { quotationCreateSchema, quotationConversionSchema, quotationClientLinkSchema } from "@/lib/validation/quotation";
 import { allocateNextSequence, withSequenceRetry } from "@/lib/db/sequence";
+import { activateQuotation, freezeQuotation, workflowActor } from "./project-workflow.service";
 
 /**
  * Generate sequential quotation number: QUO-YYYY-XXXX
@@ -27,6 +28,8 @@ function formatQuotation(q: any): QuotationItem {
     id: q.id,
     quotationNumber: q.quotationNumber,
     convertedProjectId: q.convertedProjectId || null,
+    recurringContractId:q.opportunity?.recurringContract?.id||null,
+    isRecurring:q.opportunity?.classification==='RECURRING_SERVICE',
     leadId: q.leadId || null,
     lead: q.lead ? { id: q.lead.id, name: q.lead.name, companyName: q.lead.companyName, email: q.lead.email, phone: q.lead.phone } : null,
     clientId: q.clientId || null,
@@ -104,6 +107,7 @@ export async function getQuotations(
         id: true,
         quotationNumber: true,
         convertedProjectId: true,
+      opportunity:{select:{classification:true,recurringContract:{select:{id:true}}}},
         leadId: true,
         clientId: true,
         createdById: true,
@@ -156,6 +160,7 @@ export async function getQuotationById(user: AuthUser, id: string): Promise<Quot
       id: true,
       quotationNumber: true,
       convertedProjectId: true,
+      opportunity:{select:{classification:true,recurringContract:{select:{id:true}}}},
       leadId: true,
       clientId: true,
       createdById: true,
@@ -195,7 +200,7 @@ export async function getQuotationById(user: AuthUser, id: string): Promise<Quot
  * Create a new Quotation
  * Auto-populates Lead info if leadId is provided.
  */
-export async function createQuotation(user: AuthUser, data: any) {
+export async function createQuotation(user: AuthUser, data: any, revisionOf?: string) {
   await requireCoFounder(user);
   if (data.status === QuotationStatus.CONVERTED) throw AppError.unprocessableEntity("Use quotation conversion to create a linked project.");
   data = quotationCreateSchema.parse(data);
@@ -244,11 +249,26 @@ export async function createQuotation(user: AuthUser, data: any) {
   const totalAmount = Prisma.Decimal.max(0, subtotal.sub(discount));
 
   const newQuotation = await prisma.$transaction(async (tx) => {
+    await workflowActor(tx, user.id, true);
+    let parentQuotationId:string|undefined;let revisionNumber=1;
+    if(revisionOf){
+      z.string().uuid().parse(revisionOf);
+      const source=await tx.quotation.findFirst({where:{id:revisionOf,isArchived:false}});
+      if(!source)throw AppError.notFound('Original quotation unavailable.');
+      data={...data,clientId:data.clientId||source.clientId,leadId:data.leadId||source.leadId};
+      parentQuotationId=source.parentQuotationId||source.id;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'quotation_revision_'+parentQuotationId}))`;
+      const latest=await tx.quotation.aggregate({where:{OR:[{id:parentQuotationId},{parentQuotationId}]},_max:{revisionNumber:true}});
+      revisionNumber=(latest._max.revisionNumber||1)+1;
+      if(data.status!==QuotationStatus.DRAFT)throw AppError.conflict('Review the revision as a draft before publishing it.');
+    }
     const quotationNumber = await allocateNextSequence("QUOTATION", tx);
 
-    return tx.quotation.create({
+    const created = await tx.quotation.create({
       data: {
         quotationNumber,
+        parentQuotationId,
+        revisionNumber,
         leadId: data.leadId || null,
         clientId: data.clientId || null,
         createdById: user.id,
@@ -273,7 +293,9 @@ export async function createQuotation(user: AuthUser, data: any) {
       },
       select: { id: true },
     });
-  });
+    if (data.status === QuotationStatus.SENT || data.status === QuotationStatus.ACCEPTED) await freezeQuotation(tx, created.id, data.status === QuotationStatus.ACCEPTED);
+    return created;
+  },{timeout:20000});
 
   return getQuotationById(user, newQuotation.id);
 }
@@ -286,10 +308,15 @@ export async function updateQuotationStatus(user: AuthUser, id: string, status: 
 
   if (status === QuotationStatus.CONVERTED) throw AppError.unprocessableEntity("Use quotation conversion to create a linked project.");
   await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    await workflowActor(tx, user.id, true);
+    await tx.$queryRaw`SELECT id FROM quotations WHERE id = ${id}::uuid FOR UPDATE`;
     const existing = await tx.quotation.findUnique({ where: { id } });
     if (!existing) throw AppError.notFound("Quotation not found.");
+    if (existing.status === QuotationStatus.ACCEPTED && status !== QuotationStatus.ACCEPTED) throw AppError.conflict("Accepted quotations are preserved. Create a revision for changes.");
+    if (existing.status === QuotationStatus.SENT && status === QuotationStatus.DRAFT) throw AppError.conflict("Published quotations are preserved. Create a revision for changes.");
     if (existing.convertedProjectId || existing.status === QuotationStatus.CONVERTED) throw AppError.conflict("Converted quotations must retain their project history.");
     await tx.quotation.update({ where: { id }, data: { status } });
+    if (status === QuotationStatus.SENT || status === QuotationStatus.ACCEPTED) await freezeQuotation(tx, id, status === QuotationStatus.ACCEPTED);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
   return getQuotationById(user, id);
@@ -312,42 +339,22 @@ export async function linkQuotationClient(user: AuthUser, id: string, clientId: 
 }
 
 /** Create and persist exactly one planning project from an accepted, client-linked quotation. */
-export async function convertQuotationToProjectData(user: AuthUser, id: string, input: { serviceType?: ProjectServiceType } = {}) {
+export async function convertQuotationToProjectData(user: AuthUser, id: string, input: { serviceType?: ProjectServiceType; clientId?: string; advancePercent?: number } = {}) {
   await requireCoFounder(user);
   z.string().uuid().parse(id);
-  const { serviceType } = quotationConversionSchema.parse(input);
-  return withSequenceRetry(() => prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM quotations WHERE id = ${id}::uuid FOR UPDATE`;
-    const quotation = await tx.quotation.findUnique({ where: { id }, include: { items: { orderBy: { order: "asc" } }, convertedProject: true } });
-    if (!quotation) throw AppError.notFound("Quotation not found.");
-    const notes = `Converted from Quotation #${quotation.quotationNumber}. Scope: ${quotation.items.map((item) => item.description).join(", ")}`;
-    let project = quotation.convertedProject;
-    if (!project) {
-      if (quotation.status === QuotationStatus.CONVERTED) throw AppError.conflict("This legacy quotation is marked converted but has no linked project. Reconcile its history before converting again.");
-      if (quotation.status !== QuotationStatus.ACCEPTED) throw AppError.unprocessableEntity("Only accepted quotations can be converted into projects.");
-      if (!quotation.clientId) throw AppError.unprocessableEntity("Link this quotation to an existing CRM client before converting. A lead alone is insufficient.");
-      project = await tx.project.create({ data: {
-        clientId: quotation.clientId,
-        name: `${quotation.companyName || quotation.contactName} - Deliverable Project`,
-        serviceType, status: "PLANNING", ownerId: user.id,
-        contractValue: quotation.totalAmount, originalContractValue: quotation.totalAmount,
-        currency: quotation.currency, contractType: "FIXED_PRICE", notes,
-      } });
-      await tx.quotation.update({ where: { id }, data: { status: QuotationStatus.CONVERTED, convertedProjectId: project.id } });
-      await tx.activityLog.create({ data: {
-        userId: user.id, action: ActivityAction.PROJECT_CREATED, entityType: EntityType.PROJECT, entityId: project.id,
-        metadata: { quotationId: quotation.id, quotationNumber: quotation.quotationNumber, operation: "QUOTATION_CONVERSION" },
-      } });
-    }
-    return {
-      quotationId: quotation.id, quotationNumber: quotation.quotationNumber,
-      clientId: quotation.clientId, leadId: quotation.leadId,
-      projectId: project.id, projectUrl: `/projects?projectId=${project.id}`,
-      projectName: project.name, contractValue: Number(project.contractValue),
-      currency: project.currency, contractType: project.contractType, notes: project.notes,
-      serviceType: project.serviceType,
-    };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  const source=await prisma.quotation.findUnique({where:{id},include:{opportunity:true}});
+  if(source?.opportunity?.classification==='RECURRING_SERVICE'){
+    if(source.status!=='ACCEPTED')throw AppError.conflict('Accept the recurring quotation before activation.');
+    const latest=await prisma.quotation.findFirst({where:{opportunityId:source.opportunityId,status:'ACCEPTED',isArchived:false},orderBy:{revisionNumber:'desc'},select:{id:true}});
+    if(latest?.id!==id)throw AppError.conflict('Activate the latest accepted recurring quotation.');
+    const {convertOpportunity}=await import('./opportunity.service');
+    const result=await convertOpportunity(source.opportunity.id,user.id);
+    const contract=result.contract;if(!contract)throw AppError.conflict('The recurring activation requires reconciliation.');
+    return {quotationId:id,quotationNumber:source.quotationNumber,clientId:contract.clientId,leadId:source.leadId,projectId:null,projectUrl:`/recurring?contractId=${contract.id}`,projectName:contract.title,contractId:contract.id,contractValue:Number(contract.monthlyAmount),currency:contract.currency,contractType:'RECURRING',notes:contract.notes,serviceType:source.opportunity.serviceType,onboardingId:null,advanceInvoiceId:null};
+  }
+  const change=await prisma.changeRequest.findFirst({where:{quotationId:id},select:{id:true,projectId:true}});
+  if(change){const {approveChangeRequest}=await import('./change-request.service');await approveChangeRequest(change.id,user.id);const project=await prisma.project.findUniqueOrThrow({where:{id:change.projectId}});return {quotationId:id,quotationNumber:'Supplementary quotation',clientId:project.clientId,leadId:null,projectId:project.id,projectUrl:`/projects?projectId=${project.id}`,projectName:project.name,contractValue:Number(project.contractValue||0),currency:project.currency,contractType:project.contractType,notes:project.notes,serviceType:project.serviceType,onboardingId:null,advanceInvoiceId:null}}
+  return activateQuotation(user.id, id, quotationConversionSchema.parse(input));
 }
 
 /**

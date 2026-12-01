@@ -23,6 +23,17 @@ import {
 } from "@/lib/validation/site";
 import { performSafeHealthCheck } from "@/lib/utils/ssrf-guard";
 import { z } from "zod";
+import {workflowActor} from './project-workflow.service';
+
+async function validateSiteContext(tx:Prisma.TransactionClient,clientId:string|null|undefined,projectId:string|null|undefined){
+ if(projectId){const project=await tx.project.findFirst({where:{id:projectId,isArchived:false},select:{clientId:true}});if(!project)throw AppError.notFound('Project unavailable.');if(clientId&&clientId!==project.clientId)throw AppError.badRequest('Site client must match its project.');return project.clientId}
+ if(clientId&&!await tx.client.findFirst({where:{id:clientId,isArchived:false},select:{id:true}}))throw AppError.notFound('Client unavailable.');return clientId||null;
+}
+async function validateComponentContext(tx:Prisma.TransactionClient,siteId:string,data:{environmentId?:string|null;linkedCredentialId?:string|null}){
+ if(!await tx.site.findFirst({where:{id:siteId,isArchived:false},select:{id:true}}))throw AppError.notFound('Site unavailable.');
+ if(data.environmentId&&!await tx.siteEnvironment.findFirst({where:{id:data.environmentId,siteId},select:{id:true}}))throw AppError.badRequest('Environment must belong to this site.');
+ if(data.linkedCredentialId&&!await tx.credentialRegistry.findFirst({where:{id:data.linkedCredentialId,isArchived:false},select:{id:true}}))throw AppError.notFound('Provider account unavailable.');
+}
 
 type SiteCreateInput = z.infer<typeof siteCreateSchema>;
 type SiteUpdateInput = z.infer<typeof siteUpdateSchema>;
@@ -255,7 +266,8 @@ export async function getSiteById(user: AuthUser, id: string) {
   // RBAC check for non-founders
   if (user.role !== "CO_FOUNDER") {
     const isMember = site.members.some((m) => m.userId === user.id);
-    if (!isMember) {
+    const projectAccess=site.projectId?await prisma.project.count({where:{id:site.projectId,isArchived:false,OR:[{ownerId:user.id},{members:{some:{userId:user.id}}}]}}):0;
+    if (!isMember&&!projectAccess) {
       throw AppError.forbidden("Access denied: You do not have permission to view this site.");
     }
   }
@@ -270,6 +282,8 @@ export async function createSite(user: AuthUser, data: SiteCreateInput) {
   await requireCoFounder(user);
 
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
+    const clientId=await validateSiteContext(tx,data.clientId,data.projectId);
     const site = await tx.site.create({
       data: {
         name: data.name,
@@ -277,7 +291,7 @@ export async function createSite(user: AuthUser, data: SiteCreateInput) {
         primaryUrl: data.primaryUrl,
         siteType: data.siteType,
         isInternalProduct: data.isInternalProduct,
-        clientId: data.clientId || null,
+        clientId,
         projectId: data.projectId || null,
         verificationStatus: data.verificationStatus,
         healthStatus: data.healthStatus,
@@ -354,6 +368,8 @@ export async function updateSite(user: AuthUser, id: string, data: SiteUpdateInp
   }
 
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
+    const clientId=await validateSiteContext(tx,data.clientId===undefined?existing.clientId:data.clientId,data.projectId===undefined?existing.projectId:data.projectId);
     const updated = await tx.site.update({
       where: { id },
       data: {
@@ -363,7 +379,7 @@ export async function updateSite(user: AuthUser, id: string, data: SiteUpdateInp
         siteType: data.siteType !== undefined ? data.siteType : undefined,
         isInternalProduct:
           data.isInternalProduct !== undefined ? data.isInternalProduct : undefined,
-        clientId: data.clientId !== undefined ? data.clientId || null : undefined,
+        clientId,
         projectId: data.projectId !== undefined ? data.projectId || null : undefined,
         verificationStatus:
           data.verificationStatus !== undefined ? data.verificationStatus : undefined,
@@ -571,9 +587,12 @@ export async function createSiteComponent(
 ) {
   await requireCoFounder(user);
 
-  const component = await prisma.siteComponent.create({
+  const component = await prisma.$transaction(async tx=>{
+    await workflowActor(tx,user.id,true);await validateComponentContext(tx,data.siteId,data);
+    return tx.siteComponent.create({
     data: {
       siteId: data.siteId,
+      workspaceName:data.workspaceName,accountOwner:data.accountOwner,billingOwner:data.billingOwner,renewalDate:data.renewalDate,backupLocation:data.backupLocation,handoverResponsibility:data.handoverResponsibility,
       environmentId: data.environmentId || null,
       name: data.name,
       type: data.type,
@@ -588,7 +607,8 @@ export async function createSiteComponent(
       verificationStatus: data.verificationStatus,
       notes: data.notes || null,
     },
-  });
+    });
+  },{timeout:20000});
 
   await prisma.activityLog.create({
     data: {
@@ -610,10 +630,13 @@ export async function updateSiteComponent(
 ) {
   await requireCoFounder(user);
 
-  const updated = await prisma.siteComponent.update({
+  const updated = await prisma.$transaction(async tx=>{
+    await workflowActor(tx,user.id,true);const existing=await tx.siteComponent.findUnique({where:{id},select:{siteId:true}});if(!existing)throw AppError.notFound('Component unavailable.');await validateComponentContext(tx,existing.siteId,data);
+    return tx.siteComponent.update({
     where: { id },
     data,
-  });
+    });
+  },{timeout:20000});
 
   await prisma.activityLog.create({
     data: {

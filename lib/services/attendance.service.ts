@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
+import {assertPayrollDateMutable,isPayrollDateMutable} from './work-calendar.service';
+import {workflowActor} from './project-workflow.service';
 import { AppError } from "@/lib/errors";
 import {
   CORE_FOUNDER_EMAILS,
@@ -442,6 +444,7 @@ export async function getTodayStatus(user: AuthUser): Promise<TodayAttendanceSta
  */
 export async function checkInUser(user: AuthUser, notes?: string | null) {
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id);await assertPayrollDateMutable(tx,getCurrentShiftDate());
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
     const now = new Date();
     const todayStart = getCurrentShiftDate(now);
@@ -520,6 +523,7 @@ export async function checkInUser(user: AuthUser, notes?: string | null) {
  */
 export async function checkOutUser(user: AuthUser, notes?: string | null) {
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id);await assertPayrollDateMutable(tx,getCurrentShiftDate());
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
     const now = new Date();
 
@@ -530,6 +534,7 @@ export async function checkOutUser(user: AuthUser, notes?: string | null) {
     const stampedNote = notes ? `[MANUAL WEB CHECKOUT] ${notes.trim()}` : `[MANUAL WEB CHECKOUT]`;
 
     const existing = await findOpenAttendance(user.id, now, tx);
+    if(existing)await assertPayrollDateMutable(tx,existing.date);
 
     if (!existing || !existing.checkIn) {
       throw AppError.badRequest("No open shift within 24 hours. Check in first or request an attendance correction.");
@@ -634,15 +639,19 @@ export async function checkOutUser(user: AuthUser, notes?: string | null) {
  */
 export async function processScheduled10pmCutoff(
   cutoffDate: Date = new Date(),
-  db: Prisma.TransactionClient = prisma
-) {
+  db: Prisma.TransactionClient = prisma,
+  userId?: string
+): Promise<{success:boolean;processedCount:number;results:{attendanceId:string;userId:string;userName:string;regularMinutes:number;auditNote:string}[];skippedLockedPeriod?:boolean}> {
+  if (db === prisma) return prisma.$transaction(tx => processScheduled10pmCutoff(cutoffDate, tx, userId), { timeout: 30000 });
   const shiftDate = getISTStartOfDay(getISTDateString(cutoffDate));
+  if (!await isPayrollDateMutable(db, shiftDate)) return { success: true, processedCount: 0, results: [], skippedLockedPeriod: true };
   const cutoffBoundary = getIST10pmCutoff(shiftDate);
   const now = new Date();
   const effectiveCutoff = cutoffDate.getTime() >= cutoffBoundary.getTime() ? cutoffBoundary : now;
 
   const openRecords = await db.attendance.findMany({
     where: {
+      ...(userId ? { userId } : {}),
       date: shiftDate,
       checkIn: { not: null },
       checkOut: null,
@@ -746,7 +755,8 @@ export async function evaluatePendingCutoffsAndSafeguards(
   now: Date = new Date(),
   userId?: string,
   db: Prisma.TransactionClient = prisma
-) {
+): Promise<void> {
+  if (db === prisma) return prisma.$transaction(tx => evaluatePendingCutoffsAndSafeguards(now, userId, tx), { timeout: 30000 });
   const currentShiftDate = getCurrentShiftDate(now);
   const cutoffForCurrentShift = getIST10pmCutoff(currentShiftDate);
 
@@ -770,7 +780,7 @@ export async function evaluatePendingCutoffsAndSafeguards(
 
   for (const row of pendingCutoffDates) {
     const cutoffBoundary = getIST10pmCutoff(row.date);
-    await processScheduled10pmCutoff(cutoffBoundary, db);
+    await processScheduled10pmCutoff(cutoffBoundary, db, userId);
   }
 
   // 2) Overnight 6:00 AM IST safeguard for prior-shift unclosed OVERTIME_WORKING sessions
@@ -789,6 +799,7 @@ export async function evaluatePendingCutoffsAndSafeguards(
   for (const att of staleOvertimeRecords) {
     const capBoundary = getISTNextDay6amBoundary(att.date);
     if (now.getTime() < capBoundary.getTime()) continue;
+    if (!await isPayrollDateMutable(db, att.date)) continue;
 
     for (const inv of att.intervals) {
       const dur = Math.max(1, Math.floor((capBoundary.getTime() - new Date(inv.startTime).getTime()) / 60000));
@@ -1039,6 +1050,7 @@ export async function updateAttendanceRecord(
     where: { id: attendanceId },
     select: {
       userId: true,
+      date:true,
       user: { select: { id: true, name: true, email: true } },
     },
   });
@@ -1056,6 +1068,7 @@ export async function updateAttendanceRecord(
   }
 
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);await assertPayrollDateMutable(tx,reference.date);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${reference.userId}`}))`;
     const existing = await tx.attendance.findUniqueOrThrow({ where: { id: attendanceId } });
     const parseTime = (value: unknown): Date | null => {

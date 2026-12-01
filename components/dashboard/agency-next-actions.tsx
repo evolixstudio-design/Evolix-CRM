@@ -1,0 +1,6 @@
+import Link from 'next/link';
+import {agencyNextActions} from '@/lib/services/agency-workspace.service';
+export async function AgencyNextActions({userId}:{userId:string}){
+ const data=await agencyNextActions(userId);
+ return <section className="space-y-3 rounded-xl border border-[#ede8df] bg-white p-4"><h2 className="font-semibold">Next actions</h2>{data.founder&&data.pendingAttendanceCorrections>0&&<Link className="block text-sm underline" href="/payroll">Review {data.pendingAttendanceCorrections} attendance corrections</Link>}<div className="grid gap-4 md:grid-cols-2"><div><h3 className="mb-2 text-sm font-medium">Delivery and blockers</h3><ul className="space-y-2 text-sm">{data.projects.map(p=><li key={p.id}><Link className="underline" href={`/projects?projectId=${p.id}`}>{p.name}</Link><p className="text-stone-600">{p.nextAction} · {p.owner}</p></li>)}</ul>{!data.projects.length&&<p className="text-sm text-stone-600">No active projects assigned.</p>}</div><div><h3 className="mb-2 text-sm font-medium">{data.founder?'Work to review':'Your work'}</h3><ul className="space-y-2 text-sm">{data.tasks.map(t=><li key={t.id}><Link className="underline" href={`/tasks?taskId=${t.id}`}>{t.title}</Link> · {t.status.replaceAll('_',' ')}</li>)}</ul>{!data.tasks.length&&<p className="text-sm text-stone-600">No open work assigned.</p>}</div></div></section>
+}

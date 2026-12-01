@@ -1,3 +1,9 @@
+import {workflowActor,activateQuotation,lockProjectWorkflow,freezeQuotation} from "./project-workflow.service";
+import {z} from "zod";
+import {opportunityCreateSchema,opportunityClassificationSchema} from '@/lib/validation/opportunity';
+import {checklistSchema} from '@/lib/workflows/project-readiness';
+import {recurringPeriods} from '@/lib/workflows/recurring-periods';
+import {AppError} from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import {
   OpportunityClassification,
@@ -42,7 +48,10 @@ export interface CreateOpportunityInput {
 }
 
 export async function createOpportunity(input: CreateOpportunityInput, userId: string) {
+  input=opportunityCreateSchema.parse(input);
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,userId,true);
+    if(input.relatedProjectId){const p=await tx.project.findUnique({where:{id:input.relatedProjectId}});if(!p||p.clientId!==input.clientId)throw AppError.badRequest("Choose a project belonging to this business.");}
     const opportunityNumber = await allocateNextSequence("OPPORTUNITY", tx);
 
     const opp = await tx.opportunity.create({
@@ -52,7 +61,7 @@ export async function createOpportunity(input: CreateOpportunityInput, userId: s
         relatedProjectId: input.relatedProjectId,
         title: input.title,
         description: input.description,
-        serviceType: input.serviceType || ProjectServiceType.WEBSITE,
+        serviceType: input.serviceType || ProjectServiceType.OTHER,
         classification: input.classification,
         status: OpportunityStatus.NEW,
         estimatedValue: input.estimatedValue !== undefined ? new Prisma.Decimal(input.estimatedValue) : null,
@@ -103,6 +112,7 @@ export async function classifyOpportunity(
   options: ClassifyOpportunityOptions,
   userId: string
 ) {
+  options=opportunityClassificationSchema.parse(options);
   const opp = await prisma.opportunity.findUnique({
     where: { id: opportunityId },
     include: { client: true, lead: true, relatedProject: true },
@@ -118,28 +128,41 @@ export async function classifyOpportunity(
   const contactPhone = opp.client?.phone ?? opp.lead?.phone ?? undefined;
 
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,userId,true);
+    await tx.$queryRaw`SELECT id FROM opportunities WHERE id=${opportunityId}::uuid FOR UPDATE`;
+    const fresh=await tx.opportunity.findUniqueOrThrow({where:{id:opportunityId}});
+    if(fresh.status!=='NEW'&&fresh.classification)throw AppError.conflict('This request has already been classified. Open its linked work.');
+    if(opp.relatedProjectId){await lockProjectWorkflow(tx,opp.relatedProjectId);const p=await tx.project.findUnique({where:{id:opp.relatedProjectId}});if(!p||p.clientId!==opp.clientId)throw AppError.conflict('Request business and project do not match.');}
     switch (options.classification) {
       case OpportunityClassification.INCLUDED_SCOPE: {
         if (!opp.relatedProjectId || !opp.clientId) {
           throw new Error("Related project and client are required for Included Scope classification.");
         }
+        const project=await tx.project.findUniqueOrThrow({where:{id:opp.relatedProjectId}});
+        if(project.status==='CANCELLED')throw AppError.conflict('Use a new project for a cancelled engagement.');
+        const workflow=await tx.projectOnboarding.findUnique({where:{projectId:project.id}});
+        if(project.status==='COMPLETED'&&!workflow)throw AppError.conflict('Reconcile this legacy project before reopening included work.');
 
         // Increment project revisions used
         await tx.project.update({
           where: { id: opp.relatedProjectId },
           data: {
             freeRevisionsUsed: { increment: 1 },
+            ...(project.status==='COMPLETED'?{status:'IN_PROGRESS',completedAt:null}:{}),
           },
         });
+        if(workflow)await tx.projectOnboarding.update({where:{id:workflow.id},data:{deliveryApprovedAt:null,deliveryApprovedById:null,handoverChecklist:checklistSchema.parse(workflow.handoverChecklist).map(item=>({...item,done:false}))}});
+        const phase=await tx.projectPhase.create({data:{projectId:project.id,name:`Included revision: ${opp.title}`,order:await tx.projectPhase.count({where:{projectId:project.id}})}});
 
         // Create revision task in current project
         const task = await tx.task.create({
           data: {
             projectId: opp.relatedProjectId,
             clientId: opp.clientId,
+            phaseId:phase.id,
             title: `[Included Scope] ${opp.title}`,
             description: opp.description || "Included revision work requested by client.",
-            status: "IN_PROGRESS",
+            status: "ASSIGNED",
             createdById: userId,
             assignedToId: opp.assignedToId || userId,
           },
@@ -320,7 +343,8 @@ export async function classifyOpportunity(
 
       case OpportunityClassification.RECURRING_SERVICE: {
         const quotationNumber = await allocateNextSequence("QUOTATION", tx);
-        const monthlyAmt = options.monthlyAmount || Number(opp.estimatedValue || 0);
+        const terms=z.object({monthlyAmount:z.number().positive().max(999999999),billingFrequency:z.enum(['MONTHLY','QUARTERLY','ANNUALLY']),durationMonths:z.number().int().min(1).max(120)}).parse({monthlyAmount:options.monthlyAmount??Number(opp.estimatedValue||0),billingFrequency:options.billingFrequency||'MONTHLY',durationMonths:options.durationMonths??12});
+        const monthlyAmt = terms.monthlyAmount;
 
         const quotation = await tx.quotation.create({
           data: {
@@ -334,13 +358,14 @@ export async function classifyOpportunity(
             phone: contactPhone,
             subtotal: new Prisma.Decimal(monthlyAmt),
             totalAmount: new Prisma.Decimal(monthlyAmt),
+            terms: `Monthly retainer: ${new Prisma.Decimal(monthlyAmt).toFixed(2)} INR. Billing frequency: ${terms.billingFrequency}. Contract duration: ${terms.durationMonths} months. Each billing period charges the monthly retainer multiplied by the months in that period. Invoices and payments remain subject to review.`,
             status: QuotationStatus.DRAFT,
             createdById: userId,
             notes: JSON.stringify({
               isRecurring: true,
               monthlyAmount: monthlyAmt,
-              billingFrequency: options.billingFrequency || "MONTHLY",
-              durationMonths: options.durationMonths || 12,
+              billingFrequency: terms.billingFrequency,
+              durationMonths: terms.durationMonths,
               serviceTitle: `RECURRING SERVICE — ${opp.title.toUpperCase()}`,
               packageName: `Retainer (${options.billingFrequency || "MONTHLY"})`,
             }),
@@ -457,161 +482,54 @@ export async function convertOpportunity(
     throw new Error("Opportunity not found");
   }
 
+  if(opp.classification===OpportunityClassification.NEW_PROJECT){
+    const quote=await prisma.quotation.findFirst({where:{opportunityId,status:{in:['ACCEPTED','CONVERTED']},isArchived:false},orderBy:{createdAt:'desc'}});
+    if(!quote)throw AppError.conflict('Accept the project quotation before conversion.');
+    const result=await activateQuotation(userId,quote.id,{serviceType:opp.serviceType,clientId:opp.clientId||undefined});
+    await prisma.opportunity.update({where:{id:opp.id},data:{status:'CONVERTED',convertedAt:opp.convertedAt||new Date(),relatedProjectId:result.projectId}});
+    return {success:true,project:{id:result.projectId,name:result.projectName},invoice:result.advanceInvoiceId?{id:result.advanceInvoiceId}:null,createdType:'NEW_PROJECT'};
+  }
   // Idempotency: if already converted, return existing state
   if (opp.status === OpportunityStatus.CONVERTED && opp.convertedAt) {
-    return { success: true, message: "Opportunity was already converted.", alreadyConverted: true };
+    const contract=await prisma.recurringContract.findUnique({where:{sourceOpportunityId:opportunityId}});
+    return { success: true, message: "Opportunity was already converted.", alreadyConverted: true, ...(contract?{contract}: {}) };
   }
 
   return await prisma.$transaction(async (tx) => {
-    if (opp.classification === OpportunityClassification.NEW_PROJECT) {
-      if (!opp.clientId) {
-        throw new Error("Convert the parent lead to a Client before converting this opportunity into a live Project.");
-      }
-      const acceptedQuotation = opp.quotations[0] || (await tx.quotation.findFirst({
-        where: { opportunityId: opp.id },
-      }));
-
-      const projectValue = acceptedQuotation ? Number(acceptedQuotation.totalAmount) : Number(opp.estimatedValue || 0);
-
-      // Create new Project under the same existing client
-      const project = await tx.project.create({
-        data: {
-          clientId: opp.clientId,
-          name: opp.title,
-          description: opp.description,
-          serviceType: opp.serviceType,
-          status: ProjectStatus.PLANNING,
-          contractValue: new Prisma.Decimal(projectValue),
-          originalContractValue: new Prisma.Decimal(projectValue),
-          ownerId: userId,
-          freeRevisionLimit: 2,
-          freeRevisionsUsed: 0,
-        },
-      });
-
-      // Default phases
-      await tx.projectPhase.createMany({
-        data: [
-          {
-            projectId: project.id,
-            name: "Discovery & Planning",
-            order: 1,
-            progress: 0,
-            status: "IN_PROGRESS",
-          },
-          {
-            projectId: project.id,
-            name: "Design & Development",
-            order: 2,
-            progress: 0,
-            status: "NOT_STARTED",
-          },
-          {
-            projectId: project.id,
-            name: "Review & Quality Assurance",
-            order: 3,
-            progress: 0,
-            status: "NOT_STARTED",
-          },
-          {
-            projectId: project.id,
-            name: "Final Handover & Deployment",
-            order: 4,
-            progress: 0,
-            status: "NOT_STARTED",
-          },
-        ],
-      });
-
-      // Draft advance invoice
-      const invoiceNumber = await allocateNextSequence("INVOICE", tx);
-
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          clientId: opp.clientId,
-          projectId: project.id,
-          createdById: userId,
-          status: InvoiceStatus.DRAFT,
-          subtotal: new Prisma.Decimal(projectValue),
-          totalAmount: new Prisma.Decimal(projectValue),
-          items: {
-            create: [
-              {
-                description: `${opp.title} — Project Advance / Full Fee`,
-                quantity: 1,
-                unitRate: new Prisma.Decimal(projectValue),
-                amount: new Prisma.Decimal(projectValue),
-                order: 0,
-              },
-            ],
-          },
-        },
-      });
-
-      await tx.opportunity.update({
-        where: { id: opportunityId },
-        data: {
-          status: OpportunityStatus.CONVERTED,
-          convertedAt: new Date(),
-          relatedProjectId: project.id,
-        },
-      });
-
-      await tx.activityLog.create({
-        data: {
-          userId,
-          action: ActivityAction.OPPORTUNITY_CONVERTED,
-          entityType: EntityType.OPPORTUNITY,
-          entityId: opp.id,
-          metadata: {
-            projectId: project.id,
-            invoiceId: invoice.id,
-          },
-        },
-      });
-
-      return { success: true, project, invoice, createdType: "NEW_PROJECT" };
-    }
-
+    await workflowActor(tx,userId,true);
+    await tx.$queryRaw`SELECT id FROM opportunities WHERE id=${opportunityId}::uuid FOR UPDATE`;
+    const fresh=await tx.opportunity.findUniqueOrThrow({where:{id:opportunityId}});
+    if(fresh.status==='CONVERTED')return {success:true,alreadyConverted:true,contract:await tx.recurringContract.findUnique({where:{sourceOpportunityId:opportunityId}})};
     if (opp.classification === OpportunityClassification.RECURRING_SERVICE) {
+      const accepted=await tx.quotation.findFirst({where:{opportunityId,status:'ACCEPTED',isArchived:false},orderBy:{revisionNumber:'desc'}});
+      if(!accepted)throw AppError.conflict('Accept the retainer quotation before activating recurring work.');
       if (!opp.clientId) {
         throw new Error("Convert the parent lead to a Client before creating an active recurring contract.");
       }
-      const monthlyAmount = Number(opp.estimatedValue || 0);
+      if(accepted.clientId!==opp.clientId)throw AppError.conflict('The accepted quotation belongs to a different business.');
+      const terms=z.object({isRecurring:z.literal(true),billingFrequency:z.enum(['MONTHLY','QUARTERLY','ANNUALLY']),durationMonths:z.number().int().min(1).max(120)}).passthrough().parse(JSON.parse(accepted.notes||'{}'));
+      await freezeQuotation(tx,accepted.id,true);
+      const monthlyAmount = accepted.totalAmount;
+      if(monthlyAmount.lte(0))throw AppError.conflict('Approve a positive monthly retainer amount.');
       const startDate = new Date();
-      const endDate = new Date(startDate);
-      endDate.setFullYear(endDate.getFullYear() + 1);
+      const {endDate,periods}=recurringPeriods(startDate,terms.durationMonths,terms.billingFrequency,monthlyAmount);
 
       const contract = await tx.recurringContract.create({
         data: {
           clientId: opp.clientId,
           title: opp.title,
-          monthlyAmount: new Prisma.Decimal(monthlyAmount),
+            sourceOpportunityId:opportunityId,
+            projectId:opp.relatedProjectId,
+            monthlyAmount,
+            currency:accepted.currency,
           startDate,
           endDate,
-          durationMonths: 12,
-          billingFrequency: "MONTHLY",
+            durationMonths: terms.durationMonths,
+            billingFrequency: terms.billingFrequency,
+            notes:JSON.stringify({acceptedQuotationId:accepted.id}),
+            billingPeriods:{create:periods},
           status: "ACTIVE",
           createdById: userId,
-        },
-      });
-
-      // Generate Period 1
-      const periodEndDate = new Date(startDate);
-      periodEndDate.setMonth(periodEndDate.getMonth() + 1);
-      const dueDate = new Date(startDate);
-      dueDate.setDate(dueDate.getDate() + 7);
-
-      await tx.recurringBillingPeriod.create({
-        data: {
-          contractId: contract.id,
-          periodNumber: 1,
-          periodStartDate: startDate,
-          periodEndDate,
-          dueDate,
-          amount: new Prisma.Decimal(monthlyAmount),
-          status: "PENDING",
         },
       });
 

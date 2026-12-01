@@ -11,7 +11,7 @@ export interface CredentialAccessModalProps {
   onClose: () => void;
   credential: any;
   teamMembers: { id: string; name: string; email: string; role: string }[];
-  onGrantAccess: (credentialId: string, grant: { userId: string; role: string; notes?: string }) => Promise<void>;
+  onGrantAccess: (credentialId: string, grant: { userId: string; role: string; notes?: string;expiresAt?:string|null }) => Promise<void>;
   onRevokeAccess: (credentialId: string, userId: string) => Promise<void>;
   isLoading?: boolean;
 }
@@ -28,6 +28,7 @@ export function CredentialAccessModal({
   const [selectedUserId, setSelectedUserId] = React.useState("");
   const [role, setRole] = React.useState("VIEWER");
   const [notes, setNotes] = React.useState("");
+  const [expiresAt,setExpiresAt]=React.useState('');
   const [error, setError] = React.useState<string | null>(null);
 
   // Filter out interns (strict RBAC rule: Interns cannot access credentials)
@@ -50,6 +51,7 @@ export function CredentialAccessModal({
         userId: selectedUserId,
         role,
         notes: notes.trim() || undefined,
+        expiresAt:expiresAt?new Date(expiresAt).toISOString():null,
       });
       setSelectedUserId("");
       setNotes("");
@@ -76,6 +78,7 @@ export function CredentialAccessModal({
       className="max-w-xl"
     >
       <div className="p-6 space-y-6">
+        <label className="block text-sm">New grant expires (your local time; blank means no expiry)<input type="datetime-local" className="block w-full rounded border p-2" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)}/></label>
         {error && (
           <div className="flex items-center gap-2 p-3 text-xs text-rose-700 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200">
             <AlertCircle className="w-4 h-4 shrink-0" />

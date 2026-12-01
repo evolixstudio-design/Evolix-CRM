@@ -1,0 +1,79 @@
+import { createHash,randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/db/prisma';
+import { AppError } from '@/lib/errors';
+import { freezeQuotation, lockProjectWorkflow, workflowActor } from './project-workflow.service';
+export const clientLinkSchema=z.object({kind:z.enum(['QUOTATION_ACCEPTANCE','ONBOARDING','DELIVERY_APPROVAL']),quotationId:z.string().uuid().optional(),projectId:z.string().uuid().optional(),expiresDays:z.number().int().min(1).max(30).default(7)}).strict();
+const tokenSchema=z.string().regex(/^[a-f0-9]{64}$/);
+const hash=(token:string)=>createHash('sha256').update(tokenSchema.parse(token)).digest('hex');
+async function deliveryScopeHash(tx:Prisma.TransactionClient,projectId:string){
+ const workflow=await tx.projectOnboarding.findUniqueOrThrow({where:{projectId},select:{acceptedScope:true}});
+ const tasks=await tx.task.findMany({where:{projectId,isArchived:false},orderBy:{id:'asc'},select:{id:true,title:true,description:true,status:true,updatedAt:true}});
+ return createHash('sha256').update(JSON.stringify({scope:workflow.acceptedScope,tasks})).digest('hex');
+}
+export async function issueClientLink(actorId:string,raw:unknown){
+ const input=clientLinkSchema.parse(raw);const token=randomBytes(32).toString('hex');
+ const data=await prisma.$transaction(async tx=>{
+  await workflowActor(tx,actorId,true);let scopeHash:string|undefined;
+  if(input.kind==='QUOTATION_ACCEPTANCE'){
+   if(!input.quotationId||input.projectId)throw AppError.unprocessableEntity('Select the quotation to share.');
+   await tx.$queryRaw`SELECT id FROM quotations WHERE id=${input.quotationId}::uuid FOR UPDATE`;
+   const q=await tx.quotation.findFirst({where:{id:input.quotationId,isArchived:false}});
+   if(!q||!['SENT','VIEWED'].includes(q.status))throw AppError.conflict('Publish an unaccepted quotation before sharing it.');
+   scopeHash=(await freezeQuotation(tx,q.id)).scopeHash;
+  }else{
+   if(!input.projectId||input.quotationId)throw AppError.unprocessableEntity('Select the project to share.');
+   await lockProjectWorkflow(tx,input.projectId);
+   const p=await tx.project.findFirst({where:{id:input.projectId,isArchived:false},include:{onboardingWorkflow:true}});
+   if(!p?.onboardingWorkflow||['COMPLETED','CANCELLED'].includes(p.status))throw AppError.conflict('This project is unavailable for client actions.');
+   if(input.kind==='DELIVERY_APPROVAL')scopeHash=await deliveryScopeHash(tx,p.id);
+  }
+  const link=await tx.clientActionLink.create({data:{kind:input.kind,quotationId:input.quotationId,projectId:input.projectId,scopeHash,tokenHash:hash(token),expiresAt:new Date(Date.now()+input.expiresDays*86400000),createdById:actorId}});
+  await tx.activityLog.create({data:{userId:actorId,action:'PROJECT_UPDATED',entityType:input.projectId?'PROJECT':'QUOTATION',entityId:input.projectId||input.quotationId!,metadata:{operation:'CLIENT_LINK_CREATED',linkId:link.id,kind:link.kind}}});
+  return {id:link.id,expiresAt:link.expiresAt};
+ },{timeout:20000});return {...data,token};
+}
+async function findLink(tx:Prisma.TransactionClient,token:string){
+ const link=await tx.clientActionLink.findUnique({where:{tokenHash:hash(token)}});
+ if(!link||link.revokedAt||link.expiresAt.getTime()<=Date.now())throw AppError.notFound('This private link has expired or was revoked. Ask your agency contact for a new link.');
+ await workflowActor(tx,link.createdById,true);return link;
+}
+export async function readClientLink(token:string){
+ return prisma.$transaction(async tx=>{
+  const link=await findLink(tx,token);
+  if(link.kind==='QUOTATION_ACCEPTANCE'){
+   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true}});
+   if(!q?.scopeSnapshot||q.scopeSnapshot.scopeHash!==link.scopeHash)throw AppError.conflict('This quotation version is unavailable. Request a new link.');
+   const scope=z.object({quotationNumber:z.string(),contactName:z.string(),companyName:z.string().nullable(),currency:z.string(),terms:z.string().nullable(),totalAmount:z.string(),discountAmount:z.string(),items:z.array(z.object({description:z.string(),quantity:z.number(),unitRate:z.string(),amount:z.string()}))}).parse(q.scopeSnapshot.scope);
+   return {kind:link.kind,completed:Boolean(link.consumedAt),expiresAt:link.expiresAt,title:q.quotationNumber,scope,checklist:[]};
+  }
+  const project=await tx.project.findFirst({where:{id:link.projectId!,isArchived:false},include:{onboardingWorkflow:true}});
+  if(!project?.onboardingWorkflow||project.status==='CANCELLED')throw AppError.notFound('Project unavailable.');
+  if(link.kind==='DELIVERY_APPROVAL'&&link.scopeHash!==await deliveryScopeHash(tx,project.id))throw AppError.conflict('Project deliverables changed. Ask your agency contact for a new approval link.');
+  return {kind:link.kind,completed:Boolean(link.consumedAt),expiresAt:link.expiresAt,title:project.name,scope:null,checklist:link.kind==='ONBOARDING'?project.onboardingWorkflow.checklist:[]};
+ },{timeout:20000});
+}
+export const clientSubmissionSchema=z.object({confirmed:z.literal(true),name:z.string().trim().min(2).max(200),notes:z.string().trim().max(10000).default('')}).strict();
+export async function submitClientLink(token:string,raw:unknown){
+ const input=clientSubmissionSchema.parse(raw);return prisma.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT id FROM client_action_links WHERE "tokenHash"=${hash(token)} FOR UPDATE`;
+  const link=await findLink(tx,token);if(link.consumedAt)return {completed:true};
+  if(link.kind==='QUOTATION_ACCEPTANCE'){
+   await tx.$queryRaw`SELECT id FROM quotations WHERE id=${link.quotationId}::uuid FOR UPDATE`;
+   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true}});
+   if(!q?.scopeSnapshot||q.scopeSnapshot.scopeHash!==link.scopeHash||!['SENT','VIEWED'].includes(q.status)||q.validUntil&&q.validUntil<new Date())throw AppError.conflict('This quotation is no longer available for acceptance.');
+   await tx.quotation.update({where:{id:q.id},data:{status:'ACCEPTED'}});await freezeQuotation(tx,q.id,true);
+  }else{
+   await lockProjectWorkflow(tx,link.projectId!);
+   const p=await tx.project.findFirst({where:{id:link.projectId!,isArchived:false},include:{onboardingWorkflow:true}});
+   if(!p?.onboardingWorkflow||['COMPLETED','CANCELLED'].includes(p.status))throw AppError.conflict('Project no longer accepts submissions.');
+   if(link.kind==='DELIVERY_APPROVAL'&&link.scopeHash!==await deliveryScopeHash(tx,p.id))throw AppError.conflict('Project deliverables changed. Ask your agency contact for a new approval link.');
+   await tx.projectOnboarding.update({where:{projectId:p.id},data:link.kind==='ONBOARDING'?{clientSubmission:{...input,submittedAt:new Date().toISOString()}}:{deliveryApprovedAt:new Date(),deliveryApprovedById:null}});
+  }
+  await tx.clientActionLink.update({where:{id:link.id},data:{consumedAt:new Date()}});
+  await tx.activityLog.create({data:{userId:link.createdById,action:'PROJECT_UPDATED',entityType:link.projectId?'PROJECT':'QUOTATION',entityId:link.projectId||link.quotationId!,metadata:{operation:'CLIENT_'+link.kind,linkId:link.id,submittedBy:input.name}}});
+  return {completed:true};
+ },{timeout:20000});
+}
+export async function revokeClientLink(actorId:string,id:string){z.string().uuid().parse(id);return prisma.$transaction(async tx=>{await workflowActor(tx,actorId,true);return tx.clientActionLink.update({where:{id},data:{revokedAt:new Date()},select:{id:true,revokedAt:true}})})}

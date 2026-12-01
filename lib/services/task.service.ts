@@ -1,4 +1,6 @@
+import {z} from "zod";
 import { prisma } from "@/lib/db/prisma";
+import { assertTaskDeliveryAllowed, workflowActor, assertProjectWorkMutable, invalidateDeliveryApproval } from "./project-workflow.service";
 import { AppError } from "@/lib/errors";
 import { requireTaskAccess, requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
@@ -360,7 +362,12 @@ export async function createTask(user: AuthUser, data: any) {
     }
   }
 
-  const newTask = await prisma.task.create({
+  const newTask = await prisma.$transaction(async tx => {
+    await workflowActor(tx,user.id,true);
+    await assertProjectWorkMutable(tx,data.projectId);
+    await invalidateDeliveryApproval(tx,data.projectId);
+    if ([TaskStatus.IN_PROGRESS, TaskStatus.SUBMITTED, TaskStatus.COMPLETED].includes(data.status)) await assertTaskDeliveryAllowed(tx,user.id,data.projectId);
+    const task=await tx.task.create({
     data: {
       title: data.title,
       description: data.description || null,
@@ -376,7 +383,10 @@ export async function createTask(user: AuthUser, data: any) {
       dueDate: data.dueDate ? new Date(data.dueDate) : null,
     },
     select: { id: true, title: true, assignedToId: true },
-  });
+    });
+    if(data.phaseId)await syncTaskPhase(tx,data.phaseId);
+    return task;
+  }, {timeout:20000});
 
   // Audit logs for task creation & assignment
   await prisma.activityLog.create({
@@ -416,107 +426,28 @@ export async function createTask(user: AuthUser, data: any) {
   return getTaskById(user, newTask.id);
 }
 
-/**
- * Accept task assignment by assigned Team Leader
- */
-export async function acceptTask(user: AuthUser, taskId: string) {
-  const task = await prisma.task.findUnique({
-    where: { id: taskId },
-    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true, status: true },
-  });
-
-  if (!task) {
-    throw AppError.notFound("Task not found.");
-  }
-
-  const isAssigned = task.assignedToId === user.id || task.assignedInternId === user.id;
-
-  if (!isAssigned && user.role !== "CO_FOUNDER") {
-    throw AppError.forbidden("Only the person assigned to this task can accept it.");
-  }
-  if (user.role !== "CO_FOUNDER" && task.status !== TaskStatus.ASSIGNED) {
-    throw AppError.forbidden("Only a new assignment can be accepted. Reviewed tasks require founder action.");
-  }
-
-  const updated = await prisma.task.update({
-    where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: TaskStatus.ASSIGNED,
-      OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
-    data: {
-      status: TaskStatus.ACCEPTED,
-      declineReason: null,
-      completedAt: null,
-    },
-  });
-
-  // Send Notification to creator
-  if (task.createdById && task.createdById !== user.id) {
-    await prisma.notification.create({
-      data: {
-        userId: task.createdById,
-        title: "✅ Task Assignment Accepted",
-        message: `${user.name} accepted task: "${task.title}"`,
-        type: NotificationType.TASK_ACCEPTED,
-        entityType: EntityType.TASK,
-        entityId: task.id,
-      },
-    });
-  }
-
-  return getTaskById(user, taskId);
+/** Assignment responses keep the role, assignment and project state checks in the same transaction. */
+async function respondToAssignment(user:AuthUser,taskId:string,status:'ACCEPTED'|'DECLINED',reason?:string){
+  const reference=await prisma.task.findUnique({where:{id:taskId},select:{projectId:true}});
+  if(!reference)throw AppError.notFound('Task not found.');
+  await prisma.$transaction(async tx=>{
+    const actor=await workflowActor(tx,user.id);
+    if(actor.role!==user.role)throw AppError.forbidden('Your permissions changed. Refresh and retry.');
+    await assertProjectWorkMutable(tx,reference.projectId);
+    const task=await tx.task.findUniqueOrThrow({where:{id:taskId}});
+    if(task.isArchived||actor.role!=='CO_FOUNDER'&&task.assignedToId!==user.id&&task.assignedInternId!==user.id)throw AppError.forbidden('Only the assigned person or a founder can respond to this assignment.');
+    if(task.status===status)return;
+    if(task.status!=='ASSIGNED')throw AppError.conflict('Only a new assignment can be accepted or declined. Reviewed tasks require founder action.');
+    await invalidateDeliveryApproval(tx,reference.projectId);
+    await tx.task.update({where:{id:taskId},data:{status,declineReason:status==='DECLINED'?reason:null,completedAt:null}});
+    if(task.createdById!==user.id)await tx.notification.create({data:{userId:task.createdById,type:status==='ACCEPTED'?'TASK_ACCEPTED':'TASK_DECLINED',title:status==='ACCEPTED'?'Task assignment accepted':'Task assignment declined',message:`${user.name} ${status==='ACCEPTED'?'accepted':'declined'} task: ${task.title}${reason?' · '+reason:''}`,entityType:'TASK',entityId:task.id}});
+  },{timeout:20000});
+  return getTaskById(user,taskId);
 }
-
-/**
- * Decline task assignment by assigned user with required reason
- */
-export async function declineTask(user: AuthUser, taskId: string, declineReason: string) {
-  if (!declineReason || declineReason.trim().length < 3) {
-    throw AppError.unprocessableEntity("A valid reason for declining is required.");
-  }
-
-  const task = await prisma.task.findUnique({
-    where: { id: taskId },
-    select: { id: true, title: true, assignedToId: true, assignedInternId: true, createdById: true, status: true },
-  });
-
-  if (!task) {
-    throw AppError.notFound("Task not found.");
-  }
-
-  const isAssigned = task.assignedToId === user.id || task.assignedInternId === user.id;
-
-  if (!isAssigned && user.role !== "CO_FOUNDER") {
-    throw AppError.forbidden("Only the person assigned to this task can decline it.");
-  }
-  if (user.role !== "CO_FOUNDER" && task.status !== TaskStatus.ASSIGNED) {
-    throw AppError.forbidden("Only a new assignment can be declined. Reviewed tasks require founder action.");
-  }
-
-
-  const updated = await prisma.task.update({
-    where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: TaskStatus.ASSIGNED,
-      OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
-    data: {
-      status: TaskStatus.DECLINED,
-      declineReason: declineReason.trim(),
-      completedAt: null,
-    },
-  });
-
-  // Send Notification to creator
-  if (task.createdById && task.createdById !== user.id) {
-    await prisma.notification.create({
-      data: {
-        userId: task.createdById,
-        title: "❌ Task Assignment Declined",
-        message: `${user.name} declined task "${task.title}". Reason: ${declineReason.trim()}`,
-        type: NotificationType.TASK_DECLINED,
-        entityType: EntityType.TASK,
-        entityId: task.id,
-      },
-    });
-  }
-
-  return getTaskById(user, taskId);
+export async function acceptTask(user:AuthUser,taskId:string){return respondToAssignment(user,taskId,'ACCEPTED')}
+export async function declineTask(user:AuthUser,taskId:string,declineReason:string){
+  const reason=z.string().trim().min(3).max(2000).parse(declineReason);
+  return respondToAssignment(user,taskId,'DECLINED',reason);
 }
 
 /**
@@ -582,13 +513,32 @@ export async function updateTask(user: AuthUser, taskId: string, data: any) {
     updatePayload.phase = data.phaseId ? { connect: { id: data.phaseId } } : { disconnect: true };
   }
 
-  await prisma.task.update({
+  await prisma.$transaction(async tx => {
+    const fresh = await workflowActor(tx, user.id);
+    if (fresh.role !== user.role) throw AppError.forbidden("Your permissions changed. Refresh and retry.");
+    await assertProjectWorkMutable(tx,existingTask.projectId);
+    await invalidateDeliveryApproval(tx,existingTask.projectId);
+    const current=await tx.task.findUniqueOrThrow({where:{id:taskId}});
+    if (data.status && [TaskStatus.IN_PROGRESS, TaskStatus.SUBMITTED, TaskStatus.COMPLETED].includes(data.status)) await assertTaskDeliveryAllowed(tx, user.id, existingTask.projectId);
+    await tx.task.update({
     where: { id: taskId, ...(user.role !== "CO_FOUNDER" ? { status: existingTask.status,
       OR: [{ assignedToId: user.id }, { assignedInternId: user.id }] } : {}) },
-    data: updatePayload,
-  });
+      data: updatePayload,
+    });
+    for (const phaseId of Array.from(new Set([current.phaseId, data.phaseId].filter((id): id is string => Boolean(id))))) {
+      await syncTaskPhase(tx, phaseId);
+    }
+  }, {timeout:20000});
 
   return getTaskById(user, taskId);
+}
+
+export async function syncTaskPhase(tx: Prisma.TransactionClient, phaseId: string) {
+  const tasks=await tx.task.findMany({where:{phaseId,isArchived:false,status:{not:'CANCELLED'}},select:{status:true}});
+  if(!tasks.length)return;
+  const completed=tasks.filter(task=>task.status==='COMPLETED').length;
+  const started=tasks.some(task=>['IN_PROGRESS','SUBMITTED','COMPLETED'].includes(task.status));
+  await tx.projectPhase.update({where:{id:phaseId},data:{progress:Math.round(completed*100/tasks.length),status:completed===tasks.length?'COMPLETED':started?'IN_PROGRESS':'NOT_STARTED'}});
 }
 
 /**

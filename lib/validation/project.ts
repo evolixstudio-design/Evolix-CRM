@@ -45,12 +45,13 @@ export const projectPhaseCreateSchema = z.object({
 export const projectPhaseUpdateSchema = patchSchema(projectPhaseCreateSchema);
 
 export const projectQuerySchema = z.object({
-  page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(10),
+  view: z.literal("summary").optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
   search: z.string().optional(),
   status: z.nativeEnum(ProjectStatus).optional(),
   priority: z.nativeEnum(ProjectPriority).optional(),
   serviceType: z.nativeEnum(ProjectServiceType).optional(),
-  clientId: z.string().optional(),
-  ownerId: z.string().optional(),
+  clientId: z.string().uuid().optional(),
+  ownerId: z.string().uuid().optional(),
 });

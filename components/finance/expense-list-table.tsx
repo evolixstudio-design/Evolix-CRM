@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Edit2, Building, FolderKanban, Calendar, Trash2 } from "lucide-react";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +84,7 @@ export function ExpenseListTable({ expenses, onEditExpense, onDeleteExpense }: E
 
             <TableCell className="text-right">
               <div className="flex items-center justify-end space-x-1">
+                {exp.payrollPayslipId?<Link href={`/payroll?payslipId=${exp.payrollPayslipId}`} className="inline-flex min-h-11 items-center text-sm underline">Open source payslip</Link>:<>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -102,6 +104,7 @@ export function ExpenseListTable({ expenses, onEditExpense, onDeleteExpense }: E
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 )}
+              </>}
               </div>
             </TableCell>
           </TableRow>

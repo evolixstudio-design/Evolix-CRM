@@ -1,172 +1,35 @@
-import { prisma } from "@/lib/prisma";
-import {
-  ChangeRequestStatus,
-  QuotationStatus,
-  InvoiceStatus,
-  ActivityAction,
-  EntityType,
-  Prisma,
-} from "@prisma/client";
-
-export async function approveChangeRequest(changeRequestId: string, userId: string) {
-  const cr = await prisma.changeRequest.findUnique({
-    where: { id: changeRequestId },
-    include: {
-      project: true,
-      quotation: true,
-      opportunity: true,
-    },
-  });
-
-  if (!cr) {
-    throw new Error("Change Request not found");
-  }
-
-  if (cr.status === ChangeRequestStatus.APPROVED) {
-    return { success: true, message: "Change request was already approved.", alreadyApproved: true, changeRequest: cr };
-  }
-
-  return await prisma.$transaction(async (tx) => {
-    // 1. Mark Change Request as Approved
-    const updatedCr = await tx.changeRequest.update({
-      where: { id: changeRequestId },
-      data: {
-        status: ChangeRequestStatus.APPROVED,
-        approvedAt: new Date(),
-        approvedById: userId,
-      },
-    });
-
-    // 2. Mark Linked Quotation as Accepted
-    if (cr.quotationId) {
-      await tx.quotation.update({
-        where: { id: cr.quotationId },
-        data: { status: QuotationStatus.ACCEPTED },
-      });
-    }
-
-    // 3. Recalculate Project Financial Ledger
-    const project = await tx.project.findUnique({
-      where: { id: cr.projectId },
-      include: {
-        changeRequests: { where: { status: ChangeRequestStatus.APPROVED } },
-      },
-    });
-
-    if (project) {
-      const originalValue = Number(project.originalContractValue || project.contractValue || 0);
-      const totalApprovedChanges = project.changeRequests.reduce(
-        (sum, item) => sum + Number(item.additionalAmount || 0),
-        0
-      );
-      const revisedContractValue = originalValue + totalApprovedChanges;
-
-      let revisedTargetDate = project.revisedTargetDate || project.deadline;
-      if (cr.additionalWorkingDays > 0 && revisedTargetDate) {
-        const newDate = new Date(revisedTargetDate);
-        newDate.setDate(newDate.getDate() + cr.additionalWorkingDays);
-        revisedTargetDate = newDate;
-      }
-
-      await tx.project.update({
-        where: { id: project.id },
-        data: {
-          originalContractValue: project.originalContractValue || new Prisma.Decimal(originalValue),
-          contractValue: new Prisma.Decimal(revisedContractValue),
-          revisedTargetDate,
-        },
-      });
-
-      // 4. Create New Phase for Change Request
-      const phaseCount = await tx.projectPhase.count({ where: { projectId: project.id } });
-      const phase = await tx.projectPhase.create({
-        data: {
-          projectId: project.id,
-          name: `Change Request: ${cr.title}`,
-          description: cr.description || "Approved additional scope",
-          order: phaseCount + 1,
-          amount: cr.additionalAmount,
-          status: "IN_PROGRESS",
-          progress: 0,
-        },
-      });
-
-      // 5. Create Task for Change Request
-      await tx.task.create({
-        data: {
-          projectId: project.id,
-          clientId: project.clientId,
-          phaseId: phase.id,
-          title: `[CRQ] ${cr.title}`,
-          description: cr.description || "Deliverable for approved change request",
-          status: "IN_PROGRESS",
-          createdById: userId,
-        },
-      });
-
-      // 6. Draft Supplementary Invoice
-      const year = new Date().getFullYear();
-      const invCount = await tx.invoice.count({
-        where: { invoiceNumber: { startsWith: `INV-${year}-` } },
-      });
-      const invoiceNumber = `INV-${year}-${(invCount + 1).toString().padStart(4, "0")}`;
-
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          clientId: project.clientId,
-          projectId: project.id,
-          createdById: userId,
-          status: InvoiceStatus.DRAFT,
-          subtotal: cr.additionalAmount,
-          totalAmount: cr.additionalAmount,
-          notes: `Supplementary invoice for Change Request ${cr.changeRequestNumber}`,
-          items: {
-            create: [
-              {
-                description: `Change Request Scope: ${cr.title}`,
-                quantity: 1,
-                unitRate: cr.additionalAmount,
-                amount: cr.additionalAmount,
-                order: 0,
-              },
-            ],
-          },
-        },
-      });
-
-      await tx.changeRequest.update({
-        where: { id: changeRequestId },
-        data: { invoiceId: invoice.id },
-      });
-    }
-
-    await tx.activityLog.create({
-      data: {
-        userId,
-        action: ActivityAction.CHANGE_REQUEST_APPROVED,
-        entityType: EntityType.CHANGE_REQUEST,
-        entityId: cr.id,
-        metadata: {
-          changeRequestNumber: cr.changeRequestNumber,
-          additionalAmount: Number(cr.additionalAmount),
-          additionalDays: cr.additionalWorkingDays,
-        },
-      },
-    });
-
-    return { success: true, changeRequest: updatedCr };
-  });
+import {Prisma} from '@prisma/client';
+import {z} from 'zod';
+import {prisma} from '@/lib/db/prisma';
+import {AppError} from '@/lib/errors';
+import {allocateNextSequence,withSequenceRetry} from '@/lib/db/sequence';
+import {freezeQuotation,lockProjectWorkflow,workflowActor} from './project-workflow.service';
+export async function approveChangeRequest(changeRequestId:string,userId:string){
+ z.string().uuid().parse(changeRequestId);
+ return withSequenceRetry(()=>prisma.$transaction(async tx=>{
+  await workflowActor(tx,userId,true);await tx.$queryRaw`SELECT id FROM change_requests WHERE id=${changeRequestId}::uuid FOR UPDATE`;
+  const cr=await tx.changeRequest.findUnique({where:{id:changeRequestId},include:{quotation:true,project:true}});if(!cr)throw AppError.notFound('Change request not found.');
+  if(cr.status==='APPROVED')return {success:true,alreadyApproved:true,changeRequest:cr};
+  if(!cr.quotation||cr.quotation.status!=='ACCEPTED')throw AppError.conflict('Record acceptance of the supplementary quotation first.');
+  await lockProjectWorkflow(tx,cr.projectId);const project=await tx.project.findUniqueOrThrow({where:{id:cr.projectId}});
+  if(project.isArchived||['CANCELLED','COMPLETED'].includes(project.status))throw AppError.conflict('Closed projects preserve their history. Open a separate project for new paid work.');
+  if(cr.quotation.clientId!==project.clientId||!cr.quotation.totalAmount.equals(cr.additionalAmount))throw AppError.conflict('Supplementary scope, business and amount must match the project change request.');
+  await freezeQuotation(tx,cr.quotation.id,true);
+  const original=project.originalContractValue||project.contractValue||new Prisma.Decimal(0);
+  const previous=await tx.changeRequest.aggregate({where:{projectId:project.id,status:'APPROVED'},_sum:{additionalAmount:true}});
+  const revised=original.plus(previous._sum.additionalAmount||0).plus(cr.additionalAmount);
+  let target=project.revisedTargetDate||project.deadline;if(target&&cr.additionalWorkingDays){target=new Date(target);target.setDate(target.getDate()+cr.additionalWorkingDays)}
+  await tx.project.update({where:{id:project.id},data:{originalContractValue:original,contractValue:revised,revisedTargetDate:target}});
+  const workflow=await tx.projectOnboarding.findUnique({where:{projectId:project.id}});if(workflow)await tx.projectOnboarding.update({where:{id:workflow.id},data:{deliveryApprovedAt:null,deliveryApprovedById:null}});
+  const count=await tx.projectPhase.count({where:{projectId:project.id}});
+  const phase=await tx.projectPhase.create({data:{projectId:project.id,name:'Change: '+cr.title,description:cr.description,order:count,amount:cr.additionalAmount,status:'NOT_STARTED'}});
+  await tx.task.create({data:{projectId:project.id,clientId:project.clientId,phaseId:phase.id,title:cr.title,description:cr.description,status:'ASSIGNED',createdById:userId,assignedToId:project.ownerId}});
+  const invoice=await tx.invoice.create({data:{invoiceNumber:await allocateNextSequence('INVOICE',tx),clientId:project.clientId,projectId:project.id,createdById:userId,currency:project.currency,status:'DRAFT',subtotal:cr.additionalAmount,totalAmount:cr.additionalAmount,notes:'Supplementary scope: '+cr.changeRequestNumber,items:{create:{description:cr.title,quantity:1,unitRate:cr.additionalAmount,amount:cr.additionalAmount}}}});
+  const saved=await tx.changeRequest.update({where:{id:cr.id},data:{status:'APPROVED',approvedAt:new Date(),approvedById:userId,invoiceId:invoice.id}});
+  await tx.activityLog.create({data:{userId,action:'CHANGE_REQUEST_APPROVED',entityType:'CHANGE_REQUEST',entityId:cr.id,metadata:{quotationId:cr.quotation.id,invoiceId:invoice.id,projectId:project.id,additionalAmount:cr.additionalAmount.toFixed(2)}}});
+  return {success:true,changeRequest:saved};
+ },{timeout:30000,maxWait:15000}));
 }
-
-export async function listProjectChangeRequests(projectId: string) {
-  return prisma.changeRequest.findMany({
-    where: { projectId },
-    include: {
-      quotation: { select: { id: true, quotationNumber: true, status: true, totalAmount: true } },
-      invoice: { select: { id: true, invoiceNumber: true, status: true, totalAmount: true } },
-      approvedBy: { select: { id: true, name: true, email: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+export async function listProjectChangeRequests(projectId:string){
+ z.string().uuid().parse(projectId);return prisma.changeRequest.findMany({where:{projectId},orderBy:{createdAt:'desc'},include:{quotation:{select:{id:true,quotationNumber:true,status:true,totalAmount:true}},invoice:{select:{id:true,invoiceNumber:true,status:true,totalAmount:true}},approvedBy:{select:{id:true,name:true}}}});
 }

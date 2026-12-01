@@ -18,6 +18,7 @@ import { TaskItem } from "@/types/task";
 import { TaskStatus } from "@prisma/client";
 
 export default function TasksPage() {
+  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('taskId');if(!id)return;const c=new AbortController();fetch('/api/tasks/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open task.');setSelectedTaskDetails(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
   const [tasks, setTasks] = React.useState<TaskItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);

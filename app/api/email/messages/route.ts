@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireAuth } from "@/lib/permissions";
+import {prisma} from '@/lib/db/prisma';
+import {requireEmailSender} from '@/lib/services/email/access';
 import { handleApiError } from "@/lib/errors";
 import { listEmailMessages, getEmailStudioOverview } from "@/lib/services/email/email.service";
 import { EmailDeliveryStatus } from "@prisma/client";
@@ -12,12 +14,13 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireCoFounder(undefined, req);
+    const user=await requireAuth(undefined, req);
+    const actor=await prisma.$transaction(tx=>requireEmailSender(tx,user.id));
 
     const { searchParams } = new URL(req.url);
     const overviewOnly = searchParams.get("overview") === "true";
 
-    if (overviewOnly) {
+    if (overviewOnly && actor.role==='CO_FOUNDER') {
       const overview = await getEmailStudioOverview();
       return NextResponse.json({ success: true, data: overview });
     }
@@ -41,6 +44,7 @@ export async function GET(req: NextRequest) {
       search,
       limit,
       page,
+      createdById:actor.role==='CO_FOUNDER'?undefined:actor.id,
     });
 
     return NextResponse.json({ success: true, ...data, messages: data.records, total: data.pagination.total }, { headers: { "Cache-Control": "no-store" } });

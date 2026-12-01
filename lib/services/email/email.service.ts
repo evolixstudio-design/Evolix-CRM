@@ -18,6 +18,9 @@ import {
   SendcorexSuppressedError,
 } from "./types";
 import { LeadActivityType } from "@prisma/client";
+import { requireEmailSender } from './access';
+import { sendingAllowance } from './quota';
+import {replyInMailbox} from './mailbox.service';
 
 /**
  * Generate cryptographically secure idempotency key
@@ -54,26 +57,39 @@ function escapeEmailText(value: string): string {
 }
 
 /** Founder-controlled single-recipient acceptance. Bulk/cold sends remain blocked. */
-export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): Promise<SendEmailResult> {
+export async function sendEmailMessage(user: AuthUser, input: SendEmailInput, approvedRecipientId?:string): Promise<SendEmailResult> {
   const validated = sendEmailSchema.parse(input);
   const normalizedTo = validated.to.toLowerCase();
   const sender = sendcorexClient.getSenderIdentity();
-  if (validated.isColdOutreach || validated.campaignId) throw AppError.forbidden("Campaign and cold sending are disabled pending deliverability acceptance.");
+  if (validated.campaignId&&!approvedRecipientId) throw AppError.forbidden("Launch bulk email from its approved campaign.");
   if ((validated.from && validated.from !== sender.email) || (validated.fromName && validated.fromName !== sender.name) ||
       (validated.replyTo && validated.replyTo !== sender.replyTo)) throw AppError.badRequest("Use the registered server sender.");
-  const html = validated.html || `<p>${escapeEmailText(validated.text || "").replace(/\n/g, "<br />")}</p>`;
+  let html = validated.html || `<p>${escapeEmailText(validated.text || "").replace(/\n/g, "<br />")}</p>`;
+  if(validated.isColdOutreach&&!/\[(unsubscribe_url|unsubscribe|unsub_url|opt_out_url)\]/.test(html))html+='<p><a href="[unsubscribe_url]">Unsubscribe</a></p>';
   const key = validated.idempotencyKey;
   if (!key) throw AppError.badRequest("A stable idempotency key is required.");
   const live = isLiveSendingActive() && !validated.saveDraft;
+  if(validated.inReplyTo&&!validated.replyToInboxId)throw AppError.badRequest('Choose the original message from the CRM inbox before replying.');
+  if(validated.replyToInboxId&&(validated.isColdOutreach||validated.campaignId||validated.scheduledAt))throw AppError.badRequest('Use individual, immediate correspondence for mailbox replies.');
+  if(validated.replyToInboxId&&live&&process.env.SENDCOREX_INBOX_ENABLED!=='true')throw AppError.forbidden('Connect and enable the mailbox before sending a reply.');
   const controlled = controlledEmailMode();
   const allowed = (process.env.SENDCOREX_TEST_RECIPIENTS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
   if (live && controlled && (!allowed.includes(normalizedTo) || allowed.length !== 1)) throw AppError.forbidden("Only the one server-approved test recipient may receive email.");
-  if (live && !controlled && !validated.leadId && !validated.clientId && !validated.contactId) throw AppError.forbidden("Customer email must be linked to a CRM record.");
+  if(validated.scheduledAt&&new Date(validated.scheduledAt)<=new Date())throw AppError.badRequest('Choose a future send time.');
 
   const reservation = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('evolix_email_dispatch'))`;
-    const actor = await tx.user.findUnique({ where: { id: user.id }, select: { isActive: true, role: true } });
-    if (!actor?.isActive || actor.role !== "CO_FOUNDER") throw AppError.forbidden("Founder access is required.");
+    const actor=await requireEmailSender(tx,user.id,Boolean(approvedRecipientId));
+    const replySource=validated.replyToInboxId?await tx.emailInboxMessage.findFirst({where:{id:validated.replyToInboxId,mailbox:{email:sender.email}},include:{mailbox:{select:{connectionState:true}}}}):null;
+    if(validated.replyToInboxId&&(!replySource||actor.role!=='CO_FOUNDER'))throw AppError.forbidden('Choose an available founder mailbox message.');
+    if(replySource&&(replySource.fromEmail!==normalizedTo||live&&replySource.mailbox.connectionState!=='CONNECTED'))throw AppError.conflict('The reply recipient or mailbox connection changed. Refresh the inbox.');
+    if(replySource&&validated.subject!==(/^re:/i.test(replySource.subject)?replySource.subject:'Re: '+replySource.subject))throw AppError.badRequest('A reply keeps the original subject. Start a new conversation to change it.');
+    const inReplyTo=replySource?.internetMessageId||(replySource?'mailbox:'+replySource.providerUid:null);
+    if(approvedRecipientId){
+      const recipient=await tx.emailCampaignRecipient.findUnique({where:{id:approvedRecipientId},include:{campaign:true}});
+      if(!recipient||recipient.campaignId!==validated.campaignId||recipient.email!==normalizedTo||!['PENDING','WAITING_QUOTA'].includes(recipient.state)||!['SENDING','SCHEDULED'].includes(recipient.campaign.status)||!recipient.campaign.approvedHash)throw AppError.conflict('Campaign is paused, cancelled or no longer approved.');
+    }
+    if(actor.role!=='CO_FOUNDER'&&(validated.leadId||validated.clientId||validated.contactId))throw AppError.forbidden('Staff can send unlinked individual email. A founder must link private CRM records.');
     if (validated.leadId) {
       const lead = await tx.lead.findUnique({ where: { id: validated.leadId }, select: { email: true } });
       if (!lead || lead.email?.trim().toLowerCase() !== normalizedTo) throw AppError.badRequest("Recipient does not match this CRM lead.");
@@ -90,24 +106,24 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): P
     if (existing) {
       if (existing.createdById !== user.id || existing.toEmail !== normalizedTo || existing.subject !== validated.subject ||
           existing.htmlBody !== html || existing.leadId !== (validated.leadId || null) || existing.clientId !== (validated.clientId || null) ||
-          existing.contactId !== (validated.contactId || null)) throw AppError.badRequest("Idempotency key belongs to a different request.");
-      return { record: existing, dispatch: false };
+          existing.contactId !== (validated.contactId || null)||existing.isMarketing!==validated.isColdOutreach||existing.campaignId!==(validated.campaignId||null)||existing.inReplyTo!==inReplyTo) throw AppError.badRequest("Idempotency key belongs to a different request.");
+      if(existing.status!=='DRAFT'||!live)return { record: existing, dispatch: false };
     }
     if (await tx.emailSuppression.findUnique({ where: { email: normalizedTo } })) throw AppError.forbidden("Recipient is suppressed.");
     if (live) {
       if (!sendcorexClient.isConfigured()) throw AppError.badRequest("Sendcorex API key is not configured.");
-      const day = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) + "T00:00:00+05:30");
-      const count = await tx.emailMessage.count({ where: { createdAt: { gte: day }, status: { not: EmailDeliveryStatus.DRAFT } } });
-      const limit = emailDailyLimit();
-      if (!limit || count >= limit) throw AppError.badRequest("The server-approved daily email limit has been reached.");
+      const quota=await sendingAllowance(tx);
+      if(!quota.totalRemaining||validated.isColdOutreach&&!quota.marketingRemaining)throw AppError.conflict('Waiting for quota. The next daily recovery check will reconsider pending recipients.');
     }
-    const record = await tx.emailMessage.create({ data: {
+    const record = existing?await tx.emailMessage.update({where:{id:existing.id},data:{status:'PROCESSING',reservedAt:new Date(),scheduledAt:validated.scheduledAt?new Date(validated.scheduledAt):null}}):await tx.emailMessage.create({ data: {
       idempotencyKey: key, fromEmail: sender.email, fromName: sender.name, replyTo: sender.replyTo,
       toEmail: normalizedTo, toName: validated.toName, subject: validated.subject, htmlBody: html, textBody: validated.text,
       status: live ? EmailDeliveryStatus.PROCESSING : EmailDeliveryStatus.DRAFT, isTest: live && controlled,
       leadId: validated.leadId, clientId: validated.clientId, contactId: validated.contactId,
       templateId: validated.templateId, createdById: user.id,
+      campaignId:validated.campaignId,isMarketing:validated.isColdOutreach,reservedAt:live?new Date():null,scheduledAt:validated.scheduledAt?new Date(validated.scheduledAt):null,inReplyTo,metadata:replySource?{replyToInboxId:replySource.id}:undefined,
     } });
+    if(approvedRecipientId)await tx.emailCampaignRecipient.update({where:{id:approvedRecipientId},data:{messageId:record.id,state:live?'SUBMITTING':'PENDING'}});
     if (record.leadId) await tx.leadActivity.create({ data: {
       leadId: record.leadId, userId: user.id, type: LeadActivityType.EMAIL,
       content: live ? "Email submission started; provider acceptance pending." : "Email saved as draft; no email sent.",
@@ -119,15 +135,23 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): P
   if (reservation.dispatch) {
     let response;
     try {
-      response = await sendcorexClient.sendEmail({ to: normalizedTo, subject: record.subject, html: record.htmlBody, idempotencyKey: key });
+      response = validated.replyToInboxId?await replyInMailbox(user.id,validated.replyToInboxId,record.htmlBody):await sendcorexClient.sendEmail({ to: normalizedTo, subject: record.subject, html: record.htmlBody, idempotencyKey: key,isMarketing:record.isMarketing,scheduledAt:record.scheduledAt?.toISOString() });
     } catch (error) {
+      const providerCode = error instanceof Error && "errorCode" in error ? String(error.errorCode) : "UNKNOWN_OUTCOME";
+      const providerStatus = error instanceof Error && "statusCode" in error ? Number(error.statusCode) : 0;
+      const quotaBlocked = ['DAILY_LIMIT', 'MARKETING_LIMIT_REACHED'].includes(providerCode) || providerStatus === 429;
       const known = error instanceof Error && "isRetryable" in error && !(error as { isRetryable: boolean }).isRetryable &&
         "statusCode" in error && Number(error.statusCode) >= 400 && Number(error.statusCode) < 500;
       record = await prisma.emailMessage.update({ where: { id: record.id }, data: {
         status: known ? EmailDeliveryStatus.FAILED : EmailDeliveryStatus.RETRYING,
-        errorCode: known ? "PROVIDER_REJECTED" : "UNKNOWN_OUTCOME",
-        errorMessage: known ? "Provider rejected submission." : "Provider outcome unknown. Review before any resend.",
+        errorCode: known ? providerCode : "UNKNOWN_OUTCOME",
+        errorMessage: quotaBlocked ? "Waiting for provider quota. Submission was rejected; no email was queued." : known ? `Provider rejected submission (${providerCode}).` : "Provider outcome unknown. Review before any resend.",
       } });
+      if(approvedRecipientId) {
+        const retryAfter = error instanceof Error && "retryAfterMs" in error ? Number(error.retryAfterMs) : 0;
+        const delay = providerStatus === 429 ? Math.max(300000, retryAfter || 0) : 86400000;
+        await prisma.emailCampaignRecipient.update({where:{id:approvedRecipientId},data:{state:quotaBlocked?'WAITING_QUOTA':known?'FAILED':'UNKNOWN_OUTCOME',lastError:record.errorMessage,...(quotaBlocked?{attempt:{increment:1},scheduledFor:new Date(Date.now()+delay)}:{})}});
+      }
       if (record.leadId) await prisma.leadActivity.updateMany({ where: { leadId: record.leadId, metadata: { path: ["emailMessageId"], equals: record.id } }, data: {
         content: record.errorMessage!, metadata: { emailMessageId: record.id, status: record.status },
       } });
@@ -138,7 +162,9 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): P
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`email_event_${response.id}`}))`;
       const saved = await tx.emailMessage.update({ where: { id: record.id }, data: {
         providerMessageId: response.id, status: EmailDeliveryStatus.QUEUED, sentAt: new Date(),
+        ...('threadId' in response?{providerThreadId:String(response.threadId),internetMessageId:response.internetMessageId}:{}),
       } });
+      if(approvedRecipientId){const recipient=await tx.emailCampaignRecipient.findUniqueOrThrow({where:{id:approvedRecipientId},select:{campaign:{select:{status:true}}}});const cancel=record.scheduledAt&&['PAUSED','CANCELLED'].includes(recipient.campaign.status);await tx.emailCampaignRecipient.update({where:{id:approvedRecipientId},data:{state:cancel?'CANCEL_PENDING':record.scheduledAt?'SCHEDULED':'QUEUED',lastError:cancel?'Provider cancellation is pending; it may still send until confirmed.':null}});}
       if (saved.leadId) await tx.leadActivity.updateMany({ where: { leadId: saved.leadId, metadata: { path: ["emailMessageId"], equals: saved.id } }, data: {
         content: "Sendcorex accepted the email; queued for delivery.",
         metadata: { emailMessageId: saved.id, providerMessageId: response.id, status: "QUEUED" },
@@ -163,6 +189,7 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput): P
  * List Email Messages with filters and pagination
  */
 export async function listEmailMessages(params: {
+  createdById?:string;
   page?: number;
   limit?: number;
   leadId?: string;
@@ -176,6 +203,7 @@ export async function listEmailMessages(params: {
   const skip = (page - 1) * limit;
 
   const where: any = {};
+  if(params.createdById)where.createdById=params.createdById;
   if (params.leadId) where.leadId = params.leadId;
   if (params.clientId) where.clientId = params.clientId;
   if (params.campaignId) where.campaignId = params.campaignId;

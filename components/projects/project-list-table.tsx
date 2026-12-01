@@ -118,9 +118,9 @@ export function ProjectListTable({
                     {m.user.name.charAt(0)}
                   </div>
                 ))}
-                {project.members.length > 4 && (
+                {(project._count?.members ?? project.members.length) > 4 && (
                   <div className="flex h-6 w-6 items-center justify-center rounded-full bg-stone-200 text-[10px] font-bold text-stone-600 ring-2 ring-white">
-                    +{project.members.length - 4}
+                    +{(project._count?.members ?? project.members.length) - 4}
                   </div>
                 )}
               </div>

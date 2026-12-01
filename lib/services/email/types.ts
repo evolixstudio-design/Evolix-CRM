@@ -18,6 +18,9 @@ export const sendEmailSchema = z.object({
   contactId: z.string().uuid().optional(),
   campaignId: z.string().uuid().optional(),
   templateId: z.string().uuid().optional(),
+  scheduledAt: z.string().datetime().optional(),
+  inReplyTo: z.string().max(1000).regex(/^[^\r\n]+$/).optional(),
+  replyToInboxId: z.string().uuid().optional(),
   idempotencyKey: z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9_:.-]+$/).optional(),
   isColdOutreach: z.boolean().default(false),
   saveDraft: z.boolean().default(false),
@@ -28,6 +31,9 @@ export type SendEmailInput = z.infer<typeof sendEmailSchema>;
 
 // Sendcorex API Payload & Response Types
 export interface SendcorexSendPayload {
+  scheduled_at?: string;
+  unsubscribe?: boolean;
+  headers?: Record<string,string>;
   from: string;
   to: string | string[];
   subject: string;

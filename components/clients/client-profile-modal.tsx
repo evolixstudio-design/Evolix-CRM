@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {ClientWorkspace} from './client-workspace';
 import {
   Building,
   Mail,
@@ -97,6 +98,7 @@ export function ClientProfileModal({
           </div>
         </div>
 
+        <ClientWorkspace clientId={client.id}/>
         {/* Overall Client Progress Bar */}
         <div className="rounded-2xl border border-[#fed7aa] bg-[#fff7ed] p-4">
           <div className="flex items-center justify-between mb-2">

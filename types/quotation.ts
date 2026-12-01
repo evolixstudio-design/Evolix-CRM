@@ -38,6 +38,8 @@ export interface QuotationItem {
   id: string;
   quotationNumber: string;
   convertedProjectId?: string | null;
+  recurringContractId?: string | null;
+  isRecurring?: boolean;
   leadId: string | null;
   lead: LeadSummary | null;
   clientId: string | null;

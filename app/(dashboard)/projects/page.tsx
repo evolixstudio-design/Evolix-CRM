@@ -50,19 +50,6 @@ export default function ProjectsPage() {
         setUserRole(meJson.data.role);
       }
 
-      const clientsRes = await fetch("/api/clients?limit=100");
-      const clientsJson = await clientsRes.json();
-      if (clientsJson.success && clientsJson.data?.clients) {
-        setClients(clientsJson.data.clients.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })));
-      }
-
-      const dashRes = await fetch("/api/dashboard");
-      const dashJson = await dashRes.json();
-      if (dashJson.success && dashJson.data?.teamWorkload) {
-        setTeamMembers(
-          dashJson.data.teamWorkload.map((m: { userId: string; name: string }) => ({ id: m.userId, name: m.name }))
-        );
-      }
     } catch (e) {
       console.error("Failed user context fetch:", e);
     }
@@ -80,7 +67,7 @@ export default function ProjectsPage() {
       if (priorityFilter) params.set("priority", priorityFilter);
       if (serviceTypeFilter) params.set("serviceType", serviceTypeFilter);
 
-      const res = await fetch(`/api/projects?${params.toString()}`);
+      const res = await fetch(`/api/projects?${params.toString()}&view=summary`);
       const json = await res.json();
 
       if (!res.ok || !json.success) {

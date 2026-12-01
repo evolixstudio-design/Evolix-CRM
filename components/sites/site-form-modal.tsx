@@ -4,6 +4,7 @@ import * as React from "react";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { LookupSelect } from "@/components/ui/lookup-select";
 import { Button } from "@/components/ui/button";
 import {
   SiteType,
@@ -18,6 +19,7 @@ export interface SiteFormModalProps {
   clients?: { id: string; name: string }[];
   projects?: { id: string; name: string }[];
   isLoading?: boolean;
+  context?:{clientId:string;projectId:string};
 }
 
 export function SiteFormModal({
@@ -28,6 +30,7 @@ export function SiteFormModal({
   clients = [],
   projects = [],
   isLoading = false,
+  context,
 }: SiteFormModalProps) {
   const isEditing = Boolean(initialData);
 
@@ -61,12 +64,12 @@ export function SiteFormModal({
       setPrimaryUrl("");
       setSiteType(SiteType.CLIENT_PROJECT);
       setIsInternalProduct(false);
-      setClientId("");
-      setProjectId("");
+      setClientId(context?.clientId||"");
+      setProjectId(context?.projectId||"");
       setHealthCheckUrl("");
       setVerificationStatus(SiteVerificationStatus.UNVERIFIED);
     }
-  }, [initialData, isOpen]);
+  }, [initialData, isOpen,context?.clientId,context?.projectId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,15 +123,9 @@ export function SiteFormModal({
           <p id="site-url-help" className="mt-1 text-xs text-stone-500">Use the full address, including the primary domain. Domain registrations and hosting records are managed from the site details.</p>
         </div>
         {!isInternalProduct && (
-          <Select
-            id="site-client"
-            label="Client"
-            aria-label="Client"
-            value={clientId}
-            onChange={(event) => setClientId(event.target.value)}
-            options={[{ value: "", label: "No client linked" }, ...clients.map((client) => ({ value: client.id, label: client.name }))]}
-          />
+          <LookupSelect kind="clients" label="Client" value={clientId} initialLabel={initialData?.client?.name} onChange={id => { setClientId(id); setProjectId(""); }} />
         )}
+        <LookupSelect kind="projects" label="Linked CRM project" value={projectId} clientId={clientId || undefined} initialLabel={initialData?.project?.name} onChange={(id, item) => { setProjectId(id); if (item?.clientId) setClientId(item.clientId); }} />
         <div>
           <Select
             id="site-verification"
@@ -195,14 +192,6 @@ export function SiteFormModal({
                 { value: SiteType.MOBILE_BACKEND, label: "Mobile API Backend" },
                 { value: SiteType.OTHER, label: "Other Site" },
               ]}
-            />
-            <Select
-              id="site-project"
-              label="Linked CRM project"
-            aria-label="Linked CRM project"
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-              options={[{ value: "", label: "No project linked" }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
             />
             <div>
               <Input

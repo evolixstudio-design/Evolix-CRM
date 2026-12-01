@@ -44,7 +44,7 @@ const navItems: NavItem[] = [
   { name: "Invoices", href: "/invoices", icon: CreditCard, roles: ["CO_FOUNDER"] },
   { name: "Recurring Deals", href: "/recurring", icon: CreditCard, roles: ["CO_FOUNDER"] },
   { name: "WhatsApp Studio", href: "/whatsapp", icon: MessageSquare, roles: ["CO_FOUNDER"] },
-  { name: "Email Studio", href: "/email", icon: Mail, roles: ["CO_FOUNDER"] },
+  { name: "Email Studio", href: "/email", icon: Mail, roles: ["CO_FOUNDER","EMPLOYEE"] },
   { name: "Clients & Onboarding", href: "/clients", icon: Users },
   { name: "Projects", href: "/projects", icon: FolderKanban },
   { name: "Sites & Access", href: "/sites", icon: Globe },
@@ -64,6 +64,7 @@ export interface SidebarProps {
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
 }
+const navigationGroups=[{name:'Workspace',routes:['/dashboard']},{name:'Sales',routes:['/leads','/quotations','/email','/whatsapp']},{name:'Delivery',routes:['/workboard','/projects','/tasks']},{name:'Clients',routes:['/clients','/recurring']},{name:'Operations',routes:['/sites','/credentials']},{name:'People',routes:['/attendance','/team']},{name:'Finance',routes:['/invoices','/payroll','/finance']},{name:'Agency',routes:['/reports','/activity','/archive','/settings']}];
 
 export function Sidebar({
   userRole = "CO_FOUNDER",
@@ -73,9 +74,7 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
 
-  const filteredNav = navItems.filter(
-    (item) => !item.roles || item.roles.includes(userRole)
-  );
+  const filteredNav = navigationGroups.flatMap(group=>group.routes.map(route=>navItems.find(item=>item.href===route)).filter((item):item is NavItem=>Boolean(item)&&(!item!.roles||item!.roles.includes(userRole))).map(item=>({...item,group:group.name})));
 
   return (
     <aside
@@ -124,20 +123,21 @@ export function Sidebar({
 
       {/* Navigation List - Smoothly Scrollable with Custom Scrollbar */}
       <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1.5 px-3 py-4">
-        {filteredNav.map((item) => {
+        {filteredNav.map((item,index) => {
           const Icon = item.icon;
           const isActive =
             pathname === item.href || pathname.startsWith(item.href + "/");
 
           return (
+            <React.Fragment key={item.name}>
+            {!isCollapsed&&(index===0||filteredNav[index-1].group!==item.group)&&<h2 className="px-2 pt-3 pb-1 text-[11px] font-medium text-stone-500">{item.group}</h2>}
             <Link
-              key={item.name}
               href={item.href}
-              prefetch={true}
+              prefetch={false}
               onClick={onNavigate}
               title={isCollapsed ? item.name : undefined}
               className={cn(
-                "group flex items-center space-x-3 rounded-2xl px-2.5 py-1.5 text-xs transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600/40",
+                "group flex min-h-11 items-center space-x-3 rounded-lg px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600/40",
                 isActive
                   ? "bg-[#ffedd5]/50 dark:bg-stone-800/80 text-stone-900 dark:text-white font-bold"
                   : "text-stone-600 dark:text-stone-400 hover:bg-stone-200/40 dark:hover:bg-stone-800/40 hover:text-stone-900 dark:hover:text-stone-100",
@@ -147,9 +147,9 @@ export function Sidebar({
               {/* Floating Circular Icon Container */}
               <div
                 className={cn(
-                  "w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-200",
+                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors",
                   isActive
-                    ? "bg-gradient-to-tr from-[#c2410c] to-[#ea580c] text-white shadow-md shadow-orange-600/30 scale-105"
+                    ? "bg-[#c2410c] text-white"
                     : "bg-[#f4f1ea] dark:bg-stone-800/80 text-stone-600 dark:text-stone-300 group-hover:bg-[#ffedd5] group-hover:text-[#9a3412] dark:group-hover:bg-stone-700 dark:group-hover:text-orange-300 shadow-sm"
                 )}
               >
@@ -157,6 +157,7 @@ export function Sidebar({
               </div>
               {!isCollapsed && <span className="truncate">{item.name}</span>}
             </Link>
+            </React.Fragment>
           );
         })}
       </nav>

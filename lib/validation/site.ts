@@ -1,3 +1,4 @@
+import {webUrlSchema} from "./web-url";
 import { patchSchema } from "./patch";
 import { z } from "zod";
 import {
@@ -13,7 +14,7 @@ import {
 export const siteCreateSchema = z.object({
   name: z.string().min(2, "Site name must be at least 2 characters"),
   description: z.string().optional().nullable(),
-  primaryUrl: z.string().url("Primary URL must be a valid URL (e.g. https://example.com)"),
+  primaryUrl: webUrlSchema,
   siteType: z.nativeEnum(SiteType).default(SiteType.CLIENT_PROJECT),
   isInternalProduct: z.boolean().default(false),
   clientId: z.string().uuid("Invalid client ID").optional().nullable(),
@@ -22,7 +23,7 @@ export const siteCreateSchema = z.object({
     .nativeEnum(SiteVerificationStatus)
     .default(SiteVerificationStatus.UNVERIFIED),
   healthStatus: z.nativeEnum(SiteHealthStatus).default(SiteHealthStatus.UNKNOWN),
-  healthCheckUrl: z.string().url("Invalid health check URL").optional().or(z.literal("")).nullable(),
+  healthCheckUrl: webUrlSchema.optional().or(z.literal("")).nullable(),
   statusMessage: z.string().optional().nullable(),
   memberUserIds: z.array(z.string().uuid()).optional().default([]),
   domainIds: z.array(z.string().uuid()).optional().default([]),
@@ -47,7 +48,7 @@ export const siteEnvironmentCreateSchema = z.object({
   siteId: z.string().uuid(),
   name: z.string().min(1, "Environment name is required"),
   type: z.nativeEnum(EnvironmentType).default(EnvironmentType.PRODUCTION),
-  url: z.string().url("Environment URL must be a valid URL"),
+  url: webUrlSchema,
   branchName: z.string().optional().nullable(),
   region: z.string().optional().nullable(),
   verificationStatus: z
@@ -59,14 +60,20 @@ export const siteEnvironmentCreateSchema = z.object({
 export const siteEnvironmentUpdateSchema = patchSchema(siteEnvironmentCreateSchema.omit({ siteId: true }));
 
 export const siteComponentCreateSchema = z.object({
+  workspaceName:z.string().trim().max(200).optional().nullable(),
+  accountOwner:z.string().trim().max(200).optional().nullable(),
+  billingOwner:z.string().trim().max(200).optional().nullable(),
+  renewalDate:z.coerce.date().optional().nullable(),
+  backupLocation:z.string().trim().max(2000).optional().nullable(),
+  handoverResponsibility:z.string().trim().max(500).optional().nullable(),
   siteId: z.string().uuid(),
   environmentId: z.string().uuid().optional().nullable(),
   name: z.string().min(1, "Component name is required"),
   type: z.nativeEnum(ComponentType).default(ComponentType.FRONTEND_HOSTING),
   provider: z.string().min(1, "Provider is required (e.g. Vercel, AWS, Neon)"),
-  dashboardUrl: z.string().url("Invalid dashboard URL").optional().or(z.literal("")).nullable(),
-  serviceUrl: z.string().url("Invalid service URL").optional().or(z.literal("")).nullable(),
-  repositoryUrl: z.string().url("Invalid repository URL").optional().or(z.literal("")).nullable(),
+  dashboardUrl: webUrlSchema.optional().or(z.literal("")).nullable(),
+  serviceUrl: webUrlSchema.optional().or(z.literal("")).nullable(),
+  repositoryUrl: webUrlSchema.optional().or(z.literal("")).nullable(),
   branchName: z.string().optional().nullable(),
   serviceIdentifier: z.string().optional().nullable(),
   responsibleOwnerId: z.string().uuid().optional().nullable(),

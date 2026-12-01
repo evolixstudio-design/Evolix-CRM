@@ -1,4 +1,5 @@
 "use client";
+import {CredentialAccessHistory} from './credential-access-history';
 
 import * as React from "react";
 import { CredentialSecretPanel } from "./credential-secret-panel";
@@ -287,6 +288,7 @@ export function CredentialDetailDrawer({
           </div>
         )}
 
+        <CredentialAccessHistory id={credential.id}/>
         {/* Metadata footer */}
         <div className="pt-4 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between text-[11px] text-stone-400">
           <div className="flex items-center gap-1">

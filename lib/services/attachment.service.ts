@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireProjectAccess, requireTaskAccess } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import { NoteAttachmentItem } from "@/types/attachment";
 import { EntityType } from "@prisma/client";
+import {noteAttachmentCreateSchema} from '@/lib/validation/attachment';
 import {
   validateAttachmentFile,
   sanitizeFileName,
@@ -15,7 +16,6 @@ const ATTACHMENT_SELECT = {
   entityId: true,
   uploadedById: true,
   fileName: true,
-  fileUrl: true,
   fileType: true,
   fileSize: true,
   createdAt: true,
@@ -37,11 +37,23 @@ function formatAttachment(a: any): NoteAttachmentItem {
       avatarUrl: a.uploadedBy.avatarUrl,
     },
     fileName: a.fileName,
-    fileUrl: a.fileUrl,
+    fileUrl: `/api/attachments/${a.id}`,
     fileType: a.fileType,
     fileSize: a.fileSize,
     createdAt: a.createdAt.toISOString(),
   };
+}
+
+async function requireAttachmentAccess(user: AuthUser, entityType: EntityType, entityId: string) {
+  const actor = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, role: true, isActive: true } });
+  if (!actor?.isActive) throw AppError.unauthorized("Sign in with an active account.");
+  if (actor.role !== "CO_FOUNDER") {
+    if (entityType === EntityType.TASK) await requireTaskAccess(actor.id, entityId, actor.role);
+    else if (entityType === EntityType.PROJECT) await requireProjectAccess(actor.id, entityId, actor.role);
+    else throw AppError.forbidden("These attachments are restricted to founders.");
+  }
+  await verifyEntityExists(entityType, entityId);
+  return actor;
 }
 
 /**
@@ -91,9 +103,11 @@ async function verifyEntityExists(entityType: EntityType, entityId: string): Pro
  * Fetch all attachments for a given entity.
  */
 export async function getAttachmentsByEntity(
+  user: AuthUser,
   entityType: EntityType,
   entityId: string,
 ): Promise<NoteAttachmentItem[]> {
+  await requireAttachmentAccess(user, entityType, entityId);
   const attachments = await prisma.noteAttachment.findMany({
     where: { entityType, entityId, isArchived: false },
     orderBy: { createdAt: "desc" },
@@ -121,9 +135,10 @@ export async function addAttachment(
   if (!user || !user.id) {
     throw AppError.unauthorized("Authentication required");
   }
+  data=noteAttachmentCreateSchema.parse(data);
 
   // Verify entity exists
-  await verifyEntityExists(data.entityType, data.entityId);
+  await requireAttachmentAccess(user, data.entityType, data.entityId);
 
 
   // Sanitize filename
@@ -151,23 +166,33 @@ export async function addAttachment(
   return formatAttachment(attachment);
 }
 
+export async function getAttachmentContent(user:AuthUser,id:string) {
+  const attachment=await prisma.noteAttachment.findFirst({where:{id,isArchived:false},select:{id:true,entityType:true,entityId:true,fileName:true,fileUrl:true}});
+  if(!attachment)throw AppError.notFound('Attachment not found.');
+  await requireAttachmentAccess(user,attachment.entityType,attachment.entityId);
+  return attachment;
+}
+
 /**
- * Archive an attachment safely without permanent deletion. Requires CO_FOUNDER role.
+ * Founders may archive attachments; assigned staff may archive their own.
  */
 export async function deleteAttachment(
   user: AuthUser,
   attachmentId: string,
   reason = "Attachment archived"
 ): Promise<{ id: string; deleted: boolean; archived: boolean }> {
-  await requireCoFounder(user);
-
   const attachment = await prisma.noteAttachment.findUnique({
     where: { id: attachmentId },
-    select: { id: true },
+    select: { id: true, entityType: true, entityId: true, uploadedById: true },
   });
 
   if (!attachment) {
     throw AppError.notFound("Attachment not found.");
+  }
+
+  const actor = await requireAttachmentAccess(user, attachment.entityType, attachment.entityId);
+  if (actor.role !== "CO_FOUNDER" && attachment.uploadedById !== actor.id) {
+    throw AppError.forbidden("Only the uploader or a founder may remove this attachment.");
   }
 
   await prisma.noteAttachment.update({

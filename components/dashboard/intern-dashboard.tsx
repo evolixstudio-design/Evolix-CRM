@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { BentoCard, BentoStatCard } from "@/components/ui/bento-card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button,buttonVariants } from "@/components/ui/button";
 import { InternDashboardData } from "@/types/dashboard";
 import { formatDate } from "@/lib/utils";
 
@@ -35,7 +35,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-stone-900 dark:text-white">
               My Workspace
             </h1>
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+
           </div>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 font-medium">
             Personal task tracking, assigned projects, and client deadlines.
@@ -45,12 +45,10 @@ export function InternDashboard({ data }: InternDashboardProps) {
           <Badge variant="peach" className="text-xs px-3 py-1 font-bold">
             {data.role === "EMPLOYEE" ? "EMPLOYEE" : "INTERN"}
           </Badge>
-          <Link href="/attendance">
-            <Button variant="primary" size="sm" className="hidden sm:inline-flex items-center space-x-1">
+          <Link href="/attendance" className={buttonVariants({variant:"primary",size:"sm"})}>
               <UserCheck className="w-3.5 h-3.5 mr-1" />
               <span>Attendance Portal</span>
-            </Button>
-          </Link>
+            </Link>
         </div>
       </div>
 
@@ -137,11 +135,9 @@ export function InternDashboard({ data }: InternDashboardProps) {
               Active projects participated in
             </p>
           </div>
-          <Link href="/projects">
-            <Button variant="ghost" size="sm" className="text-xs text-[#c2410c] dark:text-orange-400 font-bold p-0 h-auto">
+          <Link href="/projects" className={buttonVariants({variant:"ghost",size:"sm"})}>
               View My Projects →
-            </Button>
-          </Link>
+            </Link>
         </BentoCard>
 
         <BentoCard variant="default" span={1} className="p-6">
@@ -161,11 +157,9 @@ export function InternDashboard({ data }: InternDashboardProps) {
               Client accounts for assigned tasks
             </p>
           </div>
-          <Link href="/tasks">
-            <Button variant="ghost" size="sm" className="text-xs text-[#c2410c] dark:text-orange-400 font-bold p-0 h-auto">
-              View Tasks Board →
-            </Button>
-          </Link>
+          <Link href="/tasks" className={buttonVariants({variant:"ghost",size:"sm"})}>
+              View tasks →
+            </Link>
         </BentoCard>
       </div>
 

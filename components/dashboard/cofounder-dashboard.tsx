@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { BentoCard, BentoStatCard } from "@/components/ui/bento-card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button,buttonVariants } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { CoFounderDashboardData } from "@/types/dashboard";
 import { formatCurrency } from "@/lib/utils";
@@ -38,24 +38,22 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
         <div>
           <div className="flex items-center space-x-2">
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-stone-900 dark:text-white">
-              Agency Command Center
+              Agency overview
             </h1>
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+
           </div>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 font-medium">
-            Real-time business performance, financials, and team workload.
+            Recorded business performance and team workload.
           </p>
         </div>
         <div className="flex items-center space-x-2.5">
           <Badge variant="default" className="text-xs px-3 py-1 font-bold">
             CO_FOUNDER
           </Badge>
-          <Link href="/finance">
-            <Button variant="primary" size="sm" className="hidden sm:inline-flex items-center space-x-1">
+          <Link href="/finance" className={buttonVariants({variant:"primary",size:"sm"})}>
               <span>Finance Analytics</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
-            </Button>
-          </Link>
+            </Link>
         </div>
       </div>
 
@@ -104,16 +102,12 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
                 Lead Conversion: <strong className="text-stone-900 dark:text-white">{business.leadConversionRate}%</strong>
               </span>
               <div className="flex items-center space-x-2">
-                <Link href="/quotations">
-                  <Button variant="peach" size="sm" className="text-xs">
-                    Create Quotation
-                  </Button>
-                </Link>
-                <Link href="/leads">
-                  <Button variant="outline" size="sm" className="text-xs bg-white/70 dark:bg-stone-900/70">
+                <Link href="/quotations" className={buttonVariants({variant:"peach",size:"sm"})}>
+                    Open quotations
+                  </Link>
+                <Link href="/leads" className={buttonVariants({variant:"outline",size:"sm"})}>
                     Review Inbound Leads
-                  </Button>
-                </Link>
+                  </Link>
               </div>
             </div>
           </div>
@@ -143,11 +137,9 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
             <span className="text-xs text-stone-500 dark:text-stone-400 font-medium">
               {finance.pendingPayments > 0 ? "Ready for follow-up" : "All invoices settled"}
             </span>
-            <Link href="/invoices">
-              <Button variant="ghost" size="sm" className="text-xs text-[#c2410c] dark:text-orange-400 font-bold p-0 h-auto">
+            <Link href="/invoices" className={buttonVariants({variant:"ghost",size:"sm"})}>
                 Open Invoices →
-              </Button>
-            </Link>
+              </Link>
           </div>
         </BentoCard>
       </div>
@@ -318,11 +310,9 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
             Team Workload & Capacity
           </h2>
-          <Link href="/team">
-            <Button variant="ghost" size="sm" className="text-xs text-[#c2410c] dark:text-orange-400 font-bold p-0 h-auto">
+          <Link href="/team" className={buttonVariants({variant:"ghost",size:"sm"})}>
               Manage Staff →
-            </Button>
-          </Link>
+            </Link>
         </div>
 
         <Table>

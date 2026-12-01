@@ -3,6 +3,8 @@ import { requireCoFounder } from "@/lib/permissions/guards";
 import { getLeadProfile, updateCrmLead } from "@/lib/services/crm.service";
 import { crmLeadUpdateSchema } from "@/lib/validation/crm";
 import { handleApiError, AppError } from "@/lib/errors";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +26,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const authUser = await requireCoFounder(undefined, request);
     const { id } = await params;
-    const body = await request.json();
+    assertSameOrigin(request);
+    const body = await readBoundedJson(request, 220000);
 
     const parsed = crmLeadUpdateSchema.safeParse(body);
     if (!parsed.success) {

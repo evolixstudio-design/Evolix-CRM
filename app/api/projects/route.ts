@@ -3,6 +3,8 @@ import { requireAuth, requireCoFounder } from "@/lib/permissions";
 import { getProjects, createProject } from "@/lib/services/project.service";
 import { projectCreateSchema, projectQuerySchema } from "@/lib/validation/project";
 import { handleApiError, AppError } from "@/lib/errors";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +25,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       data: result,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return handleApiError(error);
   }
@@ -32,8 +34,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await requireCoFounder();
+    assertSameOrigin(req);
 
-    const body = await req.json();
+    const body = await readBoundedJson(req, 32000);
     const validation = projectCreateSchema.safeParse(body);
 
     if (!validation.success) {

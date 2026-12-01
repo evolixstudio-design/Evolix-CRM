@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
+import { z } from "zod";
 import {
   getAttendanceBacklog,
   createBacklogAdjustment,
+  cancelBacklogAdjustment,
 } from "@/lib/services/overtime.service";
 import { handleApiError, AppError } from "@/lib/errors";
 
@@ -38,10 +42,11 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   try {
-    const user = await requireAuth();
-    const body = await request.json();
+    const user = await requireAuth(undefined, request);
+    assertSameOrigin(request);
+    const body = z.object({userId:z.string().uuid(),month:z.number().int().min(1).max(12),year:z.number().int().min(2020).max(2050),offsetHours:z.number().positive().optional(),offsetMinutes:z.number().int().positive().optional(),hourlyRate:z.number().nonnegative().max(999999),notes:z.string().trim().min(10).max(2000)}).strict().parse(await readBoundedJson(request,6000));
 
-    if (!body?.userId || !body?.month || !body?.year || body?.offsetHours === undefined) {
+    if (!body?.userId || !body?.month || !body?.year || (body?.offsetHours === undefined && body?.offsetMinutes === undefined)) {
       throw AppError.badRequest("Missing required backlog adjustment fields.");
     }
 
@@ -49,9 +54,10 @@ export async function POST(request: Request) {
       userId: body.userId,
       month: Number(body.month),
       year: Number(body.year),
-      offsetHours: Number(body.offsetHours),
+      ...(body.offsetHours!==undefined?{offsetHours:body.offsetHours}:{}),
+      ...(body.offsetMinutes!==undefined?{offsetMinutes:body.offsetMinutes}:{}),
       hourlyRate: body.hourlyRate !== undefined ? Number(body.hourlyRate) : undefined,
-      notes: body.notes || "Approved attendance backlog adjustment via verified overtime offset",
+      notes: body.notes,
     });
 
     return NextResponse.json({
@@ -62,4 +68,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return handleApiError(error);
   }
+}
+
+export async function PATCH(request:Request) {
+  try {
+    const user=await requireAuth(undefined,request);assertSameOrigin(request);
+    const body=z.object({id:z.string().uuid(),reason:z.string().trim().min(10).max(2000)}).strict().parse(await readBoundedJson(request,6000));
+    return NextResponse.json({success:true,data:await cancelBacklogAdjustment(user,body.id,body.reason)});
+  } catch(error) {return handleApiError(error)}
 }

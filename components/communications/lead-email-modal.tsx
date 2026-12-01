@@ -98,6 +98,7 @@ export function LeadEmailModal({
 
     setSubject(sub);
     setBodyText(body);
+    setIsColdOutreach(tpl.category !== "TRANSACTIONAL");
   };
 
   const handleTemplateSelect = (tplId: string) => {

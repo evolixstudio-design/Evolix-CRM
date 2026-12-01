@@ -1,3 +1,4 @@
+import {assertSameOrigin} from "@/lib/http/same-origin";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -16,6 +17,7 @@ export async function POST(
       throw AppError.unauthorized("Authentication required");
     }
 
+    assertSameOrigin(req);
     const body = await req.json();
     const validation = siteComponentCreateSchema.safeParse({
       ...body,

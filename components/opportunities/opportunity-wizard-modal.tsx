@@ -49,7 +49,7 @@ export function OpportunityWizardModal({
   // Step 1 State: Request Details
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [serviceType, setServiceType] = React.useState<ProjectServiceType>(ProjectServiceType.WEBSITE);
+  const [serviceType, setServiceType] = React.useState<ProjectServiceType>(ProjectServiceType.OTHER);
   const [relatedProjectId, setRelatedProjectId] = React.useState<string>("");
   const [estimatedValue, setEstimatedValue] = React.useState<string>("");
   const [estimatedDays, setEstimatedDays] = React.useState<string>("");
@@ -63,6 +63,7 @@ export function OpportunityWizardModal({
   );
   const [monthlyAmount, setMonthlyAmount] = React.useState<string>("");
   const [billingFrequency, setBillingFrequency] = React.useState("MONTHLY");
+  const [durationMonths,setDurationMonths]=React.useState(12);
 
   // Reset on open
   React.useEffect(() => {
@@ -70,8 +71,8 @@ export function OpportunityWizardModal({
       setStep(1);
       setTitle("");
       setDescription("");
-      setServiceType(ProjectServiceType.WEBSITE);
-      setRelatedProjectId(clientProjects.length > 0 ? clientProjects[0].id : "");
+      setServiceType(ProjectServiceType.OTHER);
+      setRelatedProjectId("");
       setEstimatedValue("");
       setEstimatedDays("");
       setClassification(OpportunityClassification.CHANGE_REQUEST);
@@ -138,7 +139,7 @@ export function OpportunityWizardModal({
           additionalDays: estimatedDays ? parseInt(estimatedDays, 10) : undefined,
           coverage: supportCoverage,
           monthlyAmount: monthlyAmount ? parseFloat(monthlyAmount) : estimatedValue ? parseFloat(estimatedValue) : undefined,
-          billingFrequency,
+          billingFrequency,durationMonths,
         }),
       });
 
@@ -364,7 +365,7 @@ export function OpportunityWizardModal({
                   <span>4. Recurring Retainer</span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Monthly/quarterly repeated retainers (e.g. SMM, maintenance). Creates recurring contract with auto-scheduled monthly billing periods.
+                  Monthly/quarterly repeated retainers (e.g. SMM, maintenance). Creates a recurring contract and billing periods after quotation acceptance.
                 </p>
               </div>
 
@@ -418,6 +419,12 @@ export function OpportunityWizardModal({
                 )}
               </div>
             </div>
+
+            {classification===OpportunityClassification.RECURRING_SERVICE&&<div className="space-y-3 rounded border p-3">
+              <label className="block text-sm">Monthly retainer (INR)<input required type="number" min="0.01" step="0.01" className="block w-full rounded border p-2" value={monthlyAmount} onChange={e=>setMonthlyAmount(e.target.value)}/></label>
+              <label className="block text-sm">Billing frequency<select aria-label="Billing frequency" className="block w-full rounded border p-2" value={billingFrequency} onChange={e=>setBillingFrequency(e.target.value)}><option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option><option value="ANNUALLY">Yearly</option></select></label>
+              <label className="block text-sm">Contract duration (months)<input type="number" min={1} max={120} className="block w-full rounded border p-2" value={durationMonths} onChange={e=>setDurationMonths(Number(e.target.value))}/></label>
+            </div>}
 
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
               <Button variant="outline" size="sm" onClick={() => setStep(1)}>

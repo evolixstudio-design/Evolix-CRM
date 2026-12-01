@@ -3,6 +3,11 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import Link from "next/link";
+import {BacklogOffsetPanel} from '@/components/payroll/backlog-offset-panel';
+import {WorkCalendarPanel} from '@/components/payroll/work-calendar-panel';
+import {AttendanceReviewPanel} from '@/components/attendance/attendance-review-panel';
+import {PayrollAdjustmentsPanel} from '@/components/payroll/payroll-adjustments-panel';
 import {
   Receipt,
   DollarSign,
@@ -31,6 +36,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 
 interface SalarySetting {
+  employmentStartDate?:string|null;
+  employmentEndDate?:string|null;
+  salaryProration?:string;
+  deductionProration?:string;
+  paidLeaveMonthlyQuota?:string|number;
   id: string;
   userId: string;
   baseSalary: string | number;
@@ -112,6 +122,11 @@ interface Payslip {
 }
 
 export default function PayrollPage() {
+  const currentPeriod=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+  const [selectedMonth,setSelectedMonth]=React.useState(Number(currentPeriod.slice(5,7)));
+  const [selectedYear,setSelectedYear]=React.useState(Number(currentPeriod.slice(0,4)));
+  const [runShadow,setRunShadow]=React.useState(true);
+  const [employmentStart,setEmploymentStart]=React.useState(''),[employmentEnd,setEmploymentEnd]=React.useState(''),[salaryProration,setSalaryProration]=React.useState('UNCONFIGURED'),[deductionProration,setDeductionProration]=React.useState('UNCONFIGURED'),[paidLeaveQuota,setPaidLeaveQuota]=React.useState(''),[salaryShadow,setSalaryShadow]=React.useState(true);
   const [currentUser, setCurrentUser] = React.useState<any>(null);
   const [activeTab, setActiveTab] = React.useState<"RUNS" | "SETTINGS" | "RECONCILIATION" | "MY_PAYSLIPS">("RUNS");
   const [runs, setRuns] = React.useState<PayrollRun[]>([]);
@@ -143,6 +158,7 @@ export default function PayrollPage() {
 
   const openNewSalarySetting = () => {
     setSelectedSettingUser(""); setFormBaseSalary("0"); setFormHra("0"); setFormSpecialAllowance("0");
+    setEmploymentStart('');setEmploymentEnd('');setSalaryProration('UNCONFIGURED');setDeductionProration('UNCONFIGURED');setPaidLeaveQuota('');setSalaryShadow(true);
     setFormScheduledDays(26); setFormCalculationBasis("FIXED_26_DAYS");
     setFormEffectiveDate(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
     setFormPfDeduction(false); setFormPtDeduction(false); setFormPfRate("12"); setFormPtAmount("200");
@@ -151,6 +167,10 @@ export default function PayrollPage() {
 
   // Detailed Payslip Modal
   const [inspectPayslip, setInspectPayslip] = React.useState<Payslip | null>(null);
+  const [linkedExpenseId,setLinkedExpenseId]=React.useState(''),[payslipLinkError,setPayslipLinkError]=React.useState('');
+  React.useEffect(()=>{const id=new URLSearchParams(window.location.search).get('payslipId');if(!id)return;const c=new AbortController();fetch('/api/payroll/payslips/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open payslip.');setInspectPayslip(j.data)}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[]);
+  React.useEffect(()=>{setLinkedExpenseId('');if(!inspectPayslip?.id)return;const c=new AbortController();fetch('/api/payroll/payslips/'+inspectPayslip.id,{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not load linked finance record.');setLinkedExpenseId(j.data.expense?.id||'')}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[inspectPayslip?.id]);
+
 
   const fetchAuthUser = async () => {
     try {
@@ -225,7 +245,7 @@ export default function PayrollPage() {
     }
   };
 
-  const loadReconciliation = async (month = 12, year = 2026) => {
+  const loadReconciliation = React.useCallback(async (month = selectedMonth, year = selectedYear) => {
     setIsLoading(true);
     try {
       const res = await fetch(`/api/payroll/reconciliation?month=${month}&year=${year}`);
@@ -238,7 +258,7 @@ export default function PayrollPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  },[selectedMonth,selectedYear]);
 
   const loadMyPayslips = async () => {
     setIsLoading(true);
@@ -265,12 +285,12 @@ export default function PayrollPage() {
     if (currentUser.role === "CO_FOUNDER") {
       if (activeTab === "RUNS") loadPayrollRuns();
       if (activeTab === "SETTINGS") loadSalarySettings();
-      if (activeTab === "RECONCILIATION") loadReconciliation(12, 2026);
+      if (activeTab === "RECONCILIATION") loadReconciliation(selectedMonth, selectedYear);
     }
     if (activeTab === "MY_PAYSLIPS") loadMyPayslips();
-  }, [activeTab, currentUser, loadPayrollRuns]);
+  }, [activeTab, currentUser, loadPayrollRuns,loadReconciliation,selectedMonth,selectedYear]);
 
-  const handleGenerateRun = async (month = 12, year = 2026) => {
+  const handleGenerateRun = async (month = selectedMonth, year = selectedYear) => {
     setIsActionLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -282,7 +302,7 @@ export default function PayrollPage() {
           month,
           year,
           notes: `Automated draft calculation for ${month}/${year}`,
-          isShadowMode: true,
+          isShadowMode: runShadow,
         }),
       });
       const json = await res.json();
@@ -333,6 +353,7 @@ export default function PayrollPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: selectedSettingUser,
+          employmentStartDate:employmentStart||null,employmentEndDate:employmentEnd||null,salaryProration,deductionProration,isShadowMode:salaryShadow,...(paidLeaveQuota!==''?{paidLeaveMonthlyQuota:Number(paidLeaveQuota)}:{}),
           baseSalary: formBaseSalary,
           hra: formHra,
           specialAllowance: formSpecialAllowance,
@@ -411,6 +432,7 @@ export default function PayrollPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Top Header */}
+      <div className="flex flex-wrap items-end gap-3"><label className="text-sm">Month<select aria-label="Month" className="block rounded border p-2" value={selectedMonth} onChange={e=>{setSelectedMonth(Number(e.target.value));setReconciliation(null)}}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2020,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="text-sm">Year<input className="block w-24 rounded border p-2" type="number" min={2020} max={2050} value={selectedYear} onChange={e=>{setSelectedYear(Number(e.target.value));setReconciliation(null)}}/></label>{currentUser?.role==='CO_FOUNDER'&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={runShadow} onChange={e=>setRunShadow(e.target.checked)}/>Shadow calculation (no payment recording)</label>}</div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold">
@@ -418,9 +440,9 @@ export default function PayrollPage() {
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-stone-900 flex items-center gap-2">
-              HR &amp; Automated Payroll
+              Payroll &amp; attendance
               <Badge variant="outline" className="text-[10px] border-amber-200 text-amber-800 bg-amber-50">
-                Effective Dec 1, 2026
+                Reviewed payroll
               </Badge>
             </h1>
             <p className="text-xs text-stone-500">
@@ -442,29 +464,15 @@ export default function PayrollPage() {
             </Button>
             <Button
               size="sm"
-              onClick={() => handleGenerateRun(12, 2026)}
+              onClick={() => handleGenerateRun(selectedMonth, selectedYear)}
               disabled={isActionLoading}
               className="text-xs rounded-xl font-bold bg-stone-900 hover:bg-stone-800 text-white shadow-xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isActionLoading ? "animate-spin" : ""}`} />
-              Generate Dec 2026 Draft
+              Generate selected month draft
             </Button>
           </div>
         )}
-      </div>
-
-      {/* December 2026 Pilot Shadow Mode Banner */}
-      <div className="p-4 rounded-3xl bg-amber-50/70 border border-amber-200/80 text-amber-950 flex items-start space-x-3.5">
-        <ShieldCheck className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-        <div className="text-xs space-y-1">
-          <p className="font-bold text-amber-900">
-            December 1, 2026 Payroll Activation (Shadow / Draft Mode)
-          </p>
-          <p className="text-amber-800 leading-relaxed">
-            The November 19–30 NFC attendance pilot serves as the reconciliation basis. December payroll calculations operate
-            in audited shadow mode. All mathematical formulas strictly adhere to exact decimal precision (₹15,000 / 26 days × 2 unpaid absence = ₹1,153.85 deduction) with zero autonomous financial transfers.
-          </p>
-        </div>
       </div>
 
       {/* Notifications */}
@@ -535,7 +543,7 @@ export default function PayrollPage() {
           ) : runs.length === 0 ? (
             <EmptyState
               title="No Payroll Runs Found"
-              description="Click 'Generate Dec 2026 Draft' to initiate the first attendance-linked draft run."
+              description="Select a month, reconcile attendance and generate its draft."
               icon="calendar"
             />
           ) : (
@@ -802,7 +810,7 @@ export default function PayrollPage() {
                         ₹{gross.toLocaleString("en-IN")}
                       </td>
                       <td className="py-3.5 px-4 text-stone-600">
-                        {s.calculationBasis === "CALENDAR_DAYS" ? "Calendar Days" : `${s.scheduledDaysBasis} approved days${s.calculationBasis === "WORKING_DAYS" ? " (calendar pending)" : ""}`}
+                        {s.calculationBasis === "CALENDAR_DAYS" ? "Calendar Days" : `${s.scheduledDaysBasis} approved days${s.calculationBasis === "WORKING_DAYS" ? "" : ""}`}
                       </td>
                       <td className="py-3.5 px-4 text-stone-600">
                         {s.pfDeduction ? `PF (${s.pfEmployeeRate}%) ` : ""}
@@ -816,6 +824,7 @@ export default function PayrollPage() {
                           size="sm"
                           onClick={() => {
                             setSelectedSettingUser(s.userId);
+                            setEmploymentStart(s.employmentStartDate?.slice(0,10)||'');setEmploymentEnd(s.employmentEndDate?.slice(0,10)||'');setSalaryProration(s.salaryProration||'UNCONFIGURED');setDeductionProration(s.deductionProration||'UNCONFIGURED');setPaidLeaveQuota(String(s.paidLeaveMonthlyQuota??''));setSalaryShadow(s.isShadowMode);
                             setFormBaseSalary(s.baseSalary.toString());
                             setFormHra(s.hra.toString());
                             setFormSpecialAllowance(s.specialAllowance.toString());
@@ -844,16 +853,19 @@ export default function PayrollPage() {
       )}
 
       {/* TAB 3: ATTENDANCE RECONCILIATION */}
+      {currentUser?.role==='CO_FOUNDER'&&<PayrollAdjustmentsPanel month={selectedMonth} year={selectedYear} sourcePayslipId={inspectPayslip?.id}/>}
+      {activeTab==='SETTINGS'&&currentUser?.role==='CO_FOUNDER'&&<WorkCalendarPanel/>}
+      {activeTab==='RECONCILIATION'&&currentUser?.role==='CO_FOUNDER'&&<><AttendanceReviewPanel month={selectedMonth} year={selectedYear} founder/><BacklogOffsetPanel month={selectedMonth} year={selectedYear}/></>}
       {activeTab === "RECONCILIATION" && currentUser?.role === "CO_FOUNDER" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-stone-900">
-              December 2026 Attendance Reconciliation
+              Attendance reconciliation
             </h3>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => loadReconciliation(12, 2026)}
+              onClick={() => loadReconciliation(selectedMonth, selectedYear)}
               className="text-xs rounded-xl font-semibold border-stone-300"
             >
               <RefreshCw className="h-3.5 w-3.5 mr-1" />
@@ -1052,11 +1064,12 @@ export default function PayrollPage() {
               <Select id="salary-basis" value={formCalculationBasis} onChange={(event) => setFormCalculationBasis(event.target.value)} options={[
                 { label: "Approved fixed divisor", value: "FIXED_26_DAYS" },
                 { label: "Actual calendar days", value: "CALENDAR_DAYS" },
-                { label: "Working days (calendar pending)", value: "WORKING_DAYS" },
+                { label: "Working days", value: "WORKING_DAYS" },
               ]} className="text-xs" />
             </div>
           </div>
-          <p className="text-xs text-stone-500">Mid-month salary changes require separate proration review. Working-day calendars must be configured before payroll can be finalized.</p>
+          <p className="text-xs text-stone-500">Salary changes use effective-dated component snapshots. Configure the work calendar and proration rules before finalization.</p>
+          <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Joining date<input required type="date" className="block w-full rounded border p-2" value={employmentStart} onChange={e=>setEmploymentStart(e.target.value)}/></label><label className="block text-sm">Leaving date (optional)<input type="date" className="block w-full rounded border p-2" value={employmentEnd} onChange={e=>setEmploymentEnd(e.target.value)}/></label><label className="block text-sm">Salary proration<select className="block w-full rounded border p-2" value={salaryProration} onChange={e=>setSalaryProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="CALENDAR_DAYS">Actual calendar days</option><option value="WORKING_DAYS">Agency working days</option></select></label><label className="block text-sm">Monthly PT/TDS proration<select className="block w-full rounded border p-2" value={deductionProration} onChange={e=>setDeductionProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="FULL_MONTH">Full monthly amount</option><option value="PRORATED">Prorate with employment days</option></select></label><label className="block text-sm">Paid leave entitlement / month<input required type="number" min={0} max={31} step={0.5} className="block w-full rounded border p-2" value={paidLeaveQuota} onChange={e=>setPaidLeaveQuota(e.target.value)}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={salaryShadow} onChange={e=>setSalaryShadow(e.target.checked)}/>Shadow salary policy</label></div>
           <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
             <span className="text-xs font-bold text-stone-900 block">Statutory Deductions</span>
             <p className="text-xs text-stone-500">Enable deductions only under an approved employee salary policy. Defaults do not establish applicability.</p>
@@ -1126,6 +1139,8 @@ export default function PayrollPage() {
       >
         {inspectPayslip && (
           <div className="space-y-5 print:p-0">
+            {payslipLinkError&&<p role="alert" className="text-sm text-red-700">{payslipLinkError}</p>}
+            {currentUser?.role==='CO_FOUNDER'&&linkedExpenseId&&<Link href={`/finance?expenseId=${linkedExpenseId}`} className="text-sm underline">Open recorded finance expense</Link>}
             {/* Payslip Header */}
             <div className="flex items-start justify-between border-b pb-4 border-stone-200">
               <div>

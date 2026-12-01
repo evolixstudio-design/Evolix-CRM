@@ -1,4 +1,7 @@
+import {projectSummaryRows} from "./project-summary.service";
 import { prisma } from "@/lib/db/prisma";
+import { assertWorkflowTransition, workflowActor, assertTaskDeliveryAllowed,assertProjectWorkMutable } from "./project-workflow.service";
+import { projectChecklist, handoverChecklist } from "@/lib/workflows/project-readiness";
 import { AppError } from "@/lib/errors";
 import { requireProjectAccess, requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
@@ -10,7 +13,7 @@ import { ProjectStatus, ProjectPriority, ProjectMemberRole, PhaseStatus, Payment
  * Calculates phase progress, task completion percentage, and overall project progress.
  */
 function formatProject(project: any, userRole: string): ProjectItem {
-  const totalTasks = project.tasks ? project.tasks.length : 0;
+  const totalTasks = project.tasks ? project.tasks.filter((task:{status:string})=>task.status!=="CANCELLED").length : 0;
   const completedTasks = project.tasks
     ? project.tasks.filter((t: any) => t.status === "COMPLETED").length
     : 0;
@@ -189,7 +192,7 @@ export async function getProjects(
   }
 
   if (options.search) {
-    const q = options.search.trim();
+    const q = options.search.trim().replace(/[\\%_]/g,'\\$&');
     where.AND = [{ OR: [
       { name: { contains: q, mode: "insensitive" } },
       { description: { contains: q, mode: "insensitive" } },
@@ -203,13 +206,18 @@ export async function getProjects(
   if (options.clientId) where.clientId = options.clientId;
   if (options.ownerId) where.ownerId = options.ownerId;
 
+  if (options.view === "summary") {
+    const [total,projects]=await Promise.all([prisma.project.count({where}),projectSummaryRows(user,options,skip,limit)]);
+    return {projects,total,page,limit,totalPages:Math.ceil(total/limit)||1};
+  }
+
   const [total, rawProjects] = await Promise.all([
     prisma.project.count({ where }),
     prisma.project.findMany({
       where,
       skip,
       take: limit,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{updatedAt:"desc"},{id:"desc"}],
       select: {
         id: true,
         clientId: true,
@@ -249,9 +257,11 @@ export async function getProjects(
           },
         },
         payments: {
+          where:{isArchived:false,isReversed:false},
           select: { id: true, amount: true, status: true, paymentDate: true },
         },
         phases: {
+          where:{isArchived:false},
           orderBy: { order: "asc" },
           select: {
             id: true,
@@ -271,11 +281,11 @@ export async function getProjects(
             createdAt: true,
             updatedAt: true,
             invoice: { select: { id: true, invoiceNumber: true } },
-            payments: { select: { id: true, amount: true, status: true } },
+            payments: { where:{isArchived:false,isReversed:false},select: { id: true, amount: true, status: true } },
           },
         },
         tasks: {
-          where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
+          where: {isArchived:false,...(user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : {})},
           select: { id: true, status: true },
         },
         _count: {
@@ -344,9 +354,11 @@ export async function getProjectById(user: AuthUser, projectId: string): Promise
         },
       },
       payments: {
+        where:{isArchived:false,isReversed:false},
         select: { id: true, amount: true, status: true, paymentDate: true },
       },
       phases: {
+        where:{isArchived:false},
         orderBy: { order: "asc" },
         select: {
           id: true,
@@ -366,11 +378,11 @@ export async function getProjectById(user: AuthUser, projectId: string): Promise
           createdAt: true,
           updatedAt: true,
           invoice: { select: { id: true, invoiceNumber: true } },
-          payments: { select: { id: true, amount: true, status: true } },
+          payments: { where:{isArchived:false,isReversed:false},select: { id: true, amount: true, status: true } },
         },
       },
       tasks: {
-        where: user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : undefined,
+        where: {isArchived:false,...(user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : {})},
         select: {
           id: true,
           title: true,
@@ -418,13 +430,16 @@ export async function createProject(user: AuthUser, data: any) {
     });
   }
 
-  const newProject = await prisma.project.create({
+  if (data.status && data.status !== ProjectStatus.PLANNING) throw AppError.conflict("Create the planning project, then complete its readiness checklist.");
+  const newProject = await prisma.$transaction(async tx => {
+    await workflowActor(tx, user.id, true);
+    const created = await tx.project.create({
     data: {
       clientId: data.clientId,
       name: data.name,
       description: data.description || null,
       serviceType: data.serviceType,
-      status: data.status || ProjectStatus.PLANNING,
+      status: ProjectStatus.PLANNING,
       priority: data.priority || ProjectPriority.MEDIUM,
       startDate: data.startDate ? new Date(data.startDate) : null,
       deadline: data.deadline ? new Date(data.deadline) : null,
@@ -443,7 +458,10 @@ export async function createProject(user: AuthUser, data: any) {
       },
     },
     select: { id: true },
-  });
+    });
+    await tx.projectOnboarding.create({data:{projectId:created.id,requiredAdvance:0,acceptedScope:{source:'MANUAL_PROJECT',name:data.name},checklist:projectChecklist(data.serviceType),handoverChecklist:handoverChecklist()}});
+    return created;
+  }, { timeout: 20000 });
 
   await prisma.activityLog.create({
     data: {
@@ -499,10 +517,14 @@ export async function updateProject(user: AuthUser, projectId: string, data: any
     }
   }
 
-  await prisma.project.update({
-    where: { id: projectId },
-    data: updatePayload,
-  });
+  await prisma.$transaction(async tx => {
+    const fresh = await workflowActor(tx, user.id);
+    if (fresh.role !== user.role) throw AppError.forbidden("Your permissions changed. Refresh and retry.");
+    if (data.status !== undefined) await assertWorkflowTransition(tx, user.id, projectId, data.status);
+    const workflow=await tx.projectOnboarding.findUnique({where:{projectId}});
+    if(workflow?.quotationId && (data.contractValue !== undefined || data.currency !== undefined || data.serviceType !== undefined)) throw AppError.conflict("Accepted scope is preserved. Create a supplementary quotation for commercial changes.");
+    await tx.project.update({ where: { id: projectId }, data: updatePayload });
+  }, { timeout: 20000 });
 
   return getProjectById(user, projectId);
 }
@@ -529,7 +551,11 @@ export async function createProjectPhase(
 ) {
   await requireProjectAccess(user.id, projectId, user.role);
 
-  const phase = await prisma.projectPhase.create({
+  const phase = await prisma.$transaction(async tx => {
+    await workflowActor(tx,user.id);
+    await assertProjectWorkMutable(tx,projectId);
+    if ((data.status && data.status !== PhaseStatus.NOT_STARTED) || (data.progress || 0) > 0) await assertTaskDeliveryAllowed(tx,user.id,projectId);
+    return tx.projectPhase.create({
     data: {
       projectId,
       name: data.name,
@@ -544,7 +570,8 @@ export async function createProjectPhase(
       progress: data.progress !== undefined ? data.progress : 0,
       order: data.order !== undefined ? data.order : 0,
     },
-  });
+    });
+  }, { timeout: 20000 });
 
   return getProjectById(user, projectId);
 }
@@ -604,10 +631,15 @@ export async function updateProjectPhase(
   }
   if (data.order !== undefined) updateData.order = data.order;
 
-  await prisma.projectPhase.update({
+  await prisma.$transaction(async tx => {
+    await workflowActor(tx,user.id);
+    await assertProjectWorkMutable(tx,phase.projectId);
+    if ((data.status && data.status !== PhaseStatus.NOT_STARTED) || (data.progress || 0) > 0) await assertTaskDeliveryAllowed(tx,user.id,phase.projectId);
+    await tx.projectPhase.update({
     where: { id: phaseId },
     data: updateData,
-  });
+    });
+  }, { timeout: 20000 });
 
   return getProjectById(user, phase.projectId);
 }

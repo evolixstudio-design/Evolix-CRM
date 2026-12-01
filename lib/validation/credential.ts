@@ -1,3 +1,4 @@
+import {webUrlSchema} from "./web-url";
 import { patchSchema } from "./patch";
 import { z } from "zod";
 import {
@@ -36,7 +37,7 @@ export const credentialCreateSchema = z.object({
   providerName: z.string().trim().min(2, "Provider name must be at least 2 characters")
     .refine((value) => !containsRawSecretValue(value), "Provider name cannot contain secret material."),
   category: z.nativeEnum(CredentialCategory),
-  loginUrl: z.string().url("Login URL must be a valid URL").optional().or(z.literal("")).nullable(),
+  loginUrl: webUrlSchema.optional().or(z.literal("")).nullable(),
   loginUsernameOrEmail: z
     .string()
     .trim()
@@ -109,6 +110,7 @@ export const credentialQuerySchema = z.object({
 });
 
 export const credentialGrantAccessSchema = z.object({
+  expiresAt:z.string().datetime().nullable().optional().refine(value=>!value||new Date(value)>new Date(),'Choose a future expiry.'),
   userId: z.string().uuid("Invalid user ID"),
   role: z.string().default("VIEWER"),
   notes: z.string().optional().nullable().refine((value) => !containsRawSecret(value), "Access notes cannot contain secrets."),

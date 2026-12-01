@@ -1,5 +1,7 @@
+import {assertSameOrigin} from "@/lib/http/same-origin";
+import {readBoundedJson} from "@/lib/http/read-bounded-json";
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { createOpportunity, listOpportunities } from "@/lib/services/opportunity.service";
 import { handleApiError } from "@/lib/errors";
 
@@ -7,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireUser();
+    await requireCoFounder();
     const data = await listOpportunities({ clientId: (await params).id });
     return NextResponse.json({ success: true, data });
   } catch (error) {
@@ -17,8 +19,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser();
-    const body = await req.json();
+    const user = await requireCoFounder();
+    assertSameOrigin(req);
+    const body=await readBoundedJson(req,16000) as Record<string,any>;
 
     const opportunity = await createOpportunity(
       {

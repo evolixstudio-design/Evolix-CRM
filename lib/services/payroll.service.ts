@@ -1,11 +1,20 @@
+import {withSequenceRetry} from "@/lib/db/sequence";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma, PayrollRunStatus, PayrollPaymentStatus, PayrollCalculationBasis, LeaveStatus } from "@prisma/client";
 import { AppError } from "@/lib/errors";
 import { requireCoFounder, requireAuth } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import { parsePayrollInput, salarySettingSchema, payrollGenerateSchema, payrollPeriodSchema, payrollPaymentSchema, payrollStatusSchema } from "@/lib/validation/payroll";
+import {monthAttendanceEvidence,assertPayrollDateMutable} from './work-calendar.service';
+import {calculateConnectedPayroll,salaryPolicySnapshot,money} from './payroll-calculation.service';
+import {workflowActor} from './project-workflow.service';
+import {evidenceHash} from '@/lib/workflows/work-calendar';
 
 export interface SalarySettingInput {
+  employmentStartDate?:string|null;
+  employmentEndDate?:string|null;
+  deductionProration?:'FULL_MONTH'|'PRORATED'|'UNCONFIGURED';
+  salaryProration?:'CALENDAR_DAYS'|'WORKING_DAYS'|'UNCONFIGURED';
   userId: string;
   baseSalary: number | string;
   hra?: number | string;
@@ -50,10 +59,10 @@ export interface AttendanceReconciliationSummary {
 }
 
 /**
- * Round payroll currency to two decimal places using explicit half-up rounding.
+ * Round payroll currency to two decimal places using banker's rounding.
  */
 export function roundDecimal(val: Prisma.Decimal): Prisma.Decimal {
-  return new Prisma.Decimal(val.toFixed(2, Prisma.Decimal.ROUND_HALF_UP));
+  return money(val);
 }
 
 /**
@@ -75,6 +84,8 @@ export async function upsertEmployeeSalarySetting(
   }
 
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,actor.id,true);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('agency_work_calendar'))`;
     const existing = await tx.employeeSalarySetting.findUnique({ where: { userId: input.userId } });
     const baseSalary = new Prisma.Decimal(input.baseSalary);
     const hra = new Prisma.Decimal(input.hra ?? existing?.hra ?? 0);
@@ -82,8 +93,15 @@ export async function upsertEmployeeSalarySetting(
     const otherAllowances = new Prisma.Decimal(input.otherAllowances ?? existing?.otherAllowances ?? 0);
     const newGross = baseSalary.plus(hra).plus(specialAllowance).plus(otherAllowances);
 
-    const compensationChanged = existing && (!existing.baseSalary.equals(baseSalary) || !existing.hra.equals(hra) || !existing.specialAllowance.equals(specialAllowance) || !existing.otherAllowances.equals(otherAllowances));
+    const extraChanged=Boolean(existing&&['calculationBasis','scheduledDaysBasis','paidLeaveMonthlyQuota','pfDeduction','pfEmployeeRate','ptDeduction','ptMonthlyAmount','tdsMonthlyAmount','deductionProration','salaryProration','employmentStartDate','employmentEndDate'].some(key=>{const value=input[key as keyof SalarySettingInput];if(value===undefined)return false;const old=existing[key as keyof typeof existing];return String(value)!==(old instanceof Date?old.toISOString().slice(0,10):String(old))}));
+    const compensationChanged = existing && (!existing.baseSalary.equals(baseSalary) || !existing.hra.equals(hra) || !existing.specialAllowance.equals(specialAllowance) || !existing.otherAllowances.equals(otherAllowances)||extraChanged);
     const effectiveDate = input.effectiveDate ? new Date(input.effectiveDate) : compensationChanged || !existing ? new Date() : existing.effectiveDate;
+    await assertPayrollDateMutable(tx,effectiveDate);
+    const employmentStartDate=input.employmentStartDate===undefined?existing?.employmentStartDate:input.employmentStartDate?new Date(input.employmentStartDate):null;
+    const employmentEndDate=input.employmentEndDate===undefined?existing?.employmentEndDate:input.employmentEndDate?new Date(input.employmentEndDate):null;
+    if(employmentStartDate&&employmentEndDate&&employmentEndDate<employmentStartDate)throw AppError.badRequest('Leaving date cannot precede joining date.');
+    if((input.isShadowMode??existing?.isShadowMode??true)===false&&(!employmentStartDate||(input.deductionProration??existing?.deductionProration??'UNCONFIGURED')==='UNCONFIGURED'||(input.salaryProration??existing?.salaryProration??'UNCONFIGURED')==='UNCONFIGURED'))throw AppError.conflict('Configure joining date and approve salary/deduction proration before enabling live payroll.');
+    if(!existing&&input.isShadowMode===false&&input.paidLeaveMonthlyQuota===undefined)throw AppError.badRequest('Explicitly approve the paid leave entitlement for live payroll.');
 
     let result;
     if (existing) {
@@ -95,6 +113,7 @@ export async function upsertEmployeeSalarySetting(
       result = await tx.employeeSalarySetting.update({
         where: { id: existing.id },
         data: {
+          employmentStartDate,employmentEndDate,deductionProration:input.deductionProration,salaryProration:input.salaryProration,
           baseSalary,
           hra,
           specialAllowance,
@@ -114,7 +133,7 @@ export async function upsertEmployeeSalarySetting(
       });
 
       // Record revision if salary changed
-      if (compensationChanged) {
+      if (compensationChanged||effectiveDate.getTime()!==existing.effectiveDate.getTime()) {
         await tx.salaryRevisionHistory.create({
           data: {
             salarySettingId: existing.id,
@@ -126,12 +145,14 @@ export async function upsertEmployeeSalarySetting(
             newGross,
             reason: input.reason || "Scheduled compensation revision",
             effectiveDate,
+            previousPolicy:salaryPolicySnapshot(existing),newPolicy:salaryPolicySnapshot(result),
           },
         });
       }
     } else {
       result = await tx.employeeSalarySetting.create({
         data: {
+          employmentStartDate,employmentEndDate,deductionProration:input.deductionProration,salaryProration:input.salaryProration,
           userId: input.userId,
           baseSalary,
           hra,
@@ -162,6 +183,7 @@ export async function upsertEmployeeSalarySetting(
           newGross,
           reason: input.reason || "Initial salary structure configuration",
           effectiveDate,
+          newPolicy:salaryPolicySnapshot(result),
         },
       });
     }
@@ -203,184 +225,17 @@ export async function getEmployeeSalarySettings(actor: AuthUser) {
 /**
  * Reconcile monthly attendance and leave records for a specific month and year
  */
-export async function reconcileMonthlyAttendance(
-  month: number,
-  year: number,
-  db: Prisma.TransactionClient = prisma
-): Promise<{
-  periodStart: Date;
-  periodEnd: Date;
-  totalDaysInMonth: number;
-  reconciliations: AttendanceReconciliationSummary[];
-}> {
-  parsePayrollInput(payrollPeriodSchema, { month, year });
-  const offset = 330 * 60_000;
-  const periodStart = new Date(Date.UTC(year, month - 1, 1) - offset);
-  const nextMonth = new Date(Date.UTC(year, month, 1) - offset);
-  const periodEnd = new Date(nextMonth.getTime() - 1);
-  const totalDaysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const dayKey = (date: Date) => new Date(date.getTime() + offset).toISOString().slice(0, 10);
-  const [users, attendances, leaves] = await Promise.all([
-    db.user.findMany({ where: { isActive: true }, include: { salarySetting: true }, orderBy: { name: "asc" } }),
-    db.attendance.findMany({ where: { date: { gte: periodStart, lt: nextMonth } }, orderBy: { date: "asc" } }),
-    db.leaveRequest.findMany({ where: { status: LeaveStatus.APPROVED, startDate: { lt: nextMonth }, endDate: { gte: periodStart } }, orderBy: { startDate: "asc" } }),
-  ]);
-  const reconciliations = users.map((user): AttendanceReconciliationSummary => {
-    const setting = user.salarySetting;
-    const scheduledDays = setting?.calculationBasis === PayrollCalculationBasis.CALENDAR_DAYS ? totalDaysInMonth : setting?.scheduledDaysBasis ?? 26;
-    const unresolvedExceptions: string[] = [];
-    const attendanceByDay = new Map<string, typeof attendances[number]>();
-    for (const attendance of attendances.filter((a) => a.userId === user.id)) {
-      const key = dayKey(attendance.date);
-      if (attendanceByDay.has(key)) unresolvedExceptions.push(`Multiple attendance records on ${key}; reconcile before payroll.`);
-      attendanceByDay.set(key, attendance);
-    }
-    const leaveByDay = new Map<string, { paid: boolean; days: number }>();
-    for (const leave of leaves.filter((l) => l.userId === user.id)) {
-      const start = dayKey(leave.startDate);
-      const end = dayKey(leave.endDate);
-      const span = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
-      const days = Number(leave.days);
-      // Without a work calendar, fractional multi-day leave cannot be allocated safely.
-      if (span < 1 || (span > 1 && days !== span) || (span === 1 && days !== 0.5 && days !== 1)) {
-        unresolvedExceptions.push(`Leave ${start} to ${end} requires an approved daily allocation.`);
-        continue;
-      }
-      for (let day = 1; day <= totalDaysInMonth; day++) {
-        const key = dayKey(new Date(Date.UTC(year, month - 1, day) - offset));
-        if (key < start || key > end) continue;
-        if (leaveByDay.has(key)) { unresolvedExceptions.push(`Overlapping approved leave on ${key}.`); continue; }
-        leaveByDay.set(key, { paid: leave.type !== "UNPAID", days: span === 1 ? days : 1 });
-      }
-    }
-    let presentDays = 0;
-    let halfDays = 0;
-    let paidLeaveDays = 0;
-    let unpaidLeaveDays = 0;
-    let missingPunches = 0;
-    for (const key of Array.from(new Set([...Array.from(attendanceByDay.keys()), ...Array.from(leaveByDay.keys())]))) {
-      const attendance = attendanceByDay.get(key);
-      const leave = leaveByDay.get(key);
-      if (leave) {
-        if (leave.days < 1 && (!attendance?.checkIn || attendance.status !== "HALF_DAY")) unresolvedExceptions.push(`Partial leave on ${key} needs an approved attendance allocation.`);
-        if (leave.paid) paidLeaveDays += leave.days;
-        else unpaidLeaveDays += leave.days;
-        if (attendance?.checkIn && leave.days === 1) unresolvedExceptions.push(`Attendance conflicts with full-day leave on ${key}.`);
-      }
-      if (!attendance) continue;
-      if (!!attendance.checkIn !== !!attendance.checkOut) {
-        missingPunches++;
-        unresolvedExceptions.push(`Missing punch on ${key}; no automatic unpaid deduction.`);
-      } else if (attendance.checkIn && attendance.checkOut) {
-        const minutes = (attendance.checkOut.getTime() - attendance.checkIn.getTime()) / 60_000;
-        if (minutes < 0 || (minutes < 240 && attendance.status !== "HALF_DAY")) unresolvedExceptions.push(`Attendance duration on ${key} requires correction/review.`);
-        if (attendance.status === "ABSENT" || attendance.status === "LEAVE") unresolvedExceptions.push(`Punches conflict with attendance status on ${key}.`);
-        if (attendance.status === "HALF_DAY") {
-          halfDays++;
-          if (!leave) unpaidLeaveDays += 0.5;
-        } else presentDays++;
-      } else if (attendance.status === "ABSENT") {
-        if (!leave) unpaidLeaveDays++;
-      } else if (attendance.status === "HALF_DAY") {
-        halfDays++;
-        if (!leave) unpaidLeaveDays += 0.5;
-      } else if (!leave) unresolvedExceptions.push(`Attendance on ${key} has no reconciled punches or approved leave.`);
-    }
-    const coveredDays = new Set([...Array.from(attendanceByDay.keys()), ...Array.from(leaveByDay.keys())]).size;
-    if (setting && coveredDays < scheduledDays) unresolvedExceptions.push(`Only ${coveredDays} dates are reconciled against a ${scheduledDays}-day basis; review missing dates and the work calendar.`);
-    if (setting?.calculationBasis === PayrollCalculationBasis.WORKING_DAYS) unresolvedExceptions.push("Working-day shift/holiday calendar is not configured; payroll finalization is blocked.");
-    if (unpaidLeaveDays > scheduledDays) unresolvedExceptions.push("Unpaid days exceed the approved divisor; reconcile before payroll.");
-    return {
-      userId: user.id, userName: user.name, email: user.email, scheduledDays, presentDays, halfDays, paidLeaveDays, unpaidLeaveDays,
-      weeklyOffDays: 0, publicHolidayDays: 0, lateDays: 0, missingPunches,
-      effectivePayableDays: Math.max(0, scheduledDays - unpaidLeaveDays), unresolvedExceptions,
-    };
-  });
-  return { periodStart, periodEnd, totalDaysInMonth, reconciliations };
+export async function reconcileMonthlyAttendance(month:number,year:number,db:Prisma.TransactionClient=prisma){
+  return monthAttendanceEvidence(month,year,db);
 }
 
-async function calculatePayrollDraft(db: Prisma.TransactionClient, month: number, year: number) {
-  const reconciliation = await reconcileMonthlyAttendance(month, year, db);
-  const users = await db.user.findMany({ where: { isActive: true, salarySetting: { isNot: null } }, include: { salarySetting: true } });
-  const drafts: Prisma.PayslipCreateManyPayrollRunInput[] = [];
-  let totalGross = new Prisma.Decimal(0);
-  let totalDeductions = new Prisma.Decimal(0);
-  let totalNet = new Prisma.Decimal(0);
-  for (const user of users) {
-    const setting = user.salarySetting!;
-    if (new Date(setting.effectiveDate.getTime() + 330 * 60_000).toISOString().slice(0, 10) > new Date(reconciliation.periodStart.getTime() + 330 * 60_000).toISOString().slice(0, 10)) throw AppError.conflict(`Salary effective date for ${user.name} requires historical salary/proration review before generating this period.`);
-    const recon = reconciliation.reconciliations.find((r) => r.userId === user.id)!;
-
-    // Overtime Entitlements (Ledger B)
-    const approvedOvertime = await db.overtimeEntry.findMany({
-      where: {
-        userId: user.id,
-        date: { gte: reconciliation.periodStart, lte: reconciliation.periodEnd },
-        approvalStatus: "APPROVED",
-      },
-    });
-    const overtimeMinutes = approvedOvertime.reduce((acc, curr) => acc + (curr.durationMins || 0), 0);
-    const overtimeHours = Math.round((overtimeMinutes / 60) * 100) / 100;
-    const overtimePay = approvedOvertime.reduce((acc, curr) => acc.plus(curr.overtimePay || 0), new Prisma.Decimal(0));
-
-    // Attendance Backlog Offset (Ledger C)
-    const approvedAdjustments = await db.attendanceBacklogAdjustment.findMany({
-      where: {
-        userId: user.id,
-        month,
-        year,
-        approvedById: { not: null },
-      },
-    });
-    const backlogAdjustmentAmount = approvedAdjustments.reduce(
-      (acc, curr) => acc.plus(curr.adjustedDeduction),
-      new Prisma.Decimal(0)
-    );
-
-    // Paid Lunch & Break Tracking from shift intervals
-    const userAttendances = await db.attendance.findMany({
-      where: {
-        userId: user.id,
-        date: { gte: reconciliation.periodStart, lte: reconciliation.periodEnd },
-      },
-      select: { lunchMinutes: true, breakMinutes: true },
-    });
-    const paidLunchMinutes = userAttendances.reduce((acc, curr) => acc + (curr.lunchMinutes || 0), 0);
-    const paidBreakMinutes = userAttendances.reduce((acc, curr) => acc + (curr.breakMinutes || 0), 0);
-
-    const baseGrossEarnings = setting.baseSalary.plus(setting.hra).plus(setting.specialAllowance).plus(setting.otherAllowances);
-    const grossEarnings = baseGrossEarnings.plus(overtimePay);
-
-    // Offset shortfall deduction using approved backlog adjustments
-    const rawUnpaidAbsenceDeduction = roundDecimal(baseGrossEarnings.times(Math.min(recon.unpaidLeaveDays, recon.scheduledDays)).dividedBy(recon.scheduledDays));
-    const unpaidAbsenceDeduction = Prisma.Decimal.max(new Prisma.Decimal(0), rawUnpaidAbsenceDeduction.minus(backlogAdjustmentAmount));
-
-    const pfDeduction = setting.pfDeduction ? roundDecimal(setting.baseSalary.times(setting.pfEmployeeRate).dividedBy(100)) : new Prisma.Decimal(0);
-    const ptDeduction = setting.ptDeduction ? setting.ptMonthlyAmount : new Prisma.Decimal(0);
-    const totalDeduction = unpaidAbsenceDeduction.plus(pfDeduction).plus(ptDeduction).plus(setting.tdsMonthlyAmount);
-    if (totalDeduction.greaterThan(grossEarnings)) throw AppError.conflict(`Deductions exceed gross salary for ${user.name}; review before generating payroll.`);
-    const netSalary = roundDecimal(grossEarnings.minus(totalDeduction));
-
-    drafts.push({
-      userId: user.id, baseSalary: setting.baseSalary, hra: setting.hra, specialAllowance: setting.specialAllowance, otherAllowances: setting.otherAllowances,
-      grossEarnings, calculationBasis: setting.calculationBasis, scheduledDays: recon.scheduledDays,
-      presentDays: new Prisma.Decimal(recon.presentDays), halfDays: new Prisma.Decimal(recon.halfDays), paidLeaveDays: new Prisma.Decimal(recon.paidLeaveDays),
-      unpaidLeaveDays: new Prisma.Decimal(recon.unpaidLeaveDays), weeklyOffDays: new Prisma.Decimal(0), publicHolidayDays: new Prisma.Decimal(0), lateDays: 0,
-      payableDays: new Prisma.Decimal(recon.effectivePayableDays), unpaidAbsenceDeduction, pfDeduction, ptDeduction, tdsDeduction: setting.tdsMonthlyAmount,
-      otherDeductions: new Prisma.Decimal(0), totalDeductions: totalDeduction, netSalary, paymentStatus: PayrollPaymentStatus.UNPAID,
-      overtimeHours: new Prisma.Decimal(overtimeHours),
-      overtimePay: roundDecimal(overtimePay),
-      paidBreakMinutes,
-      paidLunchMinutes,
-      backlogAdjustmentAmount: roundDecimal(backlogAdjustmentAmount),
-      notes: JSON.stringify({ version: 1, salaryEffectiveDate: setting.effectiveDate.toISOString(), salaryShadowMode: setting.isShadowMode, exceptions: recon.unresolvedExceptions }),
-    });
-    totalGross = totalGross.plus(grossEarnings); totalDeductions = totalDeductions.plus(totalDeduction); totalNet = totalNet.plus(netSalary);
-  }
-  return { ...reconciliation, drafts, users, totalGross, totalDeductions, totalNet };
+async function calculatePayrollDraft(db:Prisma.TransactionClient,month:number,year:number){
+  return calculateConnectedPayroll(db,month,year);
 }
-
 async function lockPayrollRun(db: Prisma.TransactionClient, id: string) {
+  const reference=await db.payrollRun.findUnique({where:{id},select:{month:true,year:true}});if(!reference)throw AppError.notFound('Payroll run not found.');
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('agency_work_calendar'))`;
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'payroll_period_'+reference.year+'_'+reference.month}))`;
   await db.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "payroll_runs" WHERE "id" = ${id}::uuid FOR UPDATE`;
   const run = await db.payrollRun.findUnique({ where: { id }, include: { payslips: true } });
   if (!run) throw AppError.notFound("Payroll run not found.");
@@ -393,6 +248,9 @@ export async function generateDraftPayrollRun(actor: AuthUser, input: PayrollRun
   input = parsePayrollInput(payrollGenerateSchema, input);
   const { month, year } = input;
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,actor.id,true);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('agency_work_calendar'))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'payroll_period_'+year+'_'+month}))`;
     const current = await tx.payrollRun.findUnique({ where: { month_year: { month, year } } });
     const existing = current ? await lockPayrollRun(tx, current.id) : null;
     if (existing && existing.status !== "DRAFT" && existing.status !== "UNDER_REVIEW") throw AppError.conflict("Approved, locked and paid payroll cannot be regenerated.");
@@ -407,6 +265,7 @@ export async function generateDraftPayrollRun(actor: AuthUser, input: PayrollRun
     const run = existing ? await tx.payrollRun.update({ where: { id: existing.id }, data }) : await tx.payrollRun.create({ data: { ...data, month, year, createdById: actor.id } });
     if (existing) await tx.payslip.deleteMany({ where: { payrollRunId: run.id } });
     if (calculation.drafts.length) await tx.payslip.createMany({ data: calculation.drafts.map((draft) => ({ ...draft, payrollRunId: run.id })) });
+    await tx.payrollAdjustment.updateMany({where:{targetMonth:month,targetYear:year,status:'APPROVED'},data:{payrollRunId:run.id}});
 
     // Link approved overtime entries and backlog adjustments to this run
     await tx.overtimeEntry.updateMany({
@@ -485,6 +344,7 @@ export async function updatePayrollRunStatus(actor: AuthUser, id: string, target
   await requireCoFounder(actor);
   parsePayrollInput(payrollStatusSchema, { status: targetStatus });
   return prisma.$transaction(async (tx) => {
+    await workflowActor(tx,actor.id,true);
     const existing = await lockPayrollRun(tx, id);
     const transitions: Record<PayrollRunStatus, PayrollRunStatus[]> = {
       DRAFT: [PayrollRunStatus.UNDER_REVIEW], UNDER_REVIEW: [PayrollRunStatus.DRAFT, PayrollRunStatus.APPROVED],
@@ -492,13 +352,13 @@ export async function updatePayrollRunStatus(actor: AuthUser, id: string, target
     };
     if (!transitions[existing.status].includes(targetStatus)) throw AppError.conflict(`Payroll cannot transition from ${existing.status} to ${targetStatus}.`);
     if (targetStatus === "APPROVED" || targetStatus === "LOCKED") {
-      if (existing.periodEnd >= new Date()) throw AppError.conflict("An unfinished payroll period cannot be approved or locked.");
+      if (existing.periodEnd.getTime()+6*3600000 >= Date.now()) throw AppError.conflict("Wait until the final 06:00 workday boundary before approving or locking payroll.");
       const calculation = await calculatePayrollDraft(tx, existing.month, existing.year);
       const exceptions = calculation.reconciliations.filter((recon) => calculation.users.some((user) => user.id === recon.userId) && recon.unresolvedExceptions.length);
       if (exceptions.length) throw AppError.conflict("Unresolved attendance, leave or schedule exceptions must be corrected and payroll regenerated before approval/lock.");
       const stale = calculation.drafts.length !== existing.payslips.length || calculation.drafts.some((draft) => {
         const stored = existing.payslips.find((slip) => slip.userId === draft.userId);
-        return !stored || Object.entries(draft).some(([key, value]) => String(stored[key as keyof typeof stored]) !== String(value));
+        return !stored || Object.entries(draft).some(([key, value]) => key==='sourceDetails'?evidenceHash(stored.sourceDetails)!==evidenceHash(value):String(stored[key as keyof typeof stored]) !== String(value));
       });
       if (stale || !existing.totalGross.equals(calculation.totalGross) || !existing.totalDeductions.equals(calculation.totalDeductions) || !existing.totalNet.equals(calculation.totalNet)) throw AppError.conflict("Payroll inputs changed after calculation. Regenerate and review the draft.");
       if (!existing.payslips.length) throw AppError.conflict("Empty payroll cannot be approved or locked.");
@@ -524,24 +384,38 @@ export async function recordPayslipPayment(
 ) {
   await requireCoFounder(actor);
   paymentData = parsePayrollInput(payrollPaymentSchema, paymentData);
-  return prisma.$transaction(async (tx) => {
+  return withSequenceRetry(()=>prisma.$transaction(async (tx) => {
+    await workflowActor(tx,actor.id,true);
     const reference = await tx.payslip.findUnique({ where: { id: payslipId }, select: { payrollRunId: true } });
     if (!reference) throw AppError.notFound("Payslip not found.");
     const run = await lockPayrollRun(tx, reference.payrollRunId);
     const payslip = run.payslips.find((slip) => slip.id === payslipId);
     if (!payslip) throw AppError.notFound("Payslip not found.");
-    if (run.isShadowMode || run.status !== "LOCKED") throw AppError.conflict("Payments can only be recorded against live locked payroll.");
-    if (payslip.paymentStatus === "PAID") throw AppError.conflict("Paid payslips are immutable; use an audited adjustment workflow.");
+    if (run.isShadowMode) throw AppError.conflict("Payments can only be recorded against live locked payroll.");
+    if (payslip.paymentStatus === "PAID") {
+      const expense=await tx.expense.findUnique({where:{payrollPayslipId:payslipId}});
+      if(['LOCKED','PAID'].includes(run.status)&&paymentData.status==='PAID'&&payslip.paymentMethod===paymentData.paymentMethod&&payslip.paymentReference===paymentData.paymentReference&&(!paymentData.paidAt||new Date(paymentData.paidAt).getTime()===payslip.paidAt?.getTime())&&expense)return {...payslip,expenseId:expense.id};
+      throw AppError.conflict("Paid payslips are immutable; use an audited adjustment workflow.");
+    }
+    if(run.status!=='LOCKED')throw AppError.conflict("Payments can only be recorded against live locked payroll.");
     if (paymentData.status === "PAID" && (!paymentData.paymentMethod?.trim() || !paymentData.paymentReference?.trim())) throw AppError.badRequest("Payment method and reference are required to record payment.");
     const paidAt = paymentData.status === "PAID" ? paymentData.paidAt ? new Date(paymentData.paidAt) : new Date() : null;
     if (paidAt && paidAt > new Date()) throw AppError.badRequest("Payment date cannot be in the future.");
-    return tx.payslip.update({
+    const saved=await tx.payslip.update({
       where: { id: payslipId }, data: {
         paymentStatus: paymentData.status, paymentMethod: paymentData.paymentMethod ?? null, paymentReference: paymentData.paymentReference ?? null,
         paidAt, notes: `${payslip.notes ?? ""}\n[PAYMENT ${paymentData.status} recorded by ${actor.id} at ${new Date().toISOString()}] ${paymentData.notes ?? ""}`,
       }
     });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000, maxWait: 10_000 });
+    let expenseId:string|undefined;
+    if(paymentData.status==='PAID'){
+      const person=await tx.user.findUniqueOrThrow({where:{id:payslip.userId},select:{name:true}});
+      const method=['BANK_TRANSFER','UPI','CASH','CARD','OTHER'].includes(paymentData.paymentMethod||'')?paymentData.paymentMethod as 'BANK_TRANSFER'|'UPI'|'CASH'|'CARD'|'OTHER':'OTHER';
+      const expense=await tx.expense.create({data:{payrollPayslipId:payslipId,category:'Salary',description:`Payroll ${run.month}/${run.year} · ${person.name}`,amount:payslip.netSalary,expenseDate:paidAt!,vendor:person.name,paymentMethod:method,recordedById:actor.id,notes:`Recorded payment reference: ${paymentData.paymentReference}`}});expenseId=expense.id;
+      await tx.activityLog.create({data:{userId:actor.id,action:'EXPENSE_CREATED',entityType:'EXPENSE',entityId:expense.id,metadata:{operation:'PAYROLL_PAYMENT_RECORDED',payslipId,runId:run.id}}});
+    }
+    return {...saved,expenseId};
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000, maxWait: 10_000 }));
 }
 
 /**
@@ -553,6 +427,7 @@ export async function getPayslipById(actor: AuthUser, id: string) {
   const payslip = await prisma.payslip.findUnique({
     where: { id },
     include: {
+      expense:{select:{id:true}},
       payrollRun: { select: { id: true, month: true, year: true, status: true, isShadowMode: true, periodStart: true, periodEnd: true } },
       user: { select: { id: true, name: true, email: true, department: true, role: true } },
     },

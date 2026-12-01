@@ -99,6 +99,7 @@ export interface ProjectItem {
 }
 
 export interface ProjectFilterOptions {
+  view?: "summary";
   page?: number;
   limit?: number;
   search?: string;

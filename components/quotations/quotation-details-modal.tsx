@@ -11,14 +11,19 @@ import { QuotationItem, QuotationStatus } from "@/types/quotation";
 import { formatDate } from "@/lib/utils";
 import { FileText, Building, Mail, Phone, Calendar, ArrowRight, Printer, Eye } from "lucide-react";
 import { QuotationDocumentPreview } from "./quotation-document-preview";
+import { LookupSelect } from '@/components/ui/lookup-select';
+import { ProjectServiceType } from '@prisma/client';
+import {ClientLinksHistory} from '@/components/clients/client-links-history';
+export type ConversionOptions = { clientId?: string; serviceType?: ProjectServiceType; advancePercent?: number };
 
 export interface QuotationDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   quotation: QuotationItem | null;
   onStatusChange: (id: string, newStatus: QuotationStatus) => Promise<void>;
-  onConvertToProject?: (id: string) => Promise<void>;
+  onConvertToProject?: (id: string, options?: ConversionOptions) => Promise<void>;
   onLinkClient?: (id: string, clientId: string) => Promise<void>;
+  onRevision?: (quotation:QuotationItem)=>void;
   isLoading?: boolean;
 }
 
@@ -29,27 +34,17 @@ export function QuotationDetailsModal({
   onStatusChange,
   onConvertToProject,
   onLinkClient,
+  onRevision,
   isLoading = false,
 }: QuotationDetailsModalProps) {
   const [isPreviewOpen, setIsPreviewOpen] = React.useState(false);
   const [clientId, setClientId] = React.useState("");
-  const [clientSearch, setClientSearch] = React.useState("");
-  const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
+  const [serviceType, setServiceType] = React.useState<ProjectServiceType>('OTHER');
+  const [advancePercent, setAdvancePercent] = React.useState(50);
   const [clientError, setClientError] = React.useState<string | null>(null);
   const [isLinking, setIsLinking] = React.useState(false);
-  React.useEffect(() => { setClientId(quotation?.clientId || ""); }, [quotation?.id, quotation?.clientId]);
-  React.useEffect(() => {
-    if (!isOpen || !quotation || quotation.status === QuotationStatus.CONVERTED) return;
-    const controller = new AbortController();
-    setClientError(null);
-    fetch(`/api/clients?limit=100&search=${encodeURIComponent(clientSearch)}`, { signal: controller.signal })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error("Could not load CRM clients.");
-        setClients(result.data.clients || []);
-      }).catch((error) => { if (error.name !== "AbortError") setClientError("Could not load CRM clients. Close and reopen this quotation to retry."); });
-    return () => controller.abort();
-  }, [isOpen, quotation, clientSearch]);
+  const [privateLink,setPrivateLink]=React.useState('');
+  React.useEffect(() => { setClientId(quotation?.clientId || ""); setServiceType('OTHER'); setAdvancePercent(50); setClientError(null);setPrivateLink(''); }, [quotation?.id, quotation?.clientId]);
 
 
   if (!quotation) return null;
@@ -140,8 +135,8 @@ export function QuotationDetailsModal({
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => onConvertToProject(quotation.id)}
-                  disabled={isLoading || !quotation.clientId || isLinking}
+                  onClick={() => onConvertToProject(quotation.id, {clientId:clientId||undefined,serviceType,advancePercent})}
+                  disabled={isLoading || isLinking || !Number.isFinite(advancePercent) || advancePercent<0 || advancePercent>100}
                   className="bg-purple-600 hover:bg-purple-700 text-white font-bold"
                 >
                   <ArrowRight className="h-4 w-4 mr-1.5" />
@@ -151,20 +146,24 @@ export function QuotationDetailsModal({
             </div>
           </div>
 
-          {quotation.convertedProjectId ? (
+          <div className="flex flex-wrap gap-2">
+            {onRevision&&<Button size="sm" variant="outline" onClick={()=>onRevision(quotation)}>Create revised quotation</Button>}
+            {['SENT','VIEWED'].includes(quotation.status)&&<Button size="sm" variant="outline" disabled={isLinking} onClick={async()=>{setIsLinking(true);setClientError(null);try{const r=await fetch('/api/client-links',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'QUOTATION_ACCEPTANCE',quotationId:quotation.id})});const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not create link.');setPrivateLink(`${location.origin}/client-action/${j.data.token}`)}catch(e){setClientError(e instanceof Error?e.message:'Could not create link.')}finally{setIsLinking(false)}}}>Create client acceptance link</Button>}
+          </div>
+          {privateLink&&<label className="block text-sm">Private acceptance link (7 days)<input readOnly className="w-full rounded border p-2" value={privateLink} onFocus={e=>e.target.select()}/></label>}
+          <ClientLinksHistory quotationId={quotation.id}/>
+          {clientError&&<p role="alert" className="text-sm text-red-700">{clientError}</p>}
+          {quotation.recurringContractId?<Link href={`/recurring?contractId=${quotation.recurringContractId}`} className="text-sm underline">Open recurring contract</Link>:quotation.convertedProjectId ? (
             <Link href={`/projects?projectId=${quotation.convertedProjectId}`} className="inline-flex rounded-lg bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-800 underline">Open converted project</Link>
           ) : quotation.status === QuotationStatus.CONVERTED ? (
             <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This legacy quotation is marked converted without a linked project. Review its history before creating another project.</p>
-          ) : onLinkClient && (
+          ) : !quotation.isRecurring && onLinkClient && (
             <section className="space-y-3 rounded-xl border border-slate-200 p-4">
-              <h3 className="text-sm font-semibold">CRM client for project conversion</h3>
-              <p className="text-xs text-slate-600">Link an existing client before converting. Create or convert the CRM client separately. The new project starts in Planning with service type Other; update the service in Projects.</p>
-              <Input label="Search CRM clients" value={clientSearch} onChange={(event) => setClientSearch(event.target.value)} />
-              <Select aria-label="CRM client for quotation" value={clientId} onChange={(event) => setClientId(event.target.value)} options={[
-                { label: "Select an existing CRM client", value: "" },
-                ...(quotation.clientId && !clients.some((client) => client.id === quotation.clientId) ? [{ label: quotation.client?.name || "Current linked client", value: quotation.clientId }] : []),
-                ...clients.map((client) => ({ label: client.name, value: client.id })),
-              ]} />
+              <h3 className="text-sm font-semibold">{quotation.isRecurring?"Recurring service activation":"Project setup"}</h3>
+              <p className="text-xs text-slate-600">Select an existing business, or leave it empty to create one from this quotation. Conversion creates a planning project, onboarding checklist, service tasks and an advance invoice draft.</p>
+              <LookupSelect kind="clients" label="Existing business (optional)" value={clientId} initialLabel={quotation.client?.name} onChange={setClientId} />
+              {!quotation.isRecurring&&<Select aria-label="Delivery service" value={serviceType} onChange={event=>setServiceType(event.target.value as ProjectServiceType)} options={Object.values(ProjectServiceType).map(value=>({value,label:value.replaceAll('_',' ')}))} />}
+              {!quotation.isRecurring&&<Input label="Required advance (%)" type="number" min={0} max={100} value={advancePercent} onChange={event=>setAdvancePercent(Number(event.target.value))} />}
               {clientError && <p role="alert" className="text-sm text-rose-700">{clientError}</p>}
               <Button size="sm" disabled={!clientId || isLinking || clientId === quotation.clientId} onClick={async () => {
                 setIsLinking(true);
@@ -173,6 +172,7 @@ export function QuotationDetailsModal({
             </section>
           )}
 
+          {quotation.isRecurring&&!quotation.recurringContractId&&<p className="rounded border p-3 text-sm">Activation uses the accepted monthly amount, billing frequency and duration. The existing business is retained; no separate project is created.</p>}
           {/* Contact Info Card */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
             <div>

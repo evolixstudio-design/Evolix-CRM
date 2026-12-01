@@ -3,6 +3,7 @@ import { z } from "zod";
 import { PaymentMethod, PaymentStatus } from "@prisma/client";
 
 export const paymentCreateSchema = z.object({
+  requestKey:z.string().uuid().optional(),
   clientId: z.string().uuid("Valid client ID is required"),
   projectId: z.string().uuid("Invalid project ID").optional().nullable(),
   invoiceId: z.string().uuid("Invalid invoice ID").optional().nullable(),

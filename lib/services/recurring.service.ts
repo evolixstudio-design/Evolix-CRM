@@ -1,3 +1,7 @@
+import {workflowActor} from "./project-workflow.service";
+import {withSequenceRetry} from "@/lib/db/sequence";
+import {recurringPeriods} from "@/lib/workflows/recurring-periods";
+import {recurringContractCreateSchema} from "@/lib/validation/recurring";
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
@@ -170,6 +174,7 @@ export async function getRecurringContractById(
  */
 export async function createRecurringContract(user: AuthUser, data: any) {
   await requireCoFounder(user);
+  data=recurringContractCreateSchema.parse(data);
 
   const clientExists = await prisma.client.findUnique({ where: { id: data.clientId } });
   if (!clientExists) {
@@ -178,37 +183,17 @@ export async function createRecurringContract(user: AuthUser, data: any) {
 
   if (data.projectId) {
     const projectExists = await prisma.project.findUnique({ where: { id: data.projectId } });
-    if (!projectExists) {
-      throw AppError.notFound("Associated Project not found.");
+    if (!projectExists || projectExists.clientId!==data.clientId) {
+      throw AppError.notFound("Choose a project belonging to this business.");
     }
   }
 
   const startDt = new Date(data.startDate);
   const durMonths = Number(data.durationMonths) || 12;
 
-  // Calculate End Date: Start Date + durationMonths
-  const endDt = data.endDate
-    ? new Date(data.endDate)
-    : new Date(startDt.getFullYear(), startDt.getMonth() + durMonths, startDt.getDate());
-
   const monthlyAmt = new Prisma.Decimal(data.monthlyAmount);
-
-  // Pre-calculate 12 Billing Periods
-  const periodsData = [];
-  for (let i = 1; i <= durMonths; i++) {
-    const pStartDate = new Date(startDt.getFullYear(), startDt.getMonth() + (i - 1), startDt.getDate());
-    const pEndDate = new Date(startDt.getFullYear(), startDt.getMonth() + i, startDt.getDate() - 1);
-    const pDueDate = new Date(pStartDate); // Due on start of period
-
-    periodsData.push({
-      periodNumber: i,
-      periodStartDate: pStartDate,
-      periodEndDate: pEndDate,
-      dueDate: pDueDate,
-      amount: monthlyAmt,
-      status: "PENDING",
-    });
-  }
+  const {endDate:endDt,periods:periodsData}=recurringPeriods(startDt,durMonths,data.billingFrequency,monthlyAmt);
+  if(data.endDate&&new Date(data.endDate).getTime()!==endDt.getTime())throw AppError.badRequest('End date must match the agreed duration.');
 
   // Create Contract and Period records atomically
   const newContract = await prisma.recurringContract.create({
@@ -254,7 +239,7 @@ export async function generateScheduledInvoices(user: AuthUser, contractId?: str
   await requireCoFounder(user);
 
   const whereClause: Prisma.RecurringBillingPeriodWhereInput = {
-    invoiceId: null, // Only periods without an invoice
+    invoiceId: null, status:"PENDING", periodStartDate:{lte:new Date()},contract:{status:"ACTIVE",isArchived:false},
   };
 
   if (contractId) {
@@ -276,50 +261,36 @@ export async function generateScheduledInvoices(user: AuthUser, contractId?: str
   const generatedInvoices = [];
 
   for (const period of pendingPeriods) {
-    // ANTI-DUPLICATION GUARANTEE: Double check if invoice already created for period
-    if (period.invoiceId) continue;
-
-    const existingInvoice = await prisma.invoice.findFirst({
-      where: { recurringBillingPeriods: { some: { id: period.id } } },
-    });
-
-    if (existingInvoice) {
-      // Link period to existing invoice if previously unlinked
-      await prisma.recurringBillingPeriod.update({
-        where: { id: period.id },
-        data: { invoiceId: existingInvoice.id, status: "INVOICED" },
-      });
-      continue;
-    }
-
-    const monthlyAmtNum = Number(period.amount);
-
-    // Create unique Invoice record atomically under advisory lock
-    const invoice = await prisma.$transaction(async (tx) => {
+    const invoice=await withSequenceRetry(()=>prisma.$transaction(async tx=>{
+      await workflowActor(tx,user.id,true);
+      await tx.$queryRaw`SELECT id FROM recurring_contracts WHERE id=${period.contractId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM recurring_billing_periods WHERE id=${period.id}::uuid FOR UPDATE`;
+      const current=await tx.recurringBillingPeriod.findUniqueOrThrow({where:{id:period.id},include:{contract:true}});
+      if(current.invoiceId||current.status!=='PENDING'||current.periodStartDate>new Date()||current.contract.status!=='ACTIVE'||current.contract.isArchived)return null;
       const invNumber = await generateInvoiceNumber(tx);
 
       const inv = await tx.invoice.create({
         data: {
           invoiceNumber: invNumber,
-          projectId: period.contract.projectId || null,
-          clientId: period.contract.clientId,
+          projectId: current.contract.projectId || null,
+          clientId: current.contract.clientId,
           createdById: user.id,
-          issueDate: period.periodStartDate,
-          dueDate: period.dueDate,
-          status: "SENT",
-          currency: period.contract.currency || "INR",
-          subtotal: period.amount,
+          issueDate: current.periodStartDate,
+          dueDate: current.dueDate,
+          status: "DRAFT",
+          currency: current.contract.currency || "INR",
+          subtotal: current.amount,
           discountAmount: new Prisma.Decimal(0),
           taxRate: new Prisma.Decimal(0),
-          totalAmount: period.amount,
-          notes: `Recurring Brand Deal: ${period.contract.title} (Period #${period.periodNumber})`,
+          totalAmount: current.amount,
+          notes: `Recurring Brand Deal: ${current.contract.title} (Period #${current.periodNumber})`,
           items: {
             create: [
               {
-                description: `${period.contract.title} - Billing Period #${period.periodNumber} (${period.periodStartDate.toISOString().split("T")[0]} to ${period.periodEndDate.toISOString().split("T")[0]})`,
+                description: `${current.contract.title} - Billing Period #${current.periodNumber} (${current.periodStartDate.toISOString().split("T")[0]} to ${current.periodEndDate.toISOString().split("T")[0]})`,
                 quantity: 1,
-                unitRate: period.amount,
-                amount: period.amount,
+                unitRate: current.amount,
+                amount: current.amount,
                 order: 0,
               },
             ],
@@ -337,14 +308,14 @@ export async function generateScheduledInvoices(user: AuthUser, contractId?: str
       });
 
       return inv;
-    });
-
+    },{timeout:20000}));
+    if(!invoice)continue;
     generatedInvoices.push({
       contractId: period.contractId,
       periodNumber: period.periodNumber,
       invoiceId: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
-      amount: monthlyAmtNum,
+      amount: Number(invoice.totalAmount),
     });
   }
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/permissions";
+import { requireCoFounder } from "@/lib/permissions";
 import { getOpportunityById } from "@/lib/services/opportunity.service";
 import { handleApiError } from "@/lib/errors";
 
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireUser();
+    await requireCoFounder();
     const data = await getOpportunityById((await params).id);
     if (!data) {
       return NextResponse.json({ success: false, error: "Opportunity not found" }, { status: 404 });

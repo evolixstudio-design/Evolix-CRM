@@ -25,6 +25,7 @@ export default function RecurringPage() {
   const [contracts, setContracts] = React.useState<RecurringContractItem[]>([]);
   const [clients, setClients] = React.useState<any[]>([]);
   const [projects, setProjects] = React.useState<any[]>([]);
+  const [error,setError]=React.useState('');
   const [isLoading, setIsLoading] = React.useState(true);
 
   const [search, setSearch] = React.useState("");
@@ -33,6 +34,13 @@ export default function RecurringPage() {
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [selectedContract, setSelectedContract] = React.useState<RecurringContractItem | null>(null);
   const [reminders, setReminders] = React.useState<any>(null);
+
+  React.useEffect(()=>{
+    const contractId=new URLSearchParams(window.location.search).get('contractId');if(!contractId)return;
+    const controller=new AbortController();
+    fetch('/api/recurring/'+encodeURIComponent(contractId),{signal:controller.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open recurring contract.');setSelectedContract(j.data)}).catch(e=>{if(e.name!=='AbortError')setError(e.message)});
+    return()=>controller.abort();
+  },[]);
 
   const fetchData = React.useCallback(async () => {
     setIsLoading(true);
@@ -135,6 +143,7 @@ export default function RecurringPage() {
 
   return (
     <div className="space-y-6">
+      {error&&<p role="alert" className="rounded border p-3 text-sm text-red-700">{error}</p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

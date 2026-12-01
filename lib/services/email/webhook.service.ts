@@ -83,6 +83,7 @@ export async function processSendcorexWebhook(raw: string, signature: string | n
       ...(value.event === "email_opened" ? { openedAt: message.openedAt || at } : {}),
       ...(value.event === "email_clicked" ? { clickedAt: message.clickedAt || at } : {}),
     } });
+    if(updateStatus)await tx.emailCampaignRecipient.updateMany({where:{messageId:message.id},data:{state:updated.status,lastError:null}});
     if (message.leadId && updateStatus) await tx.leadActivity.updateMany({ where: {
       leadId: message.leadId, metadata: { path: ["emailMessageId"], equals: message.id },
     }, data: { content: `Sendcorex email status: ${updated.status}.`, metadata: {

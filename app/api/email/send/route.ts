@@ -1,7 +1,7 @@
 import { assertSameOrigin } from "@/lib/http/same-origin";
 import { readBoundedJson } from "@/lib/http/read-bounded-json";
 import { NextRequest, NextResponse } from "next/server";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireAuth } from "@/lib/permissions";
 import { handleApiError, AppError } from "@/lib/errors";
 import { sendEmailSchema } from "@/lib/services/email/types";
 import { sendEmailMessage } from "@/lib/services/email/email.service";
@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireCoFounder(undefined, req);
+    const user = await requireAuth(undefined, req);
     assertSameOrigin(req);
     const body: any = await readBoundedJson(req, 220000);
 

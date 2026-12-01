@@ -42,6 +42,8 @@ export const quotationQuerySchema = z.object({
 
 export const quotationConversionSchema = z.object({
   serviceType: z.nativeEnum(ProjectServiceType).default(ProjectServiceType.OTHER),
-});
+  clientId: z.string().uuid().optional(),
+  advancePercent: z.number().min(0).max(100).default(50),
+}).strict();
 
 export const quotationClientLinkSchema = z.object({ clientId: z.string().uuid("Select a valid CRM client.") });

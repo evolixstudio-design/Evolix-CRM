@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
+import {evidenceHash} from '@/lib/workflows/work-calendar';
+import {workflowActor,lockProjectWorkflow} from './project-workflow.service';
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
@@ -60,6 +62,7 @@ function formatPayment(payment: any): PaymentItem {
  */
 function formatExpense(expense: any): ExpenseItem {
   return {
+    payrollPayslipId:expense.payrollPayslipId||null,
     id: expense.id,
     description: expense.description,
     category: expense.category,
@@ -395,11 +398,18 @@ export async function createPayment(user: AuthUser, input: unknown) {
   await requireCoFounder(user);
   const data = paymentCreateSchema.parse(input);
   const payment = await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
+    if(data.requestKey){
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'payment_request_'+data.requestKey}))`;
+      const saved=await tx.payment.findUnique({where:{requestKey:data.requestKey}});
+      if(saved){if(saved.recordedById!==user.id||saved.requestHash!==evidenceHash(data))throw AppError.conflict('Payment retry key belongs to a different request.');return saved;}
+    }
     const links = await validatePaymentLinks(tx, data);
+    if(links.projectId)await lockProjectWorkflow(tx,links.projectId);
     await assertInvoiceReconciled(tx, [links.invoiceId]);
     await assertPhasesReconciled(tx, [links.phaseId]);
     const created = await tx.payment.create({ data: {
-      ...data, ...links, amount: new Prisma.Decimal(data.amount), paymentDate: new Date(data.paymentDate), recordedById: user.id,
+      ...data, ...links, requestHash:data.requestKey?evidenceHash(data):null,amount: new Prisma.Decimal(data.amount), paymentDate: new Date(data.paymentDate), recordedById: user.id,
     } });
     await reconcilePaymentTargets(tx, [links.invoiceId], [links.phaseId]);
     await tx.activityLog.create({ data: {
@@ -414,7 +424,7 @@ export async function createPayment(user: AuthUser, input: unknown) {
       })) });
     }
     return created;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:30000,maxWait:10000 }));
   return getPaymentById(user, payment.id);
 }
 
@@ -423,10 +433,12 @@ export async function updatePayment(user: AuthUser, paymentId: string, input: un
   await requireCoFounder(user);
   const changes = paymentUpdateSchema.parse(input);
   await withSequenceRetry(() => prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
     const existing = await tx.payment.findUnique({ where: { id: paymentId } });
     if (!existing) throw AppError.notFound("Payment record not found.");
     const data = paymentCreateSchema.parse({ ...existing, ...changes, amount: changes.amount ?? Number(existing.amount), paymentDate: changes.paymentDate ?? existing.paymentDate.toISOString() });
     const links = await validatePaymentLinks(tx, data);
+    for(const projectId of Array.from(new Set([existing.projectId,links.projectId].filter((id):id is string=>Boolean(id)))).sort())await lockProjectWorkflow(tx,projectId);
     await assertInvoiceReconciled(tx, [existing.invoiceId, links.invoiceId]);
     await assertPhasesReconciled(tx, [existing.phaseId, links.phaseId]);
     await tx.payment.update({ where: { id: paymentId }, data: {
@@ -437,7 +449,7 @@ export async function updatePayment(user: AuthUser, paymentId: string, input: un
       userId: user.id, action: ActivityAction.PAYMENT_UPDATED, entityType: EntityType.PAYMENT, entityId: paymentId,
       metadata: { changes: Object.keys(changes) },
     } });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:30000,maxWait:10000 }));
   return getPaymentById(user, paymentId);
 }
 
@@ -482,6 +494,7 @@ export async function getExpenses(
       orderBy: { expenseDate: "desc" },
       select: {
         id: true,
+        payrollPayslipId:true,
         description: true,
         category: true,
         amount: true,
@@ -517,6 +530,7 @@ export async function getExpenseById(user: AuthUser, expenseId: string): Promise
     where: { id: expenseId },
     select: {
       id: true,
+      payrollPayslipId:true,
       description: true,
       category: true,
       amount: true,
@@ -586,6 +600,7 @@ export async function updateExpense(user: AuthUser, expenseId: string, data: any
 
   const existing = await prisma.expense.findUnique({ where: { id: expenseId } });
   if (!existing) throw AppError.notFound("Expense record not found.");
+  if(existing.payrollPayslipId)throw AppError.conflict('Payroll expenses follow the locked payslip. Use an audited payroll adjustment.');
 
   const updatePayload: Prisma.ExpenseUpdateInput = {};
 

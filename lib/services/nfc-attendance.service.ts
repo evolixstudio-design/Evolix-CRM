@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import {assertPayrollDateMutable} from './work-calendar.service';
+import {workflowActor} from './project-workflow.service';
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
@@ -582,9 +584,15 @@ export async function processNfcTap(params: {
 
   // Concurrency-safe execution in an isolated database transaction
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id);await assertPayrollDateMutable(tx,getCurrentShiftDate(timestamp||new Date()));
     // Serialize scans across desk/exit/break/lunch tags for the same employee
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${user.id}`}))`;
     const now = timestamp || new Date();
+      const mutableOpenAttendance=async()=>{
+        const record=await findOpenAttendance(user.id,now,tx);
+        if(record)await assertPayrollDateMutable(tx,record.date);
+        return record;
+      };
 
     // Ensure any pending 10 PM cutoffs or 6 AM safeguards are evaluated cleanly before processing
     await evaluatePendingCutoffsAndSafeguards(now, user.id, tx);
@@ -943,7 +951,7 @@ export async function processNfcTap(params: {
 
     // 1. COMBINED LUNCH & BREAK TOGGLE (Shared Cafeteria / Break Room Tag - ALWAYS INTERACTIVE POPUP)
     if (tag.action === NfcTagAction.BREAK_LUNCH_COMBINED) {
-      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+      const existing = await mutableOpenAttendance() ?? await tx.attendance.findUnique({
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
@@ -1109,7 +1117,7 @@ export async function processNfcTap(params: {
 
     // 2. LUNCH TOGGLE (Dedicated 60 min single daily session)
     if (tag.action === NfcTagAction.LUNCH_TOGGLE) {
-      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+      const existing = await mutableOpenAttendance() ?? await tx.attendance.findUnique({
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
@@ -1165,7 +1173,7 @@ export async function processNfcTap(params: {
 
     // 3. BREAK TOGGLE (30 min cumulative daily allowance across multiple sessions)
     if (tag.action === NfcTagAction.BREAK_TOGGLE) {
-      const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findUnique({
+      const existing = await mutableOpenAttendance() ?? await tx.attendance.findUnique({
         where: { userId_date: { userId: user.id, date: shiftDate } },
         include: {
           intervals: { orderBy: { startTime: "asc" } },
@@ -1234,7 +1242,7 @@ export async function processNfcTap(params: {
         };
       }
 
-      const openShift = await findOpenAttendance(user.id, now, tx);
+      const openShift = await mutableOpenAttendance();
       const shiftRecord = await tx.attendance.findUnique({
         where: {
           userId_date: {
@@ -1486,7 +1494,7 @@ export async function processNfcTap(params: {
     }
 
     // 4. CHECK_OUT_ONLY (Office Exit Door)
-    const existing = await findOpenAttendance(user.id, now, tx) ?? await tx.attendance.findFirst({
+    const existing = await mutableOpenAttendance() ?? await tx.attendance.findFirst({
       where: {
         userId: user.id,
         checkIn: { gte: new Date(now.getTime() - ATTENDANCE_POLICY.maxOpenShiftMinutes * 60000), lte: now },

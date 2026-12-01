@@ -18,6 +18,7 @@ import {
   isImageFile,
   isPdfFile,
   ALLOWED_EXTENSIONS,
+  validateAttachmentFile,
 } from "@/lib/attachment-utils";
 
 export interface NoteAttachmentsProps {
@@ -44,11 +45,17 @@ export function NoteAttachments({
   const [fileType, setFileType] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [permissions, setPermissions] = React.useState<{userId: string; canDeleteAll: boolean} | null>(null);
+  const generation = React.useRef(0);
 
   // Fetch attachments on mount / entityId change
   const fetchAttachments = React.useCallback(async () => {
     if (!entityId) return;
+    const requestGeneration = ++generation.current;
     setIsLoading(true);
+    setError(null);
+    setPermissions(null);
+    setAttachments([]);
     try {
       const params = new URLSearchParams({
         entityType,
@@ -56,18 +63,21 @@ export function NoteAttachments({
       });
       const res = await fetch(`/api/attachments/by-entity?${params.toString()}`);
       const json = await res.json();
-      if (res.ok && json.success) {
-        setAttachments(json.data);
-      }
+      if (requestGeneration !== generation.current) return;
+      if (!res.ok || !json.success) throw new Error(json.error?.message || "Could not load attachments.");
+      setAttachments(json.data);
+      setPermissions(json.permissions);
     } catch (e) {
-      console.error("Failed to fetch attachments:", e);
+      if (requestGeneration === generation.current) setError(e instanceof Error ? e.message : "Could not load attachments.");
     } finally {
-      setIsLoading(false);
+      if (requestGeneration === generation.current) setIsLoading(false);
     }
   }, [entityType, entityId]);
 
   React.useEffect(() => {
+    const requestState=generation;
     fetchAttachments();
+    return () => { requestState.current++; };
   }, [fetchAttachments]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -117,9 +127,9 @@ export function NoteAttachments({
       const json = await res.json();
       if (res.ok && json.success) {
         setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
-      }
+      } else setError(json.error?.message || "Could not remove attachment.");
     } catch (e) {
-      console.error("Failed to delete attachment:", e);
+      setError("Could not remove attachment. Check your connection and retry.");
     }
   };
 
@@ -136,6 +146,9 @@ export function NoteAttachments({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const validation = validateAttachmentFile(file.name, file.type || null, file.size);
+    if (!validation.valid) { setError(validation.error || "Unsupported file."); e.target.value = ""; return; }
+    setError(null);
     setFileName(file.name);
     if (file.type) setFileType(file.type);
     const reader = new FileReader();
@@ -162,6 +175,7 @@ export function NoteAttachments({
           variant="outline"
           size="sm"
           onClick={() => setShowForm(!showForm)}
+          disabled={isLoading || !permissions}
           className="text-xs"
         >
           {showForm ? (
@@ -177,6 +191,8 @@ export function NoteAttachments({
           )}
         </Button>
       </div>
+
+      {error && <div role="alert" className="text-xs text-rose-700"><p>{error}</p>{!permissions && <Button size="sm" variant="outline" onClick={fetchAttachments}>Retry attachments</Button>}</div>}
 
       {/* Upload Form */}
       {showForm && (
@@ -293,7 +309,7 @@ export function NoteAttachments({
               </div>
 
               {/* Preview + Delete */}
-              <div className="flex items-center space-x-1 ml-2 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center space-x-1 ml-2">
                 {isImageFile(att.fileName) && (
                   <a
                     href={att.fileUrl}
@@ -304,15 +320,16 @@ export function NoteAttachments({
                     Preview
                   </a>
                 )}
-                <Button
+                {(permissions?.canDeleteAll || permissions?.userId === att.uploadedById) && <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => handleDelete(att.id)}
-                  className="h-6 w-6 text-slate-400 hover:text-rose-600"
+                  className="h-11 w-11 text-slate-400 hover:text-rose-600"
                   title="Delete attachment"
+                  aria-label={`Remove ${att.fileName}`}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                </Button>}
               </div>
             </div>
           ))

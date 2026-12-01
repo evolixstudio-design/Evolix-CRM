@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
+import {assertProjectWorkMutable,invalidateDeliveryApproval} from './project-workflow.service';
+import {syncTaskPhase} from './task.service';
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
@@ -197,9 +199,10 @@ async function resolveEntitySummary(
     case EntityType.EXPENSE: {
       const r = await tx.expense.findUnique({
         where: { id: entityId },
-        select: { id: true, category: true, description: true, amount: true, isArchived: true },
+        select: { id: true, category: true, description: true, amount: true, isArchived: true,payrollPayslipId:true },
       });
       if (!r) throw AppError.notFound("Expense not found.");
+      if(r.payrollPayslipId)throw AppError.conflict('Payroll expenses preserve locked salary history. Use a payroll adjustment.');
       return {
         title: `${r.category}: ${r.description}`,
         subtitle: `₹${Number(r.amount).toLocaleString("en-IN")}`,
@@ -296,9 +299,14 @@ async function applyArchiveState(
     case EntityType.PHASE:
       await tx.projectPhase.update({ where: { id: entityId }, data: payload });
       break;
-    case EntityType.TASK:
+    case EntityType.TASK: {
+      const task=await tx.task.findUniqueOrThrow({where:{id:entityId},select:{projectId:true,phaseId:true}});
+      await assertProjectWorkMutable(tx,task.projectId);
+      await invalidateDeliveryApproval(tx,task.projectId);
       await tx.task.update({ where: { id: entityId }, data: payload });
+      if(task.phaseId)await syncTaskPhase(tx,task.phaseId);
       break;
+    }
     case EntityType.QUOTATION:
       await tx.quotation.update({ where: { id: entityId }, data: payload });
       break;

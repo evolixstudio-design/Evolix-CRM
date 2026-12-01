@@ -1,3 +1,4 @@
+import {assertSameOrigin} from "@/lib/http/same-origin";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -19,6 +20,7 @@ export async function PUT(
       throw AppError.unauthorized("Authentication required");
     }
 
+    assertSameOrigin(req);
     const body = await req.json();
     const validation = siteComponentUpdateSchema.safeParse(body);
 
@@ -46,6 +48,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; componentId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
     const user = await getCurrentUser(req);
     if (!user) {
       throw AppError.unauthorized("Authentication required");

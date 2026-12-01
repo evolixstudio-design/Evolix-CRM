@@ -71,7 +71,7 @@ export async function connectMailbox(raw: unknown) {
   return mailboxStatus();
 }
 
-async function commandWithRefresh(command: "list_messages" | "get_messages" | "search", args: Record<string, unknown>) {
+async function commandWithRefresh(command: "list_messages" | "get_messages" | "search" | "reply" | "get_thread", args: Record<string, unknown>) {
   const mailbox = await prisma.emailMailbox.findUnique({ where: { email: mailboxEmail() } });
   if (!mailbox || mailbox.connectionState !== "CONNECTED") throw AppError.badRequest("Connect the mailbox before syncing.");
   const current = unseal(mailbox.encryptedTokens, mailbox.id);
@@ -103,6 +103,27 @@ async function commandWithRefresh(command: "list_messages" | "get_messages" | "s
   }
 }
 
+export async function replyInMailbox(actorId:string,inboxId:string,html:string) {
+  if(process.env.SENDCOREX_INBOX_ENABLED!=='true'||process.env.SENDCOREX_SEND_ENABLED!=='true')throw AppError.forbidden('Mailbox replies are disabled on this server.');
+  const actor=await prisma.user.findUnique({where:{id:actorId},select:{isActive:true,role:true}});
+  if(!actor?.isActive||actor.role!=='CO_FOUNDER')throw AppError.forbidden('Founder mailbox access is required.');
+  const source=await prisma.emailInboxMessage.findFirst({where:{id:inboxId,mailbox:{email:mailboxEmail()}}});
+  if(!source)throw AppError.notFound('Original mailbox message is unavailable.');
+  // The mailbox reply API has no documented idempotency key. The caller reserves once and never automatically replays an uncertain reply.
+  const result=z.object({message_uid:z.string().min(1).max(512),thread_id:z.string().min(1).max(512),message_id:z.string().max(1000).optional(),queued:z.literal(true)}).parse(await commandWithRefresh('reply',{id:source.providerUid,html}));
+  return {id:'mailbox:'+result.message_uid,threadId:result.thread_id,internetMessageId:result.message_id};
+}
+
+export async function getMailboxThread(actorId:string,inboxId:string) {
+  if(process.env.SENDCOREX_INBOX_ENABLED!=='true')throw AppError.forbidden('Mailbox sync is disabled on this server.');
+  const actor=await prisma.user.findUnique({where:{id:actorId},select:{isActive:true,role:true}});
+  if(!actor?.isActive||actor.role!=='CO_FOUNDER')throw AppError.forbidden('Founder mailbox access is required.');
+  const source=await prisma.emailInboxMessage.findFirst({where:{id:inboxId,mailbox:{email:mailboxEmail()}}});
+  if(!source)throw AppError.notFound('Original mailbox message is unavailable.');
+  const result=z.object({messages:z.array(mailboxMessageSchema.extend({thread_id:z.string().max(512).default(source.providerThreadId),direction:z.enum(['inbound','outbound']).optional()})).max(200)}).parse(await commandWithRefresh('get_thread',{id:source.providerUid,include_body:true}));
+  return result.messages.map(message=>({id:message.message_uid,fromEmail:message.from_email,fromName:message.from_name,subject:message.subject,receivedAt:message.received_at,direction:message.direction||'inbound',textBody:mailboxBodyText(message.body)}));
+}
+
 export function mailboxBodyText(body: { text?: string | null; html?: string | null } | undefined): string {
   if (body?.text) return body.text;
   return (body?.html || "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<\/?(?:p|div|br)\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, "&").trim();
@@ -130,9 +151,13 @@ export async function syncMailbox(userId: string, older = false) {
         if (!actor?.isActive || actor.role !== "CO_FOUNDER") throw AppError.forbidden("Founder access is required.");
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"email_import_" + mailbox.id + message.message_uid}))`;
         if (await tx.emailInboxMessage.findUnique({ where: { mailboxId_providerUid: { mailboxId: mailbox.id, providerUid: message.message_uid } } })) return 0;
-        const leads = await tx.lead.findMany({ where: { email: { equals: message.from_email, mode: "insensitive" }, isArchived: false }, select: { id: true }, take: 2 });
+        const [leads,otherBusinesses,otherContacts]=await Promise.all([
+          tx.lead.findMany({where:{email:{equals:message.from_email,mode:'insensitive'},isArchived:false},select:{id:true},take:2}),
+          tx.client.count({where:{email:{equals:message.from_email,mode:'insensitive'},isArchived:false}}),
+          tx.contact.count({where:{email:{equals:message.from_email,mode:'insensitive'}}})
+        ]);
         // Ambiguous contacts stay unlinked; never guess which lead owns a reply.
-        const leadId = leads.length === 1 ? leads[0].id : null;
+        const leadId = leads.length === 1 && !otherBusinesses && !otherContacts ? leads[0].id : null;
         const saved = await tx.emailInboxMessage.create({ data: { mailboxId: mailbox.id, providerUid: message.message_uid, providerThreadId: message.thread_id, internetMessageId: message.message_id, fromEmail: message.from_email, fromName: message.from_name, subject: message.subject, textBody: mailboxBodyText(message.body), receivedAt: new Date(message.received_at), leadId } });
         if (leadId) await tx.leadActivity.create({ data: { leadId, userId, type: "EMAIL", content: "Incoming email: " + message.subject, metadata: { direction: "INBOUND", inboxMessageId: saved.id, providerUid: message.message_uid } } });
         return 1;
@@ -144,5 +169,5 @@ export async function syncMailbox(userId: string, older = false) {
 }
 
 export async function listInbox(params: { leadId?: string; cursor?: string }) {
-  return prisma.emailInboxMessage.findMany({ where: { ...(params.leadId ? { leadId: params.leadId } : {}), mailbox: { email: mailboxEmail() } }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 26, ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}), select: { id: true, fromEmail: true, fromName: true, subject: true, textBody: true, receivedAt: true, leadId: true } });
+  return prisma.emailInboxMessage.findMany({ where: { ...(params.leadId ? { leadId: params.leadId } : {}), mailbox: { email: mailboxEmail() } }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 26, ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}), select: { id: true, fromEmail: true, fromName: true, subject: true, textBody: true, receivedAt: true, leadId: true,internetMessageId:true,providerThreadId:true } });
 }

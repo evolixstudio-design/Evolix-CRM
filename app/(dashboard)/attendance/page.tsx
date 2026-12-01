@@ -3,6 +3,9 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import type {OvertimeItem} from '@/lib/services/overtime.service';
+import {OvertimeReviewModal} from '@/components/attendance/overtime-review-modal';
+import {AttendanceReviewPanel} from '@/components/attendance/attendance-review-panel';
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -20,8 +23,6 @@ import {
   History,
   ShieldCheck,
   Lock,
-  ThumbsUp,
-  ThumbsDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -209,6 +210,7 @@ function AttendanceDashboardInner() {
         }
       }
 
+      if (!attRes.ok || !todayRes.ok || !otRes.ok) throw new Error('Attendance refresh was incomplete.');
       const now = new Date();
       setLastRefreshedAt(
         now.toLocaleTimeString("en-IN", {
@@ -220,7 +222,7 @@ function AttendanceDashboardInner() {
         })
       );
     } catch {
-      // Ignore background fetch errors
+      setErrorMsg("Attendance could not refresh completely. Use Refresh to retry; the displayed values may be older.");
     } finally {
       pollInFlight.current = false;
     }
@@ -266,11 +268,11 @@ function AttendanceDashboardInner() {
     fetchOvertimeEntries();
   }, [fetchAttendanceRecords, fetchOvertimeEntries]);
 
-  // Live Auto-Refresh every 4 seconds
+  // Pause polling in hidden tabs; local counters remain live between refreshes.
   React.useEffect(() => {
     const timer = setInterval(() => {
-      refreshAttendanceSilently();
-    }, 4000);
+      if (document.visibilityState === "visible") void refreshAttendanceSilently();
+    }, 30000);
     return () => clearInterval(timer);
   }, [refreshAttendanceSilently]);
 
@@ -322,26 +324,7 @@ function AttendanceDashboardInner() {
     }
   };
 
-  const handleReviewOvertime = async (id: string, status: "APPROVED" | "REJECTED") => {
-    try {
-      const res = await fetch(`/api/attendance/overtime/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status,
-          notes: status === "APPROVED" ? "Verified by Co-Founder" : "Rejected by Co-Founder",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || "Failed to update overtime status.");
-      }
-      await refreshAttendanceSilently();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Overtime review failed.");
-    }
-  };
-
+  const [reviewingOvertime,setReviewingOvertime]=React.useState<OvertimeItem|null>(null);
   const getStatusBadge = (status: AttendanceStatusType) => {
     switch (status) {
       case "PRESENT":
@@ -366,7 +349,7 @@ function AttendanceDashboardInner() {
         <div>
           <div className="flex items-center space-x-2">
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">
-              Attendance & NFC Smart Engine
+              Attendance
             </h1>
             <Badge variant="peach" className="text-[10px]">
               IST (UTC+5:30)
@@ -381,10 +364,10 @@ function AttendanceDashboardInner() {
           {/* Live Auto-Refresh Status Pill */}
           <div className="flex items-center gap-1.5 bg-white border border-[#ede8df] px-2.5 py-1.5 rounded-xl text-xs text-stone-600 shadow-xs">
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="absolute inline-flex h-full w-full rounded-full bg-stone-300"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="font-semibold text-[11px] text-stone-700">Live Auto-Sync (4s)</span>
+            <span className="font-semibold text-[11px] text-stone-700">Refreshes every 30s</span>
             {lastRefreshedAt && (
               <span className="text-[10px] text-stone-400 hidden sm:inline">• {lastRefreshedAt}</span>
             )}
@@ -816,28 +799,7 @@ function AttendanceDashboardInner() {
                               Shift
                             </Button>
                           )}
-                          {ot.approvalStatus === "PENDING_APPROVAL" && !isLive && (
-                            <>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleReviewOvertime(ot.id, "APPROVED")}
-                                className="h-7 px-2 text-[11px] border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100"
-                              >
-                                <ThumbsUp className="h-3 w-3 mr-1" />
-                                Approve
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleReviewOvertime(ot.id, "REJECTED")}
-                                className="h-7 px-2 text-[11px] border-rose-300 text-rose-700 bg-rose-50 hover:bg-rose-100"
-                              >
-                                <ThumbsDown className="h-3 w-3 mr-1" />
-                                Reject
-                              </Button>
-                            </>
-                          )}
+                          {!isLive && <Button variant="outline" size="sm" onClick={()=>setReviewingOvertime(ot)}>Review overtime</Button>}
                         </td>
                       )}
                     </tr>
@@ -1097,6 +1059,8 @@ function AttendanceDashboardInner() {
         </div>
       )}
 
+      {reviewingOvertime&&<OvertimeReviewModal key={reviewingOvertime.id} entry={reviewingOvertime} onClose={()=>setReviewingOvertime(null)} onSaved={refreshAttendanceSilently}/>}
+      {user&&<AttendanceReviewPanel month={Number(new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}).slice(5,7))} year={Number(new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}).slice(0,4))} founder={user.role==='CO_FOUNDER'}/>}
       {user?.role === "CO_FOUNDER" && (
         <>
           <NfcTagManagementModal

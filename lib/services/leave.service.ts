@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import {assertPayrollDateMutable} from './work-calendar.service';
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { withSequenceRetry } from "@/lib/db/sequence";
@@ -35,6 +36,7 @@ async function audit(db: Prisma.TransactionClient, actorId: string, request: { i
     metadata: { operation, leaveRequestId: request.id, beforeStatus: beforeStatus ?? null, afterStatus: request.status } } });
 }
 async function assertPayrollEditable(db: Prisma.TransactionClient, start: Date, end: Date) {
+  await assertPayrollDateMutable(db,start);await assertPayrollDateMutable(db,end);
   const first = getISTStartOfDay(getISTDateString(start));
   const last = new Date(getISTStartOfDay(getISTDateString(end)).getTime() + 86_400_000 - 1);
   // The same run rows are locked by payroll finalization; a review cannot race a lock/payment.

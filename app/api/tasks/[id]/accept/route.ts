@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireCoFounder } from "@/lib/permissions";
+import { requireAuth } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/http/same-origin";
 import { acceptTask } from "@/lib/services/task.service";
 import { handleApiError } from "@/lib/errors";
 
@@ -10,7 +11,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
+    const user = await requireAuth(undefined, req);
+    assertSameOrigin(req);
 
     const updatedTask = await acceptTask(user, (await params).id);
 

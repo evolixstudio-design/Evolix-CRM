@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/http/same-origin";
+import { readBoundedJson } from "@/lib/http/read-bounded-json";
+import { z } from "zod";
 import { reviewOvertimeEntry } from "@/lib/services/overtime.service";
 import { handleApiError } from "@/lib/errors";
 import { OvertimeApprovalStatus } from "@prisma/client";
@@ -15,14 +18,16 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireAuth();
+    const user = await requireAuth(undefined, request);
+    assertSameOrigin(request);
     const { id } = await params;
-    const body = await request.json();
+    const body = z.object({status:z.enum(['APPROVED','REJECTED']),verifiedMinutes:z.number().int().min(0).max(960).optional(),hourlyRate:z.string().regex(/^\d{1,6}(\.\d{1,2})?$/).optional(),notes:z.string().trim().min(10).max(2000)}).strict().parse(await readBoundedJson(request,6000));
 
     const updated = await reviewOvertimeEntry(user, id, {
       status: body.status as OvertimeApprovalStatus,
       verifiedMinutes: body.verifiedMinutes !== undefined ? Number(body.verifiedMinutes) : undefined,
       notes: body.notes,
+      hourlyRate: body.hourlyRate,
     });
 
     return NextResponse.json({

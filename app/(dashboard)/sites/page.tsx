@@ -24,6 +24,8 @@ import {
 import { AuthUser } from "@/types";
 
 export default function SitesPage() {
+  const [deepLinkError,setDeepLinkError]=React.useState('');
+  React.useEffect(()=>{const c=new AbortController();const id=new URLSearchParams(location.search).get('siteId');if(id)fetch('/api/sites/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked site.');setSelectedSite(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[]);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = React.useState<"sites" | "domains">("sites");
 
@@ -75,37 +77,6 @@ export default function SitesPage() {
       }
     }
     loadUser();
-  }, []);
-
-  // Fetch references
-  React.useEffect(() => {
-    async function loadReferences() {
-      try {
-        const [cRes, pRes, credRes] = await Promise.all([
-          fetch("/api/clients?limit=100"),
-          fetch("/api/projects?limit=100"),
-          fetch("/api/credentials?limit=100"),
-        ]);
-
-        if (cRes.ok) {
-          const cData = await cRes.json();
-          setClients(cData.data?.map((c: any) => ({ id: c.id, name: c.name })) || []);
-        }
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          setProjects(pData.data?.map((p: any) => ({ id: p.id, name: p.name })) || []);
-        }
-        if (credRes.ok) {
-          const credData = await credRes.json();
-          setCredentials(
-            credData.data?.map((c: any) => ({ id: c.id, accountTitle: c.accountTitle })) || []
-          );
-        }
-      } catch (e) {
-        console.error("Failed to load site references:", e);
-      }
-    }
-    loadReferences();
   }, []);
 
   // Fetch sites list
@@ -305,7 +276,8 @@ export default function SitesPage() {
           </p>
         </div>
 
-        {/* Tab buttons */}
+      {deepLinkError&&<p role="alert" className="text-sm text-red-700">{deepLinkError}</p>}
+      {/* Tab buttons */}
         <div className="flex items-center gap-1.5 p-1 bg-stone-100 dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
           <button
             type="button"

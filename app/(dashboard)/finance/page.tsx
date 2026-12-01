@@ -52,6 +52,8 @@ export default function FinancePage() {
   const [projects, setProjects] = React.useState<{ id: string; name: string }[]>([]);
 
   // State
+  const [linkedExpense,setLinkedExpense]=React.useState<ExpenseItem|null>(null);
+  React.useEffect(()=>{const id=new URLSearchParams(window.location.search).get('expenseId');if(!id)return;const c=new AbortController();fetch('/api/finance/expenses/'+encodeURIComponent(id),{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked expense.');setLinkedExpense(j.data)}).catch(e=>{if(e.name!=='AbortError')setErrorMsg(e.message)});return()=>c.abort()},[]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
@@ -268,6 +270,7 @@ export default function FinancePage() {
 
   return (
     <div className="space-y-6">
+      {linkedExpense&&<section className="space-y-2 rounded border p-3"><h2 className="font-semibold">Linked finance expense</h2><ExpenseListTable expenses={[linkedExpense]} onEditExpense={expense=>{setEditingExpense(expense);setIsExpenseModalOpen(true)}}/></section>}
       {toast && (
         <div className="fixed bottom-4 right-4 z-50">
           <Toast
@@ -287,7 +290,7 @@ export default function FinancePage() {
             <Badge variant="peach">Co-Founder Access Only</Badge>
           </div>
           <p className="text-xs text-stone-500 mt-1">
-            Real-time revenue, expense logs, profit balances, and cash flow trends.
+            Recorded revenue, expenses and cash flow.
           </p>
         </div>
 
@@ -639,7 +642,7 @@ export default function FinancePage() {
         onClose={() => setDeletingExpense(null)}
         onConfirm={handleDeleteExpenseConfirm}
         title="Delete Expense Record"
-        description={`Are you sure you want to permanently delete expense record '${deletingExpense?.description}'? This action cannot be undone.`}
+        description={`Archive expense record '${deletingExpense?.description}'? It will remain in the audit history.`}
         confirmLabel={isDeleting ? "Deleting..." : "Delete Expense"}
         variant="destructive"
         isLoading={isDeleting}
@@ -651,7 +654,7 @@ export default function FinancePage() {
         onClose={() => setDeletingPayment(null)}
         onConfirm={handleDeletePaymentConfirm}
         title="Delete Payment Record"
-        description={`Are you sure you want to permanently delete this payment record for '${deletingPayment?.client.name}'? This action cannot be undone.`}
+        description={`Are you sure you want to permanently delete this payment record for '${deletingPayment?.client.name}'? It will remain in the audit history.`}
         confirmLabel={isDeleting ? "Deleting..." : "Delete Payment"}
         variant="destructive"
         isLoading={isDeleting}

@@ -16,6 +16,8 @@ import {
 import { AuthUser } from "@/types";
 
 export default function CredentialsPage() {
+  const [deepLinkError,setDeepLinkError]=React.useState('');
+  React.useEffect(()=>{const c=new AbortController();const id=new URLSearchParams(location.search).get('credentialId');if(id)fetch('/api/credentials/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked account.');setSelectedCredential(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[]);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [credentials, setCredentials] = React.useState<any[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
@@ -59,50 +61,11 @@ export default function CredentialsPage() {
     loadUser();
   }, []);
 
-  // Fetch references (clients, sites, team)
-  React.useEffect(() => {
-    async function loadReferences() {
-      try {
-        const [cRes, sRes, tRes] = await Promise.all([
-          fetch("/api/clients?limit=100"),
-          fetch("/api/sites?limit=100"),
-          fetch("/api/team"),
-        ]);
-
-        if (cRes.ok) {
-          const cData = await cRes.json();
-          const clientList = Array.isArray(cData.data?.clients)
-            ? cData.data.clients
-            : Array.isArray(cData.data)
-            ? cData.data
-            : [];
-          setClients(clientList.map((c: any) => ({ id: c.id, name: c.name })));
-        }
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          const siteList = Array.isArray(sData.data?.sites)
-            ? sData.data.sites
-            : Array.isArray(sData.data)
-            ? sData.data
-            : [];
-          setSites(siteList.map((s: any) => ({ id: s.id, name: s.name })));
-        }
-        if (tRes.ok) {
-          const tData = await tRes.json();
-          const teamList = Array.isArray(tData.data?.users)
-            ? tData.data.users
-            : Array.isArray(tData.data)
-            ? tData.data
-            : [];
-          setTeamMembers(teamList);
-        }
-      } catch (e) {
-        console.error("Failed to load credential form references:", e);
-      }
-    }
-    loadReferences();
-  }, []);
-
+  React.useEffect(()=>{
+    if(!isAccessModalOpen)return;const c=new AbortController();
+    fetch('/api/team',{signal:c.signal}).then(r=>r.json()).then(j=>setTeamMembers(j.data?.members||j.data||[])).catch(()=>{});
+    return()=>c.abort();
+  },[isAccessModalOpen]);
   // Fetch credentials list
   const fetchCredentials = React.useCallback(async () => {
     setIsLoading(true);
@@ -170,6 +133,9 @@ export default function CredentialsPage() {
 
       setIsFormModalOpen(false);
       setEditingCredential(null);
+      const saved=await res.json();
+      const details=await fetch(`/api/credentials/${saved.data.id}`).then(r=>r.json());
+      if(details.success){setSelectedCredential(details.data);setIsDetailDrawerOpen(true)}
       await fetchCredentials();
     } catch (err: any) {
       alert(err.message || "An error occurred");
@@ -228,6 +194,7 @@ export default function CredentialsPage() {
   return (
     <div className="space-y-6">
       {/* Header Bento / Title */}
+      {deepLinkError&&<p role="alert" className="text-sm text-red-700">{deepLinkError}</p>}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -236,11 +203,11 @@ export default function CredentialsPage() {
             </h1>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Zero-Secret Mode
+              Encrypted access
             </span>
           </div>
           <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-            Secure metadata index & external vault pointers for agency, client, and infrastructure accounts.
+            Account ownership, project links and encrypted passwords or tokens.
           </p>
         </div>
       </div>

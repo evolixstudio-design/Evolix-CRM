@@ -7,18 +7,17 @@ import {
   CheckSquare,
   UserPlus,
   Trash2,
-  Server,
-  ExternalLink,
-  Globe,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import {LookupSelect} from '@/components/ui/lookup-select';
 import { ProjectItem } from "@/types/project";
 import { formatDate } from "@/lib/utils";
 import { NoteAttachments } from "@/components/ui/note-attachments";
 import { ProjectPhasesPanel } from "@/components/projects/project-phases-panel";
+import { ProjectWorkflowPanel } from './project-workflow-panel';
+import { ProjectInfrastructurePanel } from './project-infrastructure-panel';
 
 export interface ProjectDetailsModalProps {
   isOpen: boolean;
@@ -43,22 +42,7 @@ export function ProjectDetailsModal({
   onRefreshProject,
 }: ProjectDetailsModalProps) {
   const [selectedMemberToAdd, setSelectedMemberToAdd] = React.useState("");
-  const [projectSites, setProjectSites] = React.useState<any[]>([]);
-
-  React.useEffect(() => {
-    if (isOpen && project?.id) {
-      fetch(`/api/sites?projectId=${project.id}`)
-        .then((res) => res.json())
-        .then((data) => setProjectSites(data.data || []))
-        .catch(() => setProjectSites([]));
-    }
-  }, [isOpen, project?.id]);
-
   if (!project) return null;
-
-  const nonMembers = allTeamMembers.filter(
-    (tm) => !project.members.some((m) => m.userId === tm.id)
-  );
 
   const handleAddMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +86,8 @@ export function ProjectDetailsModal({
           )}
         </div>
 
+        <ProjectWorkflowPanel projectId={project.id} onRefresh={onRefreshProject} />
+        <ProjectInfrastructurePanel projectId={project.id}/>
         {/* Metadata Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-[#faf8f5] p-3.5 rounded-2xl border border-[#ede8df]">
           <div>
@@ -145,7 +131,7 @@ export function ProjectDetailsModal({
           phases={project.phases || []}
           overallProgress={project.overallProgress || project.progressPercentage || 0}
           taskCompletionPercentage={project.taskCompletionPercentage || 0}
-          totalTasks={project.tasks ? project.tasks.length : 0}
+          totalTasks={project._count?.tasks ?? project.tasks?.length ?? 0}
           completedTasks={
             project.tasks ? project.tasks.filter((t) => t.status === "COMPLETED").length : 0
           }
@@ -179,15 +165,9 @@ export function ProjectDetailsModal({
               </h4>
             </div>
 
-            {userRole === "CO_FOUNDER" && nonMembers.length > 0 && (
+            {userRole === "CO_FOUNDER" && (
               <form onSubmit={handleAddMemberSubmit} className="flex items-center space-x-2">
-                <Select
-                  value={selectedMemberToAdd}
-                  onChange={(e) => setSelectedMemberToAdd(e.target.value)}
-                  placeholder="Select member to add"
-                  options={nonMembers.map((m) => ({ label: m.name, value: m.id }))}
-                  className="w-44 h-8 text-xs bg-white rounded-xl border-[#ede8df]"
-                />
+                <LookupSelect kind="team" label="Add project member" value={selectedMemberToAdd} onChange={setSelectedMemberToAdd}/>
                 <Button variant="primary" size="sm" type="submit" disabled={!selectedMemberToAdd} className="rounded-xl h-8">
                   <UserPlus className="h-3.5 w-3.5 mr-1" />
                   Add
@@ -222,42 +202,6 @@ export function ProjectDetailsModal({
                 )}
               </div>
             ))}
-          </div>
-        </div>
-
-        {/* Linked Sites & Infrastructure */}
-        <div className="space-y-2">
-          <div className="flex items-center space-x-2">
-            <Server className="h-4 w-4 text-[#c2410c]" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-700">
-              Linked Sites & Infrastructure ({projectSites.length})
-            </h4>
-          </div>
-
-          <div className="space-y-1.5">
-            {projectSites.length > 0 ? (
-              projectSites.map((site) => (
-                <div key={site.id} className="flex items-center justify-between rounded-xl border border-[#ede8df] p-3 bg-white text-xs">
-                  <div>
-                    <span className="font-bold text-stone-900">{site.name}</span>
-                    <a
-                      href={site.primaryUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ml-2 text-[#c2410c] hover:underline inline-flex items-center gap-1"
-                    >
-                      <span>{site.primaryUrl}</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  </div>
-                  <Badge variant={site.healthStatus === "HEALTHY" ? "success" : "warning"}>
-                    {site.healthStatus}
-                  </Badge>
-                </div>
-              ))
-            ) : (
-              <p className="text-xs text-stone-400 italic">No sites linked to this project yet.</p>
-            )}
           </div>
         </div>
 

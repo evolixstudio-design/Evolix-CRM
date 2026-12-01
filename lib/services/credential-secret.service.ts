@@ -11,7 +11,7 @@ async function authorize(tx: Prisma.TransactionClient, actorId: string, credenti
   if (!actor?.isActive) throw AppError.unauthorized("An active session is required.");
   if (actor.role === "INTERN" || (write && actor.role !== "CO_FOUNDER")) throw AppError.forbidden("Secret access is restricted.");
   const credential = await tx.credentialRegistry.findFirst({
-    where: { id: credentialId, isArchived: false, ...(actor.role === "CO_FOUNDER" ? {} : { authorizedUsers: { some: { userId: actor.id } } }) },
+    where: { id: credentialId, isArchived: false, ...(actor.role === "CO_FOUNDER" ? {} : { authorizedUsers: { some: { userId: actor.id,OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}] } } }) },
     select: { id: true },
   });
   if (!credential) throw AppError.forbidden("Secret access is unavailable for this credential.");

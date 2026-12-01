@@ -4,6 +4,6 @@ export function controlledEmailMode(): boolean {
 }
 export function emailDailyLimit(): number {
   const controlled = controlledEmailMode();
-  const value = Number((controlled ? process.env.SENDCOREX_TEST_DAILY_LIMIT : process.env.SENDCOREX_DAILY_LIMIT) || "1");
+  const value = Number((controlled ? process.env.SENDCOREX_TEST_DAILY_LIMIT : process.env.SENDCOREX_DAILY_LIMIT) || (controlled?"1":"100"));
   return Number.isSafeInteger(value) && value >= 1 && value <= (controlled ? 5 : 100) ? value : 0;
 }

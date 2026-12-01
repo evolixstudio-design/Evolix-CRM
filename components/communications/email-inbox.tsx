@@ -3,10 +3,11 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
-type Message = { id: string; fromEmail: string; fromName: string; subject: string; textBody: string; receivedAt: string; leadId: string | null };
+type Message = { id: string; fromEmail: string; fromName: string; subject: string; textBody: string; receivedAt: string; leadId: string | null;internetMessageId?:string|null;providerThreadId?:string };
 type Status = { email: string; connected: boolean; state: string; encryptionConfigured: boolean; syncEnabled: boolean; lastSyncAt: string | null; hasOlder: boolean };
 
-export function EmailInbox({ leadId }: { leadId?: string }) {
+export function EmailInbox({ leadId,onReply }: { leadId?: string;onReply?:(message:Message)=>void }) {
+  const [thread,setThread]=React.useState<{id:string;fromEmail:string;receivedAt:string;textBody:string;direction:string}[]>([]);
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [outbound, setOutbound] = React.useState<{ id: string; subject: string; textBody?: string; status: string; createdAt: string }[]>([]);
   const [status, setStatus] = React.useState<Status | null>(null);
@@ -19,6 +20,7 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
   const [notice, setNotice] = React.useState("");
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<Message | null>(null);
+  const syncedOnOpen=React.useRef(false);
 
   const read = async (response: Response) => { const json = await response.json(); if (!response.ok || !json.success) throw new Error(json.error?.message || "Email request failed. Please retry."); return json; };
   const load = React.useCallback(async (cursor?: string) => {
@@ -30,6 +32,7 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
   }, [leadId]);
 
   React.useEffect(() => { setSelected(null); setError(null); load().catch(() => setError("Could not load email history. Please retry.")); }, [load]);
+  React.useEffect(()=>{if(syncedOnOpen.current||!status?.connected||!status.syncEnabled)return;syncedOnOpen.current=true;setBusy(true);fetch('/api/email/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({older:false})}).then(read).then(()=>load()).catch(e=>setError(e.message)).finally(()=>setBusy(false))},[status?.connected,status?.syncEnabled,load]);
 
   const run = async (action: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await action(); } catch (failure) { setError(failure instanceof Error ? failure.message : "Email request failed."); } finally { setBusy(false); } };
   const sync = (older: boolean) => run(async () => { const result = await read(await fetch("/api/email/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ older }) })); await load(); setNotice(`${result.data.imported} new incoming email(s) imported.`); });
@@ -57,8 +60,8 @@ export function EmailInbox({ leadId }: { leadId?: string }) {
       <Button type="submit" disabled={busy || !status?.encryptionConfigured}>Connect mailbox</Button>
     </form>}
     {leadId && <div className="space-y-2"><h3 className="font-semibold">Sent through CRM</h3>{outbound.length === 0 ? <p>No outgoing email recorded for this lead.</p> : outbound.map(message => <article key={message.id} className="rounded-xl border border-stone-200 p-3"><strong>{message.subject}</strong><span className="ml-2 text-xs">{message.status}</span><p className="whitespace-pre-wrap break-words text-sm">{message.textBody}</p></article>)}</div>}
-    {messages.length === 0 ? <p className="text-sm">No imported incoming emails{leadId ? " for this lead" : ""}. Connect the mailbox and sync to check for replies.</p> : <ul className="space-y-2">{messages.map(message => <li key={message.id}><button type="button" onClick={() => setSelected(message)} className="w-full text-left rounded-xl border border-stone-200 p-3 hover:bg-stone-100 dark:hover:bg-stone-800"><strong className="block break-words">{message.subject || "(No subject)"}</strong><span className="block text-xs break-all">{message.fromName || message.fromEmail} · {new Date(message.receivedAt).toLocaleString()}{!message.leadId ? " · Not linked to a unique CRM lead" : ""}</span></button></li>)}</ul>}
-    {selected && <article className="space-y-2 rounded-xl border border-stone-200 p-4" aria-label="Received email"><h3 className="font-bold break-words">{selected.subject}</h3><p className="text-xs break-all">From: {selected.fromEmail}</p><p className="whitespace-pre-wrap break-words text-sm">{selected.textBody || "This message has no text body."}</p></article>}
+    {messages.length === 0 ? <p className="text-sm">No imported incoming emails{leadId ? " for this lead" : ""}. Connect the mailbox and sync to check for replies.</p> : <ul className="space-y-2">{messages.map(message => <li key={message.id}><button type="button" onClick={() => {setSelected(message);setThread([])}} className="w-full text-left rounded-xl border border-stone-200 p-3 hover:bg-stone-100 dark:hover:bg-stone-800"><strong className="block break-words">{message.subject || "(No subject)"}</strong><span className="block text-xs break-all">{message.fromName || message.fromEmail} · {new Date(message.receivedAt).toLocaleString()}{!message.leadId ? " · Not linked to a unique CRM lead" : ""}</span></button></li>)}</ul>}
+    {selected && <article className="space-y-2 rounded-xl border border-stone-200 p-4" aria-label="Received email"><h3 className="font-bold break-words">{selected.subject}</h3><p className="text-xs break-all">From: {selected.fromEmail}</p><p className="whitespace-pre-wrap break-words text-sm">{selected.textBody || "This message has no text body."}</p><div className="flex gap-2">{onReply&&<Button size="sm" onClick={()=>onReply(selected)}>Reply</Button>}<Button size="sm" variant="outline" disabled={busy||!status?.connected||!status.syncEnabled} onClick={()=>void run(async()=>{const r=await fetch('/api/email/inbox/thread?messageId='+selected.id,{cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not load conversation.');setThread(j.data)})}>Open conversation</Button></div><ol className="space-y-3">{thread.map(m=><li key={m.id} className="rounded border p-3"><p className="break-all text-xs">{m.direction} · {m.fromEmail} · {new Date(m.receivedAt).toLocaleString()}</p><p className="whitespace-pre-wrap break-words text-sm">{m.textBody}</p></li>)}</ol></article>}
     {nextCursor && <Button disabled={busy} variant="outline" onClick={() => run(() => load(nextCursor))}>More imported emails</Button>}
     {status?.hasOlder && <Button disabled={busy || !status.connected || !status.syncEnabled} variant="outline" onClick={() => sync(true)}>Import older emails</Button>}
   </section>;

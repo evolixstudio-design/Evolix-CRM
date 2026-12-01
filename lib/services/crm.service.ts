@@ -682,8 +682,9 @@ export async function getCrmLeadsList(filters: CrmLeadFilterOptions = {}) {
  */
 export async function createCrmLead(
   data: {
-    phone: string;
-    campaignId: string;
+    phone?: string | null;
+    email?: string | null;
+    campaignId?: string | null;
     name?: string | null;
     companyName?: string | null;
     alternatePhone?: string | null;
@@ -744,23 +745,25 @@ export async function createCrmLead(
   },
   actorUserId: string
 ) {
-  const dupCheck = await findDuplicateLeadByPhone(data.phone);
-  if (!dupCheck.isValid || !dupCheck.normalized?.e164) {
+  const dupCheck = data.phone ? await findDuplicateLeadByPhone(data.phone) : null;
+  if (dupCheck && (!dupCheck.isValid || !dupCheck.normalized?.e164)) {
     throw AppError.badRequest(dupCheck.error || "A valid phone number is required.");
   }
 
-  const campaign = await prisma.campaign.findUnique({ where: { id: data.campaignId } });
-  if (!campaign) {
+  const email = data.email?.trim().toLowerCase() || null;
+  if (!dupCheck?.normalized?.e164 && !email) throw AppError.badRequest("Enter a phone number or email address.");
+  const campaign = data.campaignId ? await prisma.campaign.findUnique({ where: { id: data.campaignId } }) : null;
+  if (data.campaignId && !campaign) {
     throw AppError.notFound("Selected marketing campaign not found.");
   }
 
-  if (dupCheck.existingLead) {
-    if (data.linkExistingToCampaign) {
+  if (dupCheck?.existingLead) {
+    if (data.linkExistingToCampaign && campaign) {
       await linkLeadToCampaign(dupCheck.existingLead.id, campaign.id, actorUserId);
       return { lead: dupCheck.existingLead, linkedExisting: true };
     }
     throw AppError.conflict(
-      `Duplicate contact detected: ${dupCheck.normalized.display} already exists as "${dupCheck.existingLead.name}". You can link them to this campaign instead.`
+      `This phone belongs to an existing contact. Open that contact or explicitly link its campaign.`
     );
   }
 
@@ -774,29 +777,32 @@ export async function createCrmLead(
   }
 
   const assignedToId = await resolveDefaultOwnerId(data.assignedToId);
-  const displayName = data.name?.trim() || data.companyName?.trim() || `Lead ${dupCheck.normalized.display}`;
+  const displayName = data.name?.trim() || data.companyName?.trim() || email || `Lead ${dupCheck?.normalized?.display}`;
   const stage = data.salesStage || SalesStage.NEW;
 
   const createdLead = await prisma.$transaction(async (tx) => {
+    const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { role: true, isActive: true } });
+    if (!actor?.isActive || actor.role !== "CO_FOUNDER") throw AppError.forbidden("Founder access is required.");
     const lead = await tx.lead.create({
       data: {
         name: displayName,
         companyName: data.companyName?.trim() || null,
-        phone: dupCheck.normalized!.e164,
-        phoneNormalized: dupCheck.normalized!.e164,
+        phone: dupCheck?.normalized?.e164 || null,
+        phoneNormalized: dupCheck?.normalized?.e164 || null,
+        email,
         alternatePhone: alternateNormalized,
         alternatePhoneNormalized: alternateNormalized,
         endClient: data.endClient || null,
         preferredContactWindow: data.preferredContactWindow || null,
-        source: campaign.platform.toLowerCase().includes("instagram")
+        source: !campaign ? LeadSource.OTHER : campaign.platform.toLowerCase().includes("instagram")
           ? LeadSource.INSTAGRAM
           : campaign.platform.toLowerCase().includes("google")
           ? LeadSource.GOOGLE
           : campaign.platform.toLowerCase().includes("whatsapp")
           ? LeadSource.WHATSAPP
           : LeadSource.FACEBOOK,
-        service: campaign.serviceCategory || campaign.name,
-        campaignId: campaign.id,
+        service: campaign?.serviceCategory || campaign?.name || null,
+        campaignId: campaign?.id || null,
         contactType: data.contactType || ContactType.SALES_PROSPECT,
         salesStage: stage,
         status: mapSalesStageToLegacyStatus(stage),
@@ -823,7 +829,7 @@ export async function createCrmLead(
       },
     });
 
-    await tx.campaignLead.create({
+    if (campaign) await tx.campaignLead.create({
       data: {
         campaignId: campaign.id,
         leadId: lead.id,
@@ -865,7 +871,7 @@ export async function createCrmLead(
             commercialModel: oppInput.billingModel || data.commercialModel || null,
             estimatedValue: oppInput.estimatedValue != null ? new Prisma.Decimal(oppInput.estimatedValue) : null,
             quotedValueInr: oppInput.quotedValueInr != null ? new Prisma.Decimal(oppInput.quotedValueInr) : null,
-            serviceType: ProjectServiceType.WEBSITE,
+            serviceType: ProjectServiceType.OTHER,
             status: OpportunityStatus.REQUIREMENTS,
             assignedToId: assignedToId || actorUserId,
             createdById: actorUserId,
@@ -929,7 +935,7 @@ export async function createCrmLead(
         leadId: lead.id,
         userId: actorUserId,
         type: LeadActivityType.NOTE,
-        content: `Lead created under campaign ${campaign.name}${data.requirement ? `: ${data.requirement}` : ""}.`,
+        content: `Lead created${campaign ? ` under campaign ${campaign.name}` : " manually"}${data.requirement ? `: ${data.requirement}` : ""}.`,
       },
     });
 
@@ -939,7 +945,7 @@ export async function createCrmLead(
           userId: assignedToId,
           type: NotificationType.LEAD_HIGH_PRIORITY,
           title: `High-Priority Lead: ${displayName}`,
-          message: `${dupCheck.normalized!.display} (${campaign.name})${data.requirement ? ` — ${data.requirement}` : ""}`,
+          message: `${displayName}${campaign ? ` (${campaign.name})` : ""}${data.requirement ? ` — ${data.requirement}` : ""}`,
           entityType: EntityType.LEAD,
           entityId: lead.id,
           actionUrl: `/leads?leadId=${lead.id}`,
@@ -1007,6 +1013,13 @@ export async function updateCrmLead(leadId: string, data: Record<string, any>, a
   if (!existing) throw AppError.notFound("Lead not found.");
 
   const updateData: Prisma.LeadUpdateInput = {};
+  if (data.email !== undefined) updateData.email = data.email;
+  if (data.phone !== undefined) {
+    const phone = data.phone ? normalizePhone(data.phone) : null;
+    if (phone && !phone.isValid) throw AppError.badRequest("Enter a valid phone number.");
+    updateData.phone = phone?.e164 || null;
+    updateData.phoneNormalized = phone?.e164 || null;
+  }
   if (data.name !== undefined) updateData.name = data.name;
   if (data.companyName !== undefined) updateData.companyName = data.companyName;
   if (data.endClient !== undefined) updateData.endClient = data.endClient;
@@ -1027,8 +1040,8 @@ export async function updateCrmLead(leadId: string, data: Record<string, any>, a
   if (data.assignedToId !== undefined) {
     updateData.assignedTo = data.assignedToId ? { connect: { id: data.assignedToId } } : { disconnect: true };
   }
-  if (data.campaignId !== undefined && data.campaignId) {
-    updateData.campaign = { connect: { id: data.campaignId } };
+  if (data.campaignId !== undefined) {
+    updateData.campaign = data.campaignId ? { connect: { id: data.campaignId } } : { disconnect: true };
   }
   if (data.lastContactDate !== undefined) {
     updateData.lastContactDate = data.lastContactDate ? new Date(`${data.lastContactDate}T09:00:00+05:30`) : null;
@@ -1072,6 +1085,13 @@ export async function updateCrmLead(leadId: string, data: Record<string, any>, a
   }
 
   return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"crm_lead_" + leadId}))`;
+    const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { role: true, isActive: true } });
+    if (!actor?.isActive || actor.role !== "CO_FOUNDER") throw AppError.forbidden("Founder access is required.");
+    const current = await tx.lead.findUniqueOrThrow({ where: { id: leadId }, select: { phone: true, email: true } });
+    if (!(data.phone !== undefined ? updateData.phone : current.phone) && !(data.email !== undefined ? data.email : current.email)) {
+      throw AppError.badRequest("Keep a phone number or email address for this contact.");
+    }
     const updated = await tx.lead.update({
       where: { id: leadId },
       data: updateData,

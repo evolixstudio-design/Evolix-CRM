@@ -31,6 +31,7 @@ export function CreateLeadModal({
 }: CreateLeadModalProps) {
   const [dialCode, setDialCode] = React.useState("+91");
   const [phoneInput, setPhoneInput] = React.useState("");
+  const [email, setEmail] = React.useState("");
   const [campaignId, setCampaignId] = React.useState("");
   const [name, setName] = React.useState("");
   const [companyName, setCompanyName] = React.useState("");
@@ -94,9 +95,6 @@ export function CreateLeadModal({
       );
       setAssignedToId(qusai ? qusai.id : owners[0].id);
     }
-    if (campaigns.length > 0 && !campaignId) {
-      setCampaignId(campaigns[0].id);
-    }
     if (serviceCatalogue.length === 0) {
       Promise.all([
         fetch("/api/settings/services").then((r) => r.json()).catch(() => null),
@@ -146,6 +144,7 @@ export function CreateLeadModal({
 
   const resetForm = () => {
     setPhoneInput("");
+    setEmail("");
     setName("");
     setCompanyName("");
     setContactType(ContactType.SALES_PROSPECT);
@@ -177,12 +176,12 @@ export function CreateLeadModal({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!phoneValidation.isValid || !phoneValidation.e164) {
+    if (phoneInput.trim() && (!phoneValidation.isValid || !phoneValidation.e164)) {
       setErrorMsg(phoneValidation.error || "Please enter a valid phone number.");
       return;
     }
-    if (!campaignId) {
-      setErrorMsg("Please select a campaign.");
+    if (!phoneInput.trim() && !email.trim()) {
+      setErrorMsg("Enter a phone number or email address.");
       return;
     }
 
@@ -217,8 +216,9 @@ export function CreateLeadModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: phoneValidation.e164,
-          campaignId,
+          phone: phoneInput.trim() ? phoneValidation.e164 : null,
+          email: email.trim() || null,
+          campaignId: campaignId || null,
           name: name.trim() || null,
           companyName: companyName.trim() || null,
           contactType,
@@ -302,10 +302,10 @@ export function CreateLeadModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412]">
           <div>
             <h2 className="text-sm font-bold text-stone-900 dark:text-white">
-              Add Campaign Lead
+              Add lead
             </h2>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              Only Phone / WhatsApp number and Campaign are required. Default owner: Qusai. No email required.
+              Enter a phone number or email. Add campaign and service details when relevant.
             </p>
           </div>
           <button
@@ -348,7 +348,7 @@ export function CreateLeadModal({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Phone / WhatsApp Number <span className="text-[#c2410c]">*</span>
+                Phone / WhatsApp number
               </label>
               <div className="flex rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
                 <select
@@ -365,7 +365,7 @@ export function CreateLeadModal({
                 </select>
                 <input
                   type="text"
-                  required
+                  aria-label="Phone / WhatsApp number"
                   placeholder="89790 53513"
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
@@ -383,18 +383,17 @@ export function CreateLeadModal({
 
             <div>
               <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                Campaign <span className="text-[#c2410c]">*</span>
+                Campaign (optional)
               </label>
               <div className="relative">
                 <Target className="w-3.5 h-3.5 absolute left-3 top-2.5 text-stone-400" />
                 <select
-                  required
                   value={campaignId}
                   onChange={(e) => setCampaignId(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-white"
                 >
-                  <option value="" disabled>
-                    Select campaign
+                  <option value="">
+                    Manual enquiry
                   </option>
                   {campaigns.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -405,6 +404,10 @@ export function CreateLeadModal({
               </div>
             </div>
           </div>
+
+          <label className="block font-semibold text-stone-700 dark:text-stone-300">Email address
+            <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 bg-white p-2 text-sm dark:border-stone-700 dark:bg-stone-900" />
+          </label>
 
           {/* Client / Business Name + Optional Company */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -898,7 +901,7 @@ export function CreateLeadModal({
               type="submit"
               variant="primary"
               size="sm"
-              disabled={isSubmitting || !phoneValidation.isValid || !campaignId || Boolean(duplicateLead)}
+              disabled={isSubmitting || (!phoneInput.trim() && !email.trim()) || (Boolean(phoneInput.trim()) && !phoneValidation.isValid) || Boolean(duplicateLead)}
             >
               {isSubmitting ? "Saving..." : "Create Lead"}
             </Button>

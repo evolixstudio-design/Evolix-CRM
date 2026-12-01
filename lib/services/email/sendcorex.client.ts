@@ -77,10 +77,14 @@ export class SendcorexClient {
     fromName?: string;
     replyTo?: string;
     idempotencyKey?: string;
+    isMarketing?: boolean;
+    scheduledAt?: string;
+    inReplyTo?: string;
   }): Promise<SendcorexSendSuccessResponse> {
     if (!this.isConfigured()) {
       throw new SendcorexAuthError("Sendcorex Developer API key is not configured in server environment (SENDCOREX_API_KEY).");
     }
+    if(params.inReplyTo)throw new SendcorexClientError('Use the native mailbox reply operation to preserve conversations.');
 
     const senderEmail = params.fromEmail || this.fromEmail;
     const senderName = params.fromName || this.senderName;
@@ -97,7 +101,9 @@ export class SendcorexClient {
       subject: params.subject,
       body: params.html,
       replyTo: z.email().parse(replyToAddress),
-      transactional: true,
+      transactional: !params.isMarketing,
+      ...(params.isMarketing?{unsubscribe:true}:{}),
+      ...(params.scheduledAt?{scheduled_at:z.string().datetime().parse(params.scheduledAt)}:{}),
     };
 
     let attempt = 0;
@@ -155,10 +161,10 @@ export class SendcorexClient {
 
         // Handle specific HTTP Status Codes
         const errorMessage = `Sendcorex rejected the request (HTTP ${response.status}).`;
-        const errorCode = responseJson?.error?.code || `HTTP_${response.status}`;
+        const errorCode = responseJson?.code || responseJson?.error?.code || `HTTP_${response.status}`;
 
         if (response.status === 401 || response.status === 403) {
-          throw new SendcorexAuthError(`Sendcorex authentication rejected: ${errorMessage}`);
+          throw new SendcorexClientError(errorMessage, response.status, errorCode, false);
         }
 
         if (response.status === 409) {
@@ -166,11 +172,10 @@ export class SendcorexClient {
         }
 
         if (response.status === 429) {
-          const error = new SendcorexRateLimitError();
+          const error = new SendcorexClientError(errorMessage, 429, errorCode, false);
           const seconds = Number(response.headers.get("retry-after") || "1");
           const delay = Number.isFinite(seconds) ? seconds * 1000 : 5000;
           Object.assign(error, { retryAfterMs: Math.max(0, delay) });
-          if (delay > 5000) error.isRetryable = false;
           throw error;
         }
 
@@ -204,7 +209,12 @@ export class SendcorexClient {
 
     throw lastError || new SendcorexClientError("Unknown Sendcorex communication failure");
   }
+  public async cancelScheduled(id:string):Promise<boolean>{
+    z.string().uuid().parse(id);if(!this.isConfigured())throw new SendcorexAuthError();
+    const response=await fetch(`https://mail.sendcorex.com/v3.0/${id}/cancel`,{method:'POST',headers:{Authorization:`Bearer ${this.apiKey.trim()}`,'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)});
+    if(!response.ok)return false;const data=await response.json();return data?.success===true&&data.code==='EMAIL_CANCELLED';
+  }
 }
 
 // Export singleton instance initialized from environment
-export const sendcorexClient = new SendcorexClient();
+export const sendcorexClient = new SendcorexClient({timeoutMs:5000,maxRetries:0});

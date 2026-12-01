@@ -1,0 +1,80 @@
+# Using the connected agency workflow
+
+This guide describes the implementation branch. Production deployment and owner acceptance are separate release steps.
+
+## Sales to delivery
+
+1. Create a lead with a phone number or an email address. Open its contact details to add or correct the email later. Campaign attribution is optional for manual enquiries.
+2. Prepare and send a quotation. A private acceptance link shares only that quotation version. The link expires and can be revoked from its history.
+3. After acceptance, select the service and required advance, then convert. Link the correct existing business explicitly, or create the business from this quotation. Conversion creates a planning project, its own onboarding checklist, phases, tasks and advance invoice draft. Repeated conversion returns the same records.
+4. Open the project. Record money **already received**, with its date, method and reference. Complete the required onboarding items, choose the owner and assign the team. Start delivery when readiness is satisfied. A founder can record a reasoned override.
+5. Employees open their assigned tasks, accept or decline the assignment, work on it and submit it for review. Founders review completion. Task progress updates its phase. Project files are available to assigned staff; business and financial attachments remain founder-only.
+6. Record delivery approval or obtain it through a private client approval link. Changing delivery tasks clears approval and makes older links unavailable; review the new work and issue a fresh link. Prepare the final invoice, record the remaining receipt, complete handover and close the project. Unfinished work, missing approval, incomplete handover or an uncleared balance prevents closure unless the applicable founder waiver is recorded.
+
+Client onboarding submissions are requests for review. They do not silently mark all required information as verified. Client and internal delays are recorded separately.
+
+For an older active project, use **Confirm reviewed workflow** after checking its agreement and existing receipts. Enter its agreed scope and required advance explicitly. This creates no payment, invoice or historical approval. Closed projects retain their history.
+
+## Returning clients
+
+Open a new request from the client's workspace and choose its path:
+
+- **Included scope:** add an included revision to the existing project. Reopening completed work clears delivery approval and handover completion for a fresh review.
+- **Change request:** obtain acceptance of the supplementary quotation before expanding the same project's value and delivery work.
+- **New project:** convert the accepted quotation into another planning project for the same business. Previous project onboarding and finances stay separate.
+- **Recurring service:** specify the monthly amount, billing frequency and duration. Accept its quotation, then activate the recurring contract. Due billing periods generate invoice drafts; future periods are not silently marked invoiced or paid.
+- **Support:** create the linked support request with its warranty or chargeable coverage.
+
+## Individual email
+
+Open **Email Studio → Compose**. Enter any valid recipient address, a subject and a message. A CRM relationship is optional. Marketing/cold outreach uses the marketing allowance and adds an unsubscribe link. Transactional correspondence is for requested service messages, such as invoices and project updates.
+
+Use **Save draft**, or **Review email → Send email**. **Sent and drafts** shows the recorded dispatch state. Provider acceptance means queued, not delivered. Delivery depends on verified provider notifications. An uncertain submission must be checked before sending another copy.
+
+Founders grant selected staff permission under **Sending settings**. Staff see their own individual correspondence. Private CRM linking, mailbox access and bulk approval remain founder controls.
+
+## Inbox and replies
+
+Open **Inbox** to sync the connected mailbox, or use manual refresh. Choose a message and **Open conversation** for its provider conversation. **Reply** preserves the original recipient and subject and uses the provider's native reply command. Start a new conversation if you need another recipient or subject.
+
+The mailbox reply API has no documented retry key. If its response is lost, the CRM records the outcome as uncertain and does not replay the reply automatically. Check the provider conversation before deciding what to send next.
+
+Shared addresses are not treated as proof that several businesses are one record. Ambiguous incoming correspondence stays unlinked for explicit review.
+
+## Outreach and bulk email
+
+1. Open **Outreach and bulk**, create a prospect list, select a CSV and map its columns.
+2. Preview valid rows, duplicates and errors. Import only the reviewed rows. Prospects remain separate from active leads until **Qualify as lead** is selected.
+3. Choose audience lists and exclusions, write the message, set the campaign allowance and optional schedule, then save a draft.
+4. Preview the audience and content. A founder approves that exact revision. Approval freezes its content and audience; launch remains a separate action.
+5. Launch, pause, resume or cancel using the campaign controls. Review each recipient's result. **More list members** and **More recipient results** reveal later pages.
+
+The application submits up to five recipients per recovery check. The existing daily check runs at 09:00 IST; **Check pending** provides another check. No continuous worker is promised. Scheduled acceptance is displayed as scheduled with the provider. A quota rejection waits for another allowance check. Recipient suppression is enforced at dispatch.
+
+Pause prevents new submissions. Provider-scheduled emails may still send until cancellation is confirmed. Use **Check pending** to continue checking cancellations, including after cancelling the campaign. Queued immediate emails cannot be recalled.
+
+Provider limits and owner settings bound sending. List size, per-request maximum, campaign allowance and remaining account allowance are separate values. Usage outside the CRM can also cause the provider to reject a submission.
+
+## Hosting and credentials
+
+Open the project → **Hosting & infrastructure**. Register its website or service, then add rows for frontend, backend, database, storage, repository or DNS. Record the provider, account, workspace, environment, dashboard, service identifier, technical owner, account owner, renewal payer, backup reference and handover responsibility.
+
+Create or link an account in **Credentials**. Metadata can be saved before a password/token is available. Save secrets through the encrypted secret panel. Explicit access grants and expiry control who can reveal them; project membership or an infrastructure link does not grant secret access. Reveal requires password confirmation and clears after the permitted display interval. Access history is available in the account.
+
+Mark hosting not applicable for a service that does not need it. Linked resources must be removed or reconciled before marking an existing hosted project not applicable.
+
+## Attendance and payroll
+
+Founders configure and approve the actual agency calendar, holidays, shifts, employee exceptions, employment dates, leave allowance and salary/proration rules before finalizing live payroll. Missing configuration blocks approval; it does not authorize a deduction.
+
+NFC retains the 60-minute paid lunch, 30-minute cumulative paid breaks, overtime after 22:00 IST and 06:00 workday boundary. Employees request corrections. Founders review missing punches, conflicts and shortfalls, and enter the reviewed paid minutes and deduction units with a reason. Original punches remain available.
+
+Choose the payroll month/year. Review overtime minutes and its explicit hourly rate. Approved overtime may be allocated against reviewed shortfall through **Use approved overtime against reviewed shortfall**. That allocation is removed from overtime pay, so it is not paid twice. Unlocked allocations can be cancelled with an audit reason.
+
+Generate a draft, review it, approve it and lock it. Record payment only after money has actually been paid. The payment creates one linked finance expense, including on retries. The payslip and expense link to one another. Locked history cannot be recalculated or edited; approved corrections go into a later period.
+
+Employees can view only their permitted payslips. Salary settings, approval and payment recording remain founder controls. A shadow calculation cannot record payments.
+
+## Release acceptance
+
+Synthetic service regressions and selected browser journeys are recorded in `CONNECTED_AGENCY_IMPLEMENTATION.md`. They do not certify every historical record, every device or every legacy screen. Live mailbox delivery, physical NFC acceptance and actual payroll configuration require owner acceptance in the intended environment. WhatsApp and Ollama retain their separately reported readiness.

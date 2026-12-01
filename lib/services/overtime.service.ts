@@ -1,3 +1,6 @@
+import {monthAttendanceEvidence,assertPayrollDateMutable} from "./work-calendar.service";
+import {workflowActor} from "./project-workflow.service";
+import {z} from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
@@ -16,7 +19,7 @@ export interface OvertimeItem {
   endTime: string | null;
   durationMinutes: number | null;
   verifiedMinutes: number | null;
-  hourlyRate: number;
+  hourlyRate: number | null;
   totalPay: number | null;
   approvalStatus: OvertimeApprovalStatus;
   approvedById?: string | null;
@@ -52,7 +55,7 @@ export function formatOvertimeEntry(entry: any): OvertimeItem {
   const computedMins = isOngoing
     ? Math.max(0, Math.floor((now.getTime() - new Date(entry.startTime).getTime()) / 60000))
     : (entry.durationMins || 0);
-  const rate = entry.hourlyRate != null ? Number(entry.hourlyRate) : 0;
+  const rate = entry.hourlyRate != null ? Number(entry.hourlyRate) : null;
   return {
     id: entry.id,
     userId: entry.userId,
@@ -126,6 +129,7 @@ export async function reviewOvertimeEntry(
   input: {
     status: OvertimeApprovalStatus;
     verifiedMinutes?: number;
+    hourlyRate?: string;
     notes?: string;
   }
 ): Promise<OvertimeItem> {
@@ -139,28 +143,22 @@ export async function reviewOvertimeEntry(
     throw AppError.notFound("Overtime entry not found.");
   }
 
-  const durationMins = input.verifiedMinutes ?? existing.durationMins ?? 0;
-  const rate = Number(existing.hourlyRate);
-  const overtimePay = new Prisma.Decimal((durationMins / 60) * rate).toDecimalPlaces(2);
-
-  const updated = await prisma.overtimeEntry.update({
-    where: { id },
-    data: {
-      approvalStatus: input.status,
-      durationMins,
-      overtimePay: input.status === OvertimeApprovalStatus.APPROVED ? overtimePay : new Prisma.Decimal(0),
-      approvedById: actor.id,
-      approvedAt: new Date(),
-      notes: input.notes
-        ? `${existing.notes ? existing.notes + " | " : ""}[Review by ${actor.name}: ${input.notes}]`
-        : existing.notes,
-    },
-    include: {
-      user: { select: { id: true, name: true, email: true } },
-      approvedBy: { select: { id: true, name: true } },
-    },
-  });
-
+  z.object({status:z.enum(['APPROVED','REJECTED']),verifiedMinutes:z.number().int().min(0).max(960).optional(),hourlyRate:z.string().regex(/^\d{1,6}(\.\d{1,2})?$/).optional(),notes:z.string().trim().min(10).max(2000)}).strict().parse(input);
+  const updated=await prisma.$transaction(async tx=>{
+    await workflowActor(tx,actor.id,true);await assertPayrollDateMutable(tx,existing.date);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'evolix_attendance_'+existing.userId}))`;
+    const current=await tx.overtimeEntry.findUniqueOrThrow({where:{id}});
+    if(!current.endTime)throw AppError.conflict('Overtime requires a closed interval.');
+    const rate=input.hourlyRate!==undefined?new Prisma.Decimal(input.hourlyRate):current.hourlyRate;
+    if(input.status==='APPROVED'&&rate===null)throw AppError.conflict('Enter an hourly rate before approving overtime.');
+    if(current.creditedToBacklogMins>0)throw AppError.conflict('This overtime is allocated to backlog. Cancel the unlocked allocation before changing it.');
+    const durationMins=input.verifiedMinutes??current.durationMins;
+    if(durationMins>Math.floor((current.endTime.getTime()-current.startTime.getTime())/60000))throw AppError.badRequest('Verified overtime cannot exceed the recorded interval.');
+    const overtimePay=new Prisma.Decimal(durationMins).mul(rate||0).div(60).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_EVEN);
+    const saved=await tx.overtimeEntry.update({where:{id},data:{approvalStatus:input.status,durationMins,hourlyRate:rate,overtimePay:input.status==='APPROVED'?overtimePay:0,approvedById:actor.id,approvedAt:new Date(),notes:input.notes},include:{user:{select:{id:true,name:true,email:true}},approvedBy:{select:{id:true,name:true}}}});
+    await tx.activityLog.create({data:{userId:actor.id,action:'ATTENDANCE_STATUS_CHANGED',entityType:'ATTENDANCE',entityId:current.attendanceId,metadata:{operation:'OVERTIME_REVIEW',overtimeId:id,status:input.status,verifiedMinutes:durationMins,hourlyRate:rate?.toString()||null,reason:input.notes}}});
+    return saved;
+  },{timeout:20000});
   return formatOvertimeEntry(updated);
 }
 
@@ -185,6 +183,7 @@ export async function getAttendanceBacklog(
   approvedOvertimeHours: number;
   adjustedOffsetHours: number;
   netShortfallHours: number;
+  adjustments: {id:string;offsetMinutes:number;amount:string;reason:string;cancelled:boolean}[];
 }> {
   if (user.role !== "CO_FOUNDER" && user.id !== userId) {
     throw AppError.forbidden("Access denied.");
@@ -199,59 +198,16 @@ export async function getAttendanceBacklog(
     throw AppError.notFound("User not found.");
   }
 
-  const startDate = new Date(Date.UTC(year, month - 1, 1));
-  const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-
-  // Fetch attendance records for the month
-  const attendanceRecords = await prisma.attendance.findMany({
-    where: {
-      userId,
-      date: { gte: startDate, lte: endDate },
-    },
-  });
-
-  const presentDays = attendanceRecords.filter((a) => a.status === "PRESENT").length;
-  const halfDays = attendanceRecords.filter((a) => a.status === "HALF_DAY").length;
-  const leaveDays = attendanceRecords.filter((a) => a.status === "LEAVE").length;
-
-  // Working day baseline (e.g. 26 working days standard)
-  const requiredDays = 26;
-  const effectiveDaysWorked = presentDays + halfDays * 0.5 + leaveDays;
-  const unpaidAbsenceDays = Math.max(0, requiredDays - effectiveDaysWorked);
-  const shortfallHours = unpaidAbsenceDays * 8;
-
-  // Fetch approved overtime entries for the month
-  const approvedOtEntries = await prisma.overtimeEntry.findMany({
-    where: {
-      userId,
-      date: { gte: startDate, lte: endDate },
-      approvalStatus: OvertimeApprovalStatus.APPROVED,
-    },
-  });
-
-  const approvedOvertimeMins = approvedOtEntries.reduce(
-    (acc, curr) => acc + (curr.durationMins || 0),
-    0
-  );
-  const approvedOvertimeHours = Math.round((approvedOvertimeMins / 60) * 10) / 10;
-
-  // Fetch already approved backlog adjustments for this month
-  const existingAdjustments = await prisma.attendanceBacklogAdjustment.findMany({
-    where: {
-      userId,
-      month,
-      year,
-      approvedById: { not: null },
-    },
-  });
-
-  const adjustedOffsetHours = existingAdjustments.reduce(
-    (acc, curr) => acc + curr.creditedMinutes / 60,
-    0
-  );
-
-  const netShortfallHours = Math.max(0, shortfallHours - adjustedOffsetHours);
-
+  const evidence=await monthAttendanceEvidence(month,year,prisma,userId);const recon=evidence.reconciliations[0];
+  if(!recon)throw AppError.notFound('Employee not found.');
+  const requiredDays=recon.workingDaysInMonth,presentDays=recon.presentDays,halfDays=recon.halfDays,unpaidAbsenceDays=recon.unpaidLeaveDays;
+  const shortfallMinutes=recon.days.filter(d=>d.employed&&d.working&&d.reviewed&&d.deductionUnits>0).reduce((sum,d)=>sum+d.shortfallMinutes,0);
+  const shortfallHours=shortfallMinutes/60;
+  const approvedOtEntries=await prisma.overtimeEntry.findMany({where:{userId,date:{gte:evidence.periodStart,lte:evidence.periodEnd},approvalStatus:'APPROVED'}});
+  const approvedOvertimeHours=approvedOtEntries.reduce((sum,o)=>sum+Math.max(0,o.durationMins-o.creditedToBacklogMins),0)/60;
+  const adjustments=await prisma.attendanceBacklogAdjustment.findMany({where:{userId,month,year,isCancelled:false,approvedById:{not:null}}});
+  const adjustedOffsetHours=adjustments.reduce((sum,a)=>sum+a.creditedMinutes,0)/60;
+  const netShortfallHours=Math.max(0,shortfallHours-adjustedOffsetHours);
   return {
     userId,
     userName: targetUser.name,
@@ -265,7 +221,31 @@ export async function getAttendanceBacklog(
     approvedOvertimeHours,
     adjustedOffsetHours,
     netShortfallHours,
+    adjustments: adjustments.map(a=>({id:a.id,offsetMinutes:a.creditedMinutes,amount:a.adjustedDeduction.toFixed(2),reason:a.reason,cancelled:a.isCancelled})),
   };
+}
+
+export async function cancelBacklogAdjustment(actor:AuthUser,id:string,reason:string) {
+  z.object({id:z.string().uuid(),reason:z.string().trim().min(10).max(2000)}).parse({id,reason});
+  const reference=await prisma.attendanceBacklogAdjustment.findUnique({where:{id}});
+  if(!reference)throw AppError.notFound('Backlog adjustment not found.');
+  return prisma.$transaction(async tx=>{
+    await workflowActor(tx,actor.id,true);
+    await assertPayrollDateMutable(tx,new Date(`${reference.year}-${String(reference.month).padStart(2,'0')}-01T12:00:00+05:30`));
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'evolix_attendance_'+reference.userId}))`;
+    const current=await tx.attendanceBacklogAdjustment.findUniqueOrThrow({where:{id}});
+    if(current.isCancelled)return {id,cancelled:true};
+    const allocations=z.array(z.object({overtimeId:z.string().uuid(),minutes:z.number().int().positive()})).parse(current.allocations);
+    if(allocations.reduce((sum,a)=>sum+a.minutes,0)!==current.creditedMinutes)throw AppError.conflict('Allocation history requires reconciliation before cancellation.');
+    for(const allocation of allocations){
+      const overtime=await tx.overtimeEntry.findUnique({where:{id:allocation.overtimeId}});
+      if(!overtime||overtime.userId!==current.userId||overtime.creditedToBacklogMins<allocation.minutes)throw AppError.conflict('Overtime allocation changed. Refresh before cancelling.');
+      await tx.overtimeEntry.update({where:{id:overtime.id},data:{creditedToBacklogMins:{decrement:allocation.minutes}}});
+    }
+    await tx.attendanceBacklogAdjustment.update({where:{id},data:{isCancelled:true}});
+    await tx.activityLog.create({data:{userId:actor.id,action:'ATTENDANCE_STATUS_CHANGED',entityType:'ATTENDANCE',entityId:id,metadata:{operation:'BACKLOG_OFFSET_CANCELLED',userId:current.userId,reason,creditedMinutes:current.creditedMinutes}}});
+    return {id,cancelled:true};
+  },{timeout:20000});
 }
 
 /**
@@ -278,47 +258,29 @@ export async function createBacklogAdjustment(
     userId: string;
     month: number;
     year: number;
-    offsetHours: number;
+    offsetHours?: number;
+    offsetMinutes?: number;
     hourlyRate?: number;
     notes: string;
   }
 ): Promise<BacklogAdjustmentItem> {
   await requireCoFounder(actor);
 
-  const backlog = await getAttendanceBacklog(actor, input.userId, input.month, input.year);
-
-  if (input.offsetHours > backlog.approvedOvertimeHours) {
-    throw AppError.badRequest(
-      `Cannot offset ${input.offsetHours} hours. Only ${backlog.approvedOvertimeHours} approved overtime hours are available.`
-    );
-  }
-
-  const backlogMinutes = Math.round(backlog.shortfallHours * 60);
-  const creditedMinutes = Math.round(input.offsetHours * 60);
-  const remainingBacklogMins = Math.max(0, backlogMinutes - creditedMinutes);
-  const rate = input.hourlyRate ?? 250;
-  const adjustedDeduction = new Prisma.Decimal((creditedMinutes / 60) * rate).toDecimalPlaces(2);
-
-  const adjustment = await prisma.attendanceBacklogAdjustment.create({
-    data: {
-      userId: input.userId,
-      month: input.month,
-      year: input.year,
-      backlogMinutes,
-      creditedMinutes,
-      remainingBacklogMins,
-      hourlyRate: new Prisma.Decimal(rate),
-      adjustedDeduction,
-      reason: input.notes.trim(),
-      approvedById: actor.id,
-      approvedAt: new Date(),
-    },
-    include: {
-      user: { select: { id: true, name: true } },
-      approvedBy: { select: { id: true, name: true } },
-    },
-  });
-
+  z.object({userId:z.string().uuid(),month:z.number().int().min(1).max(12),year:z.number().int().min(2020).max(2050),offsetHours:z.number().positive().max(744).optional(),offsetMinutes:z.number().int().positive().max(44640).optional(),hourlyRate:z.number().nonnegative().max(999999),notes:z.string().trim().min(10).max(2000)}).strict().refine(v=>(v.offsetHours===undefined)!==(v.offsetMinutes===undefined),'Provide offset minutes or hours.').parse(input);
+  const adjustment=await prisma.$transaction(async tx=>{
+    await workflowActor(tx,actor.id,true);await assertPayrollDateMutable(tx,new Date(`${input.year}-${String(input.month).padStart(2,'0')}-01T12:00:00+05:30`));
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'evolix_attendance_'+input.userId}))`;
+    const evidence=await monthAttendanceEvidence(input.month,input.year,tx,input.userId);const recon=evidence.reconciliations[0];if(!recon)throw AppError.notFound('Employee not found.');
+    if(recon.unresolvedExceptions.length)throw AppError.conflict('Resolve attendance and calendar exceptions before approving backlog offsets.');
+    const backlogMinutes=recon.days.filter(d=>d.employed&&d.working&&d.reviewed&&d.deductionUnits>0).reduce((sum,d)=>sum+d.shortfallMinutes,0);
+    const prior=await tx.attendanceBacklogAdjustment.aggregate({where:{userId:input.userId,month:input.month,year:input.year,isCancelled:false,approvedById:{not:null}},_sum:{creditedMinutes:true}});
+    const creditedMinutes=input.offsetMinutes??new Prisma.Decimal(input.offsetHours!).mul(60).toNumber();if(!Number.isInteger(creditedMinutes)||creditedMinutes>backlogMinutes-(prior._sum.creditedMinutes||0))throw AppError.badRequest('Offset must be whole minutes within the remaining reviewed shortfall.');
+    const overtime=await tx.overtimeEntry.findMany({where:{userId:input.userId,date:{gte:evidence.periodStart,lte:evidence.periodEnd},approvalStatus:'APPROVED',endTime:{not:null}},orderBy:{id:'asc'}});let remaining=creditedMinutes;const allocations:{overtimeId:string;minutes:number}[]=[];
+    for(const o of overtime){const used=Math.min(remaining,Math.max(0,o.durationMins-o.creditedToBacklogMins));if(!used)continue;await tx.overtimeEntry.update({where:{id:o.id},data:{creditedToBacklogMins:{increment:used}}});allocations.push({overtimeId:o.id,minutes:used});remaining-=used;if(!remaining)break}
+    if(remaining)throw AppError.conflict('Not enough unallocated approved overtime remains.');
+    const rate=new Prisma.Decimal(input.hourlyRate!);const adjustedDeduction=new Prisma.Decimal(creditedMinutes).mul(rate).div(60).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_EVEN);
+    return tx.attendanceBacklogAdjustment.create({data:{userId:input.userId,month:input.month,year:input.year,backlogMinutes,creditedMinutes,remainingBacklogMins:Math.max(0,backlogMinutes-(prior._sum.creditedMinutes||0)-creditedMinutes),hourlyRate:rate,adjustedDeduction,allocations,reason:input.notes.trim(),approvedById:actor.id,approvedAt:new Date()},include:{user:{select:{id:true,name:true}},approvedBy:{select:{id:true,name:true}}}});
+  },{timeout:30000});
   return {
     id: adjustment.id,
     userId: adjustment.userId,

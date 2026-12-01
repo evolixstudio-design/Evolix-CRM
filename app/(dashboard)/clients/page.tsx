@@ -20,6 +20,7 @@ import { WhatsAppMessageModal } from "@/components/communications/whatsapp-messa
 import { ClientItem } from "@/types/client";
 
 export default function ClientsPage() {
+  React.useEffect(()=>{const id=new URLSearchParams(location.search).get('clientId');if(!id)return;const c=new AbortController();fetch('/api/clients/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open client.');setSelectedClientProfile(j.data);setIsProfileOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[]);
   const [clients, setClients] = React.useState<ClientItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);

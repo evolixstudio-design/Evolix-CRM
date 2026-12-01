@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import {workflowActor} from './project-workflow.service';
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
@@ -56,6 +57,7 @@ export async function listCredentials(user: AuthUser, query: CredentialQueryInpu
     where.authorizedUsers = {
       some: {
         userId: user.id,
+        OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}],
       },
     };
   }
@@ -283,7 +285,7 @@ export async function getCredentialById(user: AuthUser, id: string) {
   // Employee guard: must be explicitly authorized
   if (user.role === "EMPLOYEE") {
     const isAuthorized = credential.authorizedUsers.some(
-      (m) => m.userId === user.id
+      (m) => m.userId === user.id && (!m.expiresAt||m.expiresAt>new Date())
     );
     if (!isAuthorized) {
       throw AppError.forbidden("Access denied: You are not authorized to view this credential.");
@@ -329,6 +331,7 @@ export async function createCredential(user: AuthUser, data: CredentialCreateInp
   }
 
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
     const credential = await tx.credentialRegistry.create({
       data: {
         accountTitle: data.accountTitle,
@@ -447,7 +450,7 @@ export async function updateCredential(
     containsRawSecret(data.accountOwner)
   ) {
     throw AppError.badRequest(
-      "Security violation: Plaintext passwords or secrets are strictly forbidden. Use an external vault reference."
+      "Put passwords or tokens in the encrypted secret panel after saving account details."
     );
   }
 
@@ -460,6 +463,7 @@ export async function updateCredential(
   }
 
   return await prisma.$transaction(async (tx) => {
+    await workflowActor(tx,user.id,true);
     const updateData: Prisma.CredentialRegistryUpdateInput = {};
 
     if (data.accountTitle !== undefined) updateData.accountTitle = data.accountTitle;
@@ -619,7 +623,7 @@ export async function archiveCredential(user: AuthUser, id: string) {
 export async function grantCredentialAccess(
   user: AuthUser,
   credentialId: string,
-  grant: { userId: string; role?: string; notes?: string | null }
+  grant: { userId: string; role?: string; notes?: string | null;expiresAt?:string|null }
 ) {
   await requireCoFounder(user);
 
@@ -646,7 +650,10 @@ export async function grantCredentialAccess(
     );
   }
 
-  const member = await prisma.credentialAccessMember.upsert({
+  return prisma.$transaction(async tx=>{
+    await workflowActor(tx,user.id,true);
+    const currentTarget=await tx.user.findUnique({where:{id:grant.userId},select:{isActive:true,role:true}});if(!currentTarget?.isActive||currentTarget.role!=="EMPLOYEE")throw AppError.forbidden("Choose an active employee for a scoped grant.");
+    const member = await tx.credentialAccessMember.upsert({
     where: {
       credentialId_userId: {
         credentialId,
@@ -657,11 +664,13 @@ export async function grantCredentialAccess(
       credentialId,
       userId: grant.userId,
       role: grant.role || "VIEWER",
+      expiresAt:grant.expiresAt?new Date(grant.expiresAt):null,
       grantedById: user.id,
       notes: grant.notes || null,
     },
     update: {
       role: grant.role || "VIEWER",
+      expiresAt:grant.expiresAt?new Date(grant.expiresAt):null,
       notes: grant.notes || null,
       grantedById: user.id,
     },
@@ -677,7 +686,7 @@ export async function grantCredentialAccess(
     },
   });
 
-  await prisma.activityLog.create({
+  await tx.activityLog.create({
     data: {
       userId: user.id,
       action: ActivityAction.CREDENTIAL_ACCESS_GRANTED,
@@ -690,7 +699,8 @@ export async function grantCredentialAccess(
     },
   });
 
-  return member;
+    return member;
+  },{timeout:20000});
 }
 
 /**
@@ -703,14 +713,16 @@ export async function revokeCredentialAccess(
 ) {
   await requireCoFounder(user);
 
-  await prisma.credentialAccessMember.deleteMany({
+  await prisma.$transaction(async tx=>{
+    await workflowActor(tx,user.id,true);
+  await tx.credentialAccessMember.deleteMany({
     where: {
       credentialId,
       userId: targetUserId,
     },
   });
 
-  await prisma.activityLog.create({
+  await tx.activityLog.create({
     data: {
       userId: user.id,
       action: ActivityAction.CREDENTIAL_ACCESS_REVOKED,
@@ -722,5 +734,6 @@ export async function revokeCredentialAccess(
     },
   });
 
+  },{timeout:20000});
   return { success: true, message: "Access revoked successfully." };
 }

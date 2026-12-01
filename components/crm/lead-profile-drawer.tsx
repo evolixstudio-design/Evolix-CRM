@@ -56,6 +56,15 @@ export function LeadProfileDrawer({
   const [isLoading, setIsLoading] = React.useState(false);
   const [profileError, setProfileError] = React.useState<string | null>(null);
   const [emailOpen, setEmailOpen] = React.useState(false);
+  const [contactOpen, setContactOpen] = React.useState(false);
+  const [contactEmail, setContactEmail] = React.useState("");
+  const [contactPhone, setContactPhone] = React.useState("");
+  const [composeAfterContact, setComposeAfterContact] = React.useState(false);
+  const [contactBusy, setContactBusy] = React.useState(false);
+  const [contactError, setContactError] = React.useState<string | null>(null);
+  const activeContact=React.useRef(leadId);activeContact.current=leadId;
+  const contactRequest=React.useRef<AbortController|null>(null);
+  React.useEffect(()=>{setContactBusy(false);return()=>{contactRequest.current?.abort()}},[leadId,isOpen]);
   const request = React.useRef<AbortController | null>(null);
   const dialog = React.useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = React.useState<
@@ -135,6 +144,7 @@ export function LeadProfileDrawer({
     if (isOpen && leadId) {
       setLead(null);
       setEmailOpen(false);
+      setContactOpen(false); setContactError(null); setComposeAfterContact(false);
       setActiveTab("overview");
       fetchProfile(leadId);
     } else setLead(null);
@@ -363,7 +373,12 @@ export function LeadProfileDrawer({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2.5 mt-2.5">
-                  <Button size="sm" variant="outline" disabled={!lead?.email || isLoading} onClick={() => setEmailOpen(true)}><Mail className="h-3.5 w-3.5 mr-1" />Send Email</Button>
+                  <Button size="sm" variant="outline" disabled={!lead || isLoading} onClick={() => {
+                    if (lead?.email) setEmailOpen(true);
+                    else { setContactEmail(""); setContactPhone(lead?.phone || ""); setContactError(null); setComposeAfterContact(true); setContactOpen(true); }
+                  }}><Mail className="h-3.5 w-3.5 mr-1" />{lead?.email ? "Send Email" : "Add email"}</Button>
+                  <Button size="sm" variant="ghost" disabled={!lead || isLoading} onClick={() => { setContactEmail(lead?.email || ""); setContactPhone(lead?.phone || ""); setContactError(null); setComposeAfterContact(false); setContactOpen(!contactOpen); }}>Edit contact</Button>
+                  {lead?.email && <span className="break-all text-xs text-stone-600 dark:text-stone-300">{lead.email}</span>}
                   <span className="font-mono text-xs font-bold text-stone-900 dark:text-white">
                     {lead?.phoneDisplay || lead?.phone || "No phone"}
                   </span>
@@ -415,6 +430,25 @@ export function LeadProfileDrawer({
               </button>
             </div>
 
+            {contactOpen && <form aria-label="Edit contact" className="space-y-2 rounded-lg border border-stone-200 p-3 dark:border-stone-700" onSubmit={async event => {
+              event.preventDefault(); if (!lead || contactBusy) return;
+              const savedLeadId=lead.id;const controller=new AbortController();contactRequest.current=controller;
+              setContactBusy(true); setContactError(null);
+              try {
+                const response = await fetch(`/api/crm/leads/${savedLeadId}`, { method: "PATCH",signal:controller.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: contactEmail.trim() || null, phone: contactPhone.trim() || null }) });
+                const json = await response.json();
+                if (!response.ok || !json.success) throw new Error(json.error?.message || "Contact could not be saved. Please retry.");
+                if(controller.signal.aborted||activeContact.current!==savedLeadId)return;
+                await fetchProfile(savedLeadId); onLeadUpdated(); setContactOpen(false);
+                if (composeAfterContact && contactEmail.trim()) setEmailOpen(true);
+              } catch (error) { if(!controller.signal.aborted&&activeContact.current===savedLeadId)setContactError(error instanceof Error ? error.message : "Contact could not be saved."); }
+              finally { if(activeContact.current===savedLeadId)setContactBusy(false); }
+            }}>
+              <label className="block text-xs">Email address<input type="email" value={contactEmail} onChange={event => setContactEmail(event.target.value)} required={composeAfterContact} className="mt-1 block w-full rounded border bg-transparent p-2 text-sm" /></label>
+              <label className="block text-xs">Phone number<input type="tel" value={contactPhone} onChange={event => setContactPhone(event.target.value)} className="mt-1 block w-full rounded border bg-transparent p-2 text-sm" /></label>
+              {contactError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{contactError}</p>}
+              <div className="flex gap-2"><Button size="sm" disabled={contactBusy} type="submit">{contactBusy ? "Saving…" : composeAfterContact ? "Save and compose" : "Save contact"}</Button><Button size="sm" type="button" variant="ghost" disabled={contactBusy} onClick={() => setContactOpen(false)}>Cancel</Button></div>
+            </form>}
             {/* Tabs */}
             <div className="flex items-center gap-1 overflow-x-auto text-[11px] pt-1">
               {[

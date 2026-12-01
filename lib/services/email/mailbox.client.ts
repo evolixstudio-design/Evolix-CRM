@@ -28,7 +28,7 @@ async function request(path: "/v1" | "/v1/token/refresh", body: unknown, token?:
   } catch (error) { if (error instanceof MailboxProviderError) throw error; throw new MailboxProviderError("PROVIDER_ERROR"); }
 }
 
-export async function mailboxCommand(token: string, command: "whoami" | "list_messages" | "get_messages" | "search", args: Record<string, unknown> = {}): Promise<unknown> {
+export async function mailboxCommand(token: string, command: "whoami" | "list_messages" | "get_messages" | "search" | "reply" | "get_thread", args: Record<string, unknown> = {}): Promise<unknown> {
   const result = await request("/v1", { commands: [{ command, args }] }, token);
   const entry = result.results?.[0];
   if (!entry || entry.type !== "SUCCESS") throw new MailboxProviderError(entry?.code === "TOKEN_EXPIRED" ? "TOKEN_EXPIRED" : "PROVIDER_ERROR");

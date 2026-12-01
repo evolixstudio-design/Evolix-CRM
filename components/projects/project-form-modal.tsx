@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {LookupSelect,LookupMultiSelect} from "@/components/ui/lookup-select";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -67,10 +68,10 @@ export function ProjectFormModal({
       setSelectedMemberIds((project.members || []).map((m) => m.userId));
       setNotes(project.notes || "");
     } else {
-      setClientId(clients[0]?.id || "");
+      setClientId("");
       setName("");
       setDescription("");
-      setServiceType(ProjectServiceType.WEBSITE);
+      setServiceType(ProjectServiceType.OTHER);
       setStatus(ProjectStatus.PLANNING);
       setPriority(ProjectPriority.MEDIUM);
       setStartDate("");
@@ -80,20 +81,15 @@ export function ProjectFormModal({
       setPaymentStatus(PaymentStatus.UNPAID);
       setContractType("FIXED_PRICE");
       setDuration("");
-      setOwnerId(teamMembers[0]?.id || "");
+      setOwnerId("");
       setSelectedMemberIds([]);
       setNotes("");
     }
-  }, [project, isOpen, clients, teamMembers]);
-
-  const toggleMemberSelection = (userId: string) => {
-    setSelectedMemberIds((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    );
-  };
+  }, [project, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(!clientId||!ownerId)return;
     const payload = {
       clientId,
       name,
@@ -124,12 +120,7 @@ export function ProjectFormModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-6">
         {!isEditing && (
-          <Select
-            label="Client *"
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
-            options={clients.map((c) => ({ label: c.name, value: c.id }))}
-          />
+          <LookupSelect kind="clients" label="Client *" optional={false} value={clientId} onChange={setClientId} initialLabel={project?.client.name}/>
         )}
 
         <Input
@@ -157,12 +148,7 @@ export function ProjectFormModal({
             ]}
           />
 
-          <Select
-            label="Team Leader (Co-Founder) *"
-            value={ownerId}
-            onChange={(e) => setOwnerId(e.target.value)}
-            options={teamMembers.map((m) => ({ label: m.name, value: m.id }))}
-          />
+          <LookupSelect kind="team" label="Project owner *" value={ownerId} onChange={setOwnerId} initialLabel={project?.owner?.name}/>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -269,36 +255,13 @@ export function ProjectFormModal({
           />
         </div>
 
-        {/* Team Members Assignment */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-stone-700">Assign Team Members</label>
-          <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2.5 border border-[#ede8df] rounded-xl bg-[#faf8f5]">
-            {teamMembers.map((member) => {
-              const isSelected = selectedMemberIds.includes(member.id);
-              return (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => toggleMemberSelection(member.id)}
-                  className={`text-xs px-3 py-1 rounded-xl border font-medium transition-all ${
-                    isSelected
-                      ? "bg-[#c2410c] text-white border-[#c2410c] shadow-xs"
-                      : "bg-white text-stone-700 border-[#ede8df] hover:border-[#fed7aa]"
-                  }`}
-                >
-                  {isSelected ? "✓ " : "+ "}
-                  {member.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <LookupMultiSelect kind="team" label="Assign team members" values={selectedMemberIds} onChange={setSelectedMemberIds} initial={project?.members.map(m=>({id:m.userId,label:m.user.name}))}/>
 
         <div className="flex items-center justify-end space-x-3 pt-4 border-t border-[#ede8df]">
           <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isLoading} className="rounded-xl border-[#ede8df]">
             Cancel
           </Button>
-          <Button variant="primary" size="sm" type="submit" disabled={isLoading} className="rounded-xl">
+          <Button variant="primary" size="sm" type="submit" disabled={isLoading||!clientId||!ownerId} className="rounded-xl">
             {isLoading ? "Saving..." : isEditing ? "Save Changes" : "Create Project"}
           </Button>
         </div>

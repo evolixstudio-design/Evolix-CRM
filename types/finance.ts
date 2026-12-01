@@ -46,6 +46,7 @@ export interface PaymentItem {
 }
 
 export interface ExpenseItem {
+  payrollPayslipId?: string | null;
   id: string;
   description: string;
   category: string;

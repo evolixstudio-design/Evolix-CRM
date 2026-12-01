@@ -1,3 +1,4 @@
+import {assertSameOrigin} from "@/lib/http/same-origin";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { handleApiError, AppError } from "@/lib/errors";
@@ -17,12 +18,14 @@ export async function POST(
 
     let customUrl: string | undefined = undefined;
     try {
-      const body = await req.json();
+      assertSameOrigin(req);
+    const body = await req.json();
       if (body?.url) customUrl = String(body.url);
     } catch {
       // Body may be empty, defaults to stored site URL
     }
 
+    assertSameOrigin(req);
     const result = await pingSiteHealth(user, (await params).id, customUrl);
 
     return NextResponse.json({

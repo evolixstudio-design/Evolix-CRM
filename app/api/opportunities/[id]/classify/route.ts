@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireCoFounder } from "@/lib/permissions";
+import {opportunityClassificationSchema} from "@/lib/validation/opportunity";
 import { classifyOpportunity } from "@/lib/services/opportunity.service";
+import {assertSameOrigin} from "@/lib/http/same-origin";
+import {readBoundedJson} from "@/lib/http/read-bounded-json";
 import { handleApiError } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -8,29 +11,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireCoFounder();
-    const body = await req.json();
-
-    if (!body.classification) {
-      return NextResponse.json(
-        { success: false, error: "Classification is required" },
-        { status: 400 }
-      );
-    }
-
-    const result = await classifyOpportunity(
-      (await params).id,
-      {
-        classification: body.classification,
-        additionalAmount: body.additionalAmount !== undefined ? Number(body.additionalAmount) : undefined,
-        additionalDays: body.additionalDays !== undefined ? Number(body.additionalDays) : undefined,
-        reason: body.reason,
-        coverage: body.coverage,
-        monthlyAmount: body.monthlyAmount !== undefined ? Number(body.monthlyAmount) : undefined,
-        billingFrequency: body.billingFrequency,
-        durationMonths: body.durationMonths !== undefined ? Number(body.durationMonths) : undefined,
-      },
-      user.id
-    );
+    assertSameOrigin(req);
+    const body=opportunityClassificationSchema.parse(await readBoundedJson(req,6000));
+    const result=await classifyOpportunity((await params).id,body,user.id);
 
     return NextResponse.json({ success: true, data: result });
   } catch (error) {
