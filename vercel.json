@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/email-inbox-lead-details": false, "codex/connected-agency-workflows": false } },
+  "git": { "deploymentEnabled": { "codex/email-inbox-lead-details": false, "codex/connected-agency-workflows": false, "codex/crm-performance-cleanup": false } },
   "regions": ["sin1"],
   "crons": [
     {

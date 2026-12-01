@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useDialogFocus} from '@/components/ui/use-dialog-focus';
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ export function QuotationFormModal({
   leads = [],
   isLoading = false,
 }: QuotationFormModalProps) {
+  const dialog=useDialogFocus(isOpen,onClose);
   const isEditing = Boolean(quotation);
 
   // Active Template
@@ -225,7 +227,7 @@ export function QuotationFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/30 backdrop-blur-[2px] transition-all">
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={isEditing?'Edit quotation':'New quotation'} tabIndex={-1} className="fixed inset-0 z-40 flex justify-end bg-slate-950/30 backdrop-blur-[2px] transition-all">
       {/* Slide-over Container: Spans cleanly from sidebar to right edge */}
       <div className="w-full max-w-4xl lg:max-w-5xl h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
         

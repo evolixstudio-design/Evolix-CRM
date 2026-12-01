@@ -14,7 +14,7 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       data,
-    });
+    }, {headers: {"Cache-Control": "private, no-store"}});
   } catch (error) {
     return handleApiError(error);
   }

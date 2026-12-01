@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +19,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FinanceStatCards } from "@/components/finance/finance-stat-cards";
 import { FinanceChart } from "@/components/finance/finance-chart";
 import { PaymentListTable } from "@/components/finance/payment-list-table";
-import { PaymentFormModal } from "@/components/finance/payment-form-modal";
+const PaymentFormModal = nextDynamic(() => import("@/components/finance/payment-form-modal").then(module => module.PaymentFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import { ExpenseListTable } from "@/components/finance/expense-list-table";
-import { ExpenseFormModal } from "@/components/finance/expense-form-modal";
+const ExpenseFormModal = nextDynamic(() => import("@/components/finance/expense-form-modal").then(module => module.ExpenseFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import {
   FinanceSummary,
   FinanceChartPoint,
@@ -596,20 +597,20 @@ export default function FinancePage() {
        {linkedPayment&&<div className="space-y-3 text-sm"><p>{linkedPayment.client.name} · {formatCurrency(linkedPayment.amount)}</p><p>{linkedPayment.status} · {formatDate(linkedPayment.paymentDate)} · {linkedPayment.method}</p>{linkedPayment.reference&&<p>Reference: {linkedPayment.reference}</p>}{linkedPayment.projectId&&<Link className="block underline" href={'/projects?projectId='+linkedPayment.projectId}>Open linked project</Link>}{linkedPayment.invoiceId&&<Link className="block underline" href={'/invoices?invoiceId='+linkedPayment.invoiceId}>Open linked invoice</Link>}</div>}
       </Modal>
       {/* Payment Drawer */}
-      <PaymentFormModal
+      {(isPaymentModalOpen) && <PaymentFormModal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
         onSubmit={handlePaymentSubmit}
         payment={editingPayment}
-      />
+      />}
 
       {/* Expense Drawer */}
-      <ExpenseFormModal
+      {(isExpenseModalOpen) && <ExpenseFormModal
         isOpen={isExpenseModalOpen}
         onClose={() => setIsExpenseModalOpen(false)}
         onSubmit={handleExpenseSubmit}
         expense={editingExpense}
-      />
+      />}
 
       {/* Confirm Expense Delete Dialog */}
       <ConfirmDialog

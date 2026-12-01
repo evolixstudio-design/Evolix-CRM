@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useDialogFocus} from '@/components/ui/use-dialog-focus';
 import { X, Phone, User, Building2, Target, ChevronDown, ChevronUp, AlertCircle, Link2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COUNTRIES } from "@/components/ui/phone-input";
@@ -29,6 +30,7 @@ export function CreateLeadModal({
   campaigns,
   owners,
 }: CreateLeadModalProps) {
+  const dialog=useDialogFocus(isOpen,onClose);
   const [dialCode, setDialCode] = React.useState("+91");
   const [phoneInput, setPhoneInput] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -298,7 +300,7 @@ export function CreateLeadModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-[#faf9f5] dark:bg-[#141210] border border-[#ede8df] dark:border-stone-800 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label="Add lead" tabIndex={-1} className="bg-[#faf9f5] dark:bg-[#141210] border border-[#ede8df] dark:border-stone-800 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#ede8df] dark:border-stone-800 bg-white dark:bg-[#171412]">
           <div>
             <h2 className="text-sm font-bold text-stone-900 dark:text-white">

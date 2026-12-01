@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { AuthUser } from "@/types";
 import { verifySessionToken } from "./jwt";
 import { prisma } from "@/lib/db/prisma";
 
 export const SESSION_COOKIE_NAME = "evolix_session";
 
-export async function getCurrentUser(req?: Request): Promise<AuthUser | null> {
+async function readCurrentUser(req?: Request): Promise<AuthUser | null> {
   try {
     let sessionToken: string | undefined;
 
@@ -64,4 +65,10 @@ export async function getCurrentUser(req?: Request): Promise<AuthUser | null> {
     console.error("Error reading current user session:", error);
     return null;
   }
+}
+
+// React invalidates this memoization for every server render; explicit API requests remain fresh.
+const currentRenderUser = cache(() => readCurrentUser());
+export function getCurrentUser(req?: Request): Promise<AuthUser | null> {
+  return req ? readCurrentUser(req) : currentRenderUser();
 }

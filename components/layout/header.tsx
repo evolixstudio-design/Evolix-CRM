@@ -115,7 +115,6 @@ export function Header({
       setNotificationError(null);
       const res = await fetch("/api/notifications",{cache:"no-store"});
       if(!res.ok)throw new Error("Could not load notifications. Retry to refresh them.");
-      if (!res.ok) throw new Error("Notification request failed.");
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {

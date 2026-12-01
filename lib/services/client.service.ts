@@ -23,200 +23,47 @@ function calculateClientProgress(tasks: any[]): number {
   return totalWeight > 0 ? Math.round((completedWeight / totalWeight) * 100) : 0;
 }
 
-/**
- * Helper to build role-scoped Prisma where condition for Clients
- */
-function getClientWhereClause(user: AuthUser, options: ClientFilterOptions): Prisma.ClientWhereInput {
-  const where: Prisma.ClientWhereInput = { isArchived: false };
-
-  if (user.role !== "CO_FOUNDER") {
-    where.OR = [
-      { assignedToId: user.id },
-      { assignedInternId: user.id },
-      {
-        projects: {
-          some: {
-            OR: [
-              { ownerId: user.id },
-              { members: { some: { userId: user.id } } },
-            ],
-          },
-        },
-      },
-      {
-        tasks: {
-          some: { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] },
-        },
-      },
-    ];
-  }
-
-  if (options.search) {
-    const q = options.search.trim();
-    const searchFilter: Prisma.ClientWhereInput = {
-      OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { companyName: { contains: q, mode: "insensitive" } },
-        { email: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q, mode: "insensitive" } },
-        { industry: { contains: q, mode: "insensitive" } },
-      ],
-    };
-
-    if (where.OR) {
-      where.AND = [searchFilter];
-    } else {
-      where.OR = searchFilter.OR;
-    }
-  }
-
-  if (options.status) where.status = options.status;
-  if (options.assignedToId && user.role === "CO_FOUNDER") {
-    where.assignedToId = options.assignedToId;
-  }
-
-  return where;
+/** Paginate first, then summarize only the visible clients in one authorized database snapshot. */
+export async function getClients(user:AuthUser,options:ClientFilterOptions):Promise<PaginatedClientsResponse>{
+ if(!user?.isActive)throw AppError.unauthorized('Active authentication required.');
+ const page=options.page||1,limit=options.limit||10,skip=(page-1)*limit;
+ const founder=user.role==='CO_FOUNDER';
+ const filters:Prisma.Sql[]=[Prisma.sql`NOT c."isArchived"`];
+ if(!founder)filters.push(Prisma.sql`(c."assignedToId"=${user.id}::uuid OR c."assignedInternId"=${user.id}::uuid
+   OR EXISTS(SELECT 1 FROM projects p WHERE p."clientId"=c.id AND (p."ownerId"=${user.id}::uuid OR EXISTS(SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=${user.id}::uuid)))
+   OR EXISTS(SELECT 1 FROM tasks t WHERE t."clientId"=c.id AND (t."assignedToId"=${user.id}::uuid OR t."assignedInternId"=${user.id}::uuid OR t."createdById"=${user.id}::uuid)))`);
+ if(options.search){
+  const pattern='%'+options.search.trim().replace(/[\\%_]/g,'\\$&')+'%';
+  filters.push(Prisma.sql`(c.name ILIKE ${pattern} OR c."companyName" ILIKE ${pattern} OR c.email ILIKE ${pattern} OR c.phone ILIKE ${pattern} OR c.industry ILIKE ${pattern})`);
+ }
+ if(options.status)filters.push(Prisma.sql`c.status::text=${options.status}`);
+ if(options.assignedToId&&founder)filters.push(Prisma.sql`c."assignedToId"=${options.assignedToId}::uuid`);
+ const taskScope=founder?Prisma.empty:Prisma.sql`AND (t."assignedToId"=${user.id}::uuid OR t."assignedInternId"=${user.id}::uuid OR t."createdById"=${user.id}::uuid)`;
+ const financials=founder?Prisma.sql`, 'financials',jsonb_build_object(
+   'totalPayments',(SELECT COALESCE(SUM(amount),0) FROM payments WHERE "clientId"=c.id AND NOT "isArchived" AND NOT "isReversed" AND status IN ('PAID','PARTIAL')),
+   'totalExpenses',(SELECT COALESCE(SUM(amount),0) FROM expenses WHERE "clientId"=c.id AND NOT "isArchived" AND NOT "isReversed"))`:Prisma.empty;
+ const [{total,clients}]=await prisma.$queryRaw<{total:number;clients:ClientItem[]}[]>(Prisma.sql`
+ WITH filtered AS (SELECT c.* FROM clients c WHERE ${Prisma.join(filters,' AND ')}),
+ visible AS (SELECT * FROM filtered ORDER BY "createdAt" DESC,id LIMIT ${limit} OFFSET ${skip})
+ SELECT (SELECT COUNT(*)::integer FROM filtered) total,
+ (SELECT COALESCE(jsonb_agg(item ORDER BY "createdAt" DESC,id),'[]'::jsonb) FROM (
+   SELECT c.id,c."createdAt",jsonb_build_object(
+     'id',c.id,'name',c.name,'companyName',c."companyName",'email',c.email,'phone',c.phone,'whatsapp',c.whatsapp,
+     'address',c.address,'website',c.website,'industry',c.industry,'status',c.status,'source',c.source,
+     'assignedToId',c."assignedToId",'assignedInternId',c."assignedInternId",'convertedFromLeadId',c."convertedFromLeadId",'notes',c.notes,
+     'createdAt',c."createdAt" AT TIME ZONE 'UTC','updatedAt',c."updatedAt" AT TIME ZONE 'UTC',
+     'assignedTo',CASE WHEN owner.id IS NULL THEN NULL ELSE jsonb_build_object('id',owner.id,'name',owner.name,'email',owner.email,'avatarUrl',owner."avatarUrl") END,
+     'assignedIntern',CASE WHEN staff.id IS NULL THEN NULL ELSE jsonb_build_object('id',staff.id,'name',staff.name,'email',staff.email,'avatarUrl',staff."avatarUrl") END,
+     'onboarding',CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id',o.id,'clientId',c.id,'status',o.status,'notes',o.notes,
+       'startDate',o."startDate" AT TIME ZONE 'UTC','completedAt',o."completedAt" AT TIME ZONE 'UTC','createdAt',c."createdAt" AT TIME ZONE 'UTC','updatedAt',c."updatedAt" AT TIME ZONE 'UTC') END,
+     'progressPercentage',(SELECT ROUND(COALESCE(AVG(CASE WHEN t.status='COMPLETED' THEN 1 WHEN t.status IN ('IN_PROGRESS','SUBMITTED','ACCEPTED') THEN 0.5 ELSE 0 END),0)*100)
+       FROM tasks t WHERE t."clientId"=c.id AND NOT t."isArchived" AND t.status!='CANCELLED' ${taskScope})
+     ${financials}) item
+   FROM visible c LEFT JOIN users owner ON owner.id=c."assignedToId" LEFT JOIN users staff ON staff.id=c."assignedInternId" LEFT JOIN onboardings o ON o."clientId"=c.id
+ ) rows) clients`);
+ return {clients:clients.map(c=>({...c,createdAt:new Date(c.createdAt).toISOString(),updatedAt:new Date(c.updatedAt).toISOString(),onboarding:c.onboarding?{...c.onboarding,createdAt:new Date(c.onboarding.createdAt).toISOString(),updatedAt:new Date(c.onboarding.updatedAt).toISOString(),startDate:c.onboarding.startDate?new Date(c.onboarding.startDate).toISOString():null,completedAt:c.onboarding.completedAt?new Date(c.onboarding.completedAt).toISOString():null}:null})),total,page,limit,totalPages:Math.ceil(total/limit)||1};
 }
 
-/**
- * Fetch paginated clients with search, filter, and role-scoped permissions
- */
-export async function getClients(
-  user: AuthUser,
-  options: ClientFilterOptions
-): Promise<PaginatedClientsResponse> {
-  const page = options.page || 1;
-  const limit = options.limit || 10;
-  const skip = (page - 1) * limit;
-
-  const where = getClientWhereClause(user, options);
-
-  const [total, rawClients] = await Promise.all([
-    prisma.client.count({ where }),
-    prisma.client.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        companyName: true,
-        email: true,
-        phone: true,
-        whatsapp: true,
-        address: true,
-        website: true,
-        industry: true,
-        status: true,
-        source: true,
-        assignedToId: true,
-        convertedFromLeadId: true,
-        notes: true,
-        createdAt: true,
-        updatedAt: true,
-        assignedTo: {
-          select: { id: true, name: true, email: true, avatarUrl: true },
-        },
-        assignedInternId: true,
-        assignedIntern: {
-          select: { id: true, name: true, email: true, avatarUrl: true },
-        },
-        tasks: {
-          where: {isArchived:false,status:{not:"CANCELLED"},...(user.role !== "CO_FOUNDER" ? { OR: [{ assignedToId: user.id }, { assignedInternId: user.id }, { createdById: user.id }] } : {})},
-          select: {
-            id: true,
-            status: true,
-          },
-        },
-        onboarding: {
-          select: {
-            id: true,
-            status: true,
-            startDate: true,
-            completedAt: true,
-            notes: true,
-          },
-        },
-        ...(user.role === "CO_FOUNDER"
-          ? {
-              payments: {
-                where: { status: {in:["PAID","PARTIAL"]}, isArchived:false,isReversed:false },
-                select: { amount: true },
-              },
-              expenses: {
-                where:{isArchived:false,isReversed:false},
-                select: { amount: true },
-              },
-            }
-          : {}),
-      },
-    }),
-  ]);
-
-  const clients: ClientItem[] = rawClients.map((client: any) => {
-    let financials: { totalPayments: number; totalExpenses: number } | undefined = undefined;
-
-    if (user.role === "CO_FOUNDER") {
-      const totalPayments = (client.payments || []).reduce(
-        (sum: Prisma.Decimal, p: any) => sum.plus(p.amount),
-        new Prisma.Decimal(0)
-      );
-      const totalExpenses = (client.expenses || []).reduce(
-        (sum: Prisma.Decimal, e: any) => sum.plus(e.amount),
-        new Prisma.Decimal(0)
-      );
-      financials = { totalPayments:totalPayments.toNumber(), totalExpenses:totalExpenses.toNumber() };
-    }
-
-    const progressPercentage = calculateClientProgress(client.tasks || []);
-
-
-    return {
-      id: client.id,
-      name: client.name,
-      companyName: client.companyName,
-      email: client.email,
-      phone: client.phone,
-      whatsapp: client.whatsapp,
-      address: client.address,
-      website: client.website,
-      industry: client.industry,
-      status: client.status,
-      source: client.source,
-      assignedToId: client.assignedToId,
-      assignedTo: client.assignedTo,
-      assignedInternId: client.assignedInternId,
-      assignedIntern: client.assignedIntern,
-      convertedFromLeadId: client.convertedFromLeadId,
-      notes: client.notes,
-      createdAt: client.createdAt.toISOString(),
-      updatedAt: client.updatedAt.toISOString(),
-      onboarding: client.onboarding
-        ? {
-            ...client.onboarding,
-            clientId: client.id,
-            startDate: client.onboarding.startDate ? client.onboarding.startDate.toISOString() : null,
-            completedAt: client.onboarding.completedAt ? client.onboarding.completedAt.toISOString() : null,
-            createdAt: client.createdAt.toISOString(),
-            updatedAt: client.updatedAt.toISOString(),
-          }
-        : null,
-      progressPercentage,
-      financials,
-    };
-  });
-
-  const totalPages = Math.ceil(total / limit) || 1;
-
-  return {
-    clients,
-    total,
-    page,
-    limit,
-    totalPages,
-  };
-}
 
 /**
  * Fetch detailed client profile by ID with strict access control and financial masking

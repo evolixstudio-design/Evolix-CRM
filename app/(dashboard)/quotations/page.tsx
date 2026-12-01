@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +24,8 @@ import { Badge } from "@/components/ui/badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Toast } from "@/components/ui/toast";
-import { QuotationFormModal } from "@/components/quotations/quotation-form-modal";
-import { QuotationDetailsModal } from "@/components/quotations/quotation-details-modal";
+const QuotationFormModal = nextDynamic(() => import("@/components/quotations/quotation-form-modal").then(module => module.QuotationFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const QuotationDetailsModal = nextDynamic(() => import("@/components/quotations/quotation-details-modal").then(module => module.QuotationDetailsModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import { QuotationDocumentPreview } from "@/components/quotations/quotation-document-preview";
 import { QuotationItem, QuotationStatus } from "@/types/quotation";
 import { formatDate } from "@/lib/utils";
@@ -524,15 +525,15 @@ export default function QuotationsPage() {
       {convertedProject && <p role="status" className="rounded-lg border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950">{convertedProject.recurring?"Recurring service activated: ":"Project created: "}<Link href={convertedProject.recurring?`/recurring?contractId=${convertedProject.id}`:`/projects?projectId=${convertedProject.id}`} className="font-semibold underline">{convertedProject.name}</Link></p>}
 
       {/* Form Drawer & Details Modals */}
-      <QuotationFormModal
+      {(isFormOpen) && <QuotationFormModal
         isOpen={isFormOpen}
         onClose={() => {setIsFormOpen(false);setRevisionOf(null)}}
         onSubmit={handleCreateQuotation}
         quotation={selectedQuotation}
         leads={leads}
-      />
+      />}
 
-      <QuotationDetailsModal
+      {(isDetailsOpen) && <QuotationDetailsModal
         isOpen={isDetailsOpen}
         onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         quotation={selectedQuotation}
@@ -541,7 +542,7 @@ export default function QuotationsPage() {
         onRevision={q=>{setRevisionOf(q.id);setSelectedQuotation({...q,status:QuotationStatus.DRAFT});setIsDetailsOpen(false);setIsFormOpen(true)}}
         onLinkClient={handleLinkClient}
         isLoading={Boolean(convertingId)}
-      />
+      />}
 
       {isPreviewDocOpen && selectedQuotation && (
         <QuotationDocumentPreview

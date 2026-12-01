@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +26,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Toast } from "@/components/ui/toast";
 import { CrmOverviewView } from "@/components/crm/crm-overview-view";
 import { CrmLeadsTable } from "@/components/crm/crm-leads-table";
-import { CrmCampaignsView } from "@/components/crm/crm-campaigns-view";
-import { PipelineKanban } from "@/components/crm/pipeline-kanban";
-import { TodayFollowUpsView } from "@/components/crm/today-followups-view";
-import { ImportWizard } from "@/components/crm/import-wizard";
-import { CrmAnalyticsView } from "@/components/crm/crm-analytics-view";
-import { CreateLeadModal } from "@/components/crm/create-lead-modal";
-import { LeadProfileDrawer } from "@/components/crm/lead-profile-drawer";
+const CrmCampaignsView = nextDynamic(() => import("@/components/crm/crm-campaigns-view").then(module => module.CrmCampaignsView), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const PipelineKanban = nextDynamic(() => import("@/components/crm/pipeline-kanban").then(module => module.PipelineKanban), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const TodayFollowUpsView = nextDynamic(() => import("@/components/crm/today-followups-view").then(module => module.TodayFollowUpsView), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const ImportWizard = nextDynamic(() => import("@/components/crm/import-wizard").then(module => module.ImportWizard), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const CrmAnalyticsView = nextDynamic(() => import("@/components/crm/crm-analytics-view").then(module => module.CrmAnalyticsView), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const CreateLeadModal = nextDynamic(() => import("@/components/crm/create-lead-modal").then(module => module.CreateLeadModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const LeadProfileDrawer = nextDynamic(() => import("@/components/crm/lead-profile-drawer").then(module => module.LeadProfileDrawer), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import {
   ALL_SALES_STAGES,
   CONTACT_TYPE_OPTIONS,
@@ -596,7 +597,7 @@ function CrmV2LeadsInner() {
       {activeTab === "analytics" && <CrmAnalyticsView analytics={analytics} />}
 
       {/* Modals & Drawers */}
-      <CreateLeadModal
+      {(isCreateOpen) && <CreateLeadModal
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
         onSuccess={(created) => {
@@ -611,9 +612,9 @@ function CrmV2LeadsInner() {
         }}
         campaigns={campaigns}
         owners={owners}
-      />
+      />}
 
-      <LeadProfileDrawer
+      {(Boolean(drawerLeadId)) && <LeadProfileDrawer
         isOpen={Boolean(drawerLeadId)}
         leadId={drawerLeadId}
         campaigns={campaigns}
@@ -621,7 +622,7 @@ function CrmV2LeadsInner() {
         onClose={() => setDrawerLeadId(null)}
         onLeadUpdated={refreshAll}
         onConvertLead={(l) => setConvertTargetLead(l)}
-      />
+      />}
 
       <ConfirmDialog
         isOpen={Boolean(convertTargetLead)}

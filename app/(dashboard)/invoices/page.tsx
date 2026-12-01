@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +21,8 @@ import { Badge } from "@/components/ui/badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Toast } from "@/components/ui/toast";
-import { InvoiceFormModal } from "@/components/invoices/invoice-form-modal";
-import { InvoiceDetailsModal } from "@/components/invoices/invoice-details-modal";
+const InvoiceFormModal = nextDynamic(() => import("@/components/invoices/invoice-form-modal").then(module => module.InvoiceFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const InvoiceDetailsModal = nextDynamic(() => import("@/components/invoices/invoice-details-modal").then(module => module.InvoiceDetailsModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import { InvoiceItem, InvoiceStatus } from "@/types/invoice";
 import { formatDate } from "@/lib/utils";
 
@@ -507,20 +508,20 @@ export default function InvoicesPage() {
       )}
 
       {/* Form Drawer & Details Modals */}
-      <InvoiceFormModal
+      {(isFormOpen) && <InvoiceFormModal
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSubmit={handleCreateInvoice}
         projects={projects}
         clients={clients}
-      />
+      />}
 
-      <InvoiceDetailsModal
+      {(isDetailsOpen) && <InvoiceDetailsModal
         isOpen={isDetailsOpen}
         onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         invoice={selectedInvoice}
         onStatusChange={handleStatusChange}
-      />
+      />}
     </div>
   );
 }

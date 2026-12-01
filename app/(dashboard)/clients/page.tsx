@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +15,10 @@ import { Toast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ClientFilterBar } from "@/components/clients/client-filter-bar";
 import { ClientListTable } from "@/components/clients/client-list-table";
-import { ClientFormModal } from "@/components/clients/client-form-modal";
-import { ClientProfileModal } from "@/components/clients/client-profile-modal";
-import { OpportunityWizardModal } from "@/components/opportunities/opportunity-wizard-modal";
-import { WhatsAppMessageModal } from "@/components/communications/whatsapp-message-modal";
+const ClientFormModal = nextDynamic(() => import("@/components/clients/client-form-modal").then(module => module.ClientFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const ClientProfileModal = nextDynamic(() => import("@/components/clients/client-profile-modal").then(module => module.ClientProfileModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const OpportunityWizardModal = nextDynamic(() => import("@/components/opportunities/opportunity-wizard-modal").then(module => module.OpportunityWizardModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const WhatsAppMessageModal = nextDynamic(() => import("@/components/communications/whatsapp-message-modal").then(module => module.WhatsAppMessageModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import { ClientItem } from "@/types/client";
 
 export default function ClientsPage() {
@@ -56,7 +57,7 @@ export default function ClientsPage() {
   const [isWhatsAppOpen, setIsWhatsAppOpen] = React.useState(false);
   const [whatsAppClient, setWhatsAppClient] = React.useState<ClientItem | null>(null);
 
-  const fetchUserRoleAndTeam = React.useCallback(async () => {
+  const fetchUserRole = React.useCallback(async () => {
     try {
       const meRes = await fetch("/api/auth/me");
       const meJson = await meRes.json();
@@ -64,8 +65,19 @@ export default function ClientsPage() {
         setUserRole(meJson.data.role);
       }
 
-      const teamRes = await fetch("/api/team");
+    } catch (e) {
+      console.error("Failed user context fetch:", e);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!isFormOpen) return;
+    const controller = new AbortController();
+    const fetchTeam = async () => {
+      try {
+      const teamRes = await fetch("/api/team", {signal:controller.signal,cache:'no-store'});
       const teamJson = await teamRes.json();
+      if (!teamRes.ok || !teamJson.success) throw new Error('Could not load team choices. Close and reopen the form to retry.');
       if (teamJson.success && Array.isArray(teamJson.data)) {
         setCoFounders(
           teamJson.data
@@ -78,10 +90,13 @@ export default function ClientsPage() {
             .map((m: { id: string; name: string }) => ({ id: m.id, name: m.name }))
         );
       }
-    } catch (e) {
-      console.error("Failed user context fetch:", e);
-    }
-  }, []);
+      } catch (e) {
+        if(!controller.signal.aborted)setToast({type:'error',title:'Team choices unavailable',message:e instanceof Error?e.message:'Close and reopen the form to retry.'});
+      }
+    };
+    void fetchTeam();
+    return () => controller.abort();
+  }, [isFormOpen]);
 
   const fetchClients = React.useCallback(async () => {
     setIsLoading(true);
@@ -113,8 +128,8 @@ export default function ClientsPage() {
   }, [page, search, statusFilter]);
 
   React.useEffect(() => {
-    fetchUserRoleAndTeam();
-  }, [fetchUserRoleAndTeam]);
+    fetchUserRole();
+  }, [fetchUserRole]);
 
   React.useEffect(() => {
     fetchClients();
@@ -343,7 +358,7 @@ export default function ClientsPage() {
       )}
 
       {/* Form Drawer (Create / Edit) */}
-      <ClientFormModal
+      {(isFormOpen) && <ClientFormModal
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSubmit={handleFormSubmit}
@@ -351,15 +366,15 @@ export default function ClientsPage() {
         coFounders={coFounders}
         interns={interns}
         userRole={userRole}
-      />
+      />}
 
       {/* Client Profile Modal */}
-      <ClientProfileModal
+      {(isProfileOpen) && <ClientProfileModal
         isOpen={isProfileOpen}
         onClose={() => {setIsProfileOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         client={selectedClientProfile}
         userRole={userRole}
-      />
+      />}
 
       {/* New Opportunity Wizard Modal */}
       {opportunityClient && (

@@ -5,18 +5,26 @@ import { InternDashboard } from "@/components/dashboard/intern-dashboard";
 import { ErrorState } from "@/components/ui/error-state";
 import {AgencyNextActions} from '@/components/dashboard/agency-next-actions';
 import {Suspense} from 'react';
+import type {AuthUser} from '@/types';
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
+  const user = await requireAuth();
+  return <div className="space-y-5">
+    <Suspense fallback={<p role="status">Loading next actions…</p>}><AgencyNextActions userId={user.id}/></Suspense>
+    <Suspense fallback={<p role="status">Loading dashboard totals…</p>}><DashboardMetrics user={user}/></Suspense>
+  </div>;
+}
+
+async function DashboardMetrics({user}:{user:AuthUser}) {
   try {
-    const user = await requireAuth();
     const data = await getDashboardData(user);
 
     if (data.role === "CO_FOUNDER") {
-      return <div className="space-y-5"><Suspense fallback={<p role="status">Loading next actions…</p>}><AgencyNextActions userId={user.id}/></Suspense><CoFounderDashboard data={data} /></div>;
+      return <CoFounderDashboard data={data} />;
     } else {
-      return <div className="space-y-5"><Suspense fallback={<p role="status">Loading your work…</p>}><AgencyNextActions userId={user.id}/></Suspense><InternDashboard data={data} /></div>;
+      return <InternDashboard data={data} />;
     }
   } catch (error) {
     return (

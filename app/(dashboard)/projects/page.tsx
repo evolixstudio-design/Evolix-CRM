@@ -1,4 +1,5 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +14,8 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Toast } from "@/components/ui/toast";
 import { ProjectFilterBar } from "@/components/projects/project-filter-bar";
 import { ProjectListTable } from "@/components/projects/project-list-table";
-import { ProjectFormModal } from "@/components/projects/project-form-modal";
-import { ProjectDetailsModal } from "@/components/projects/project-details-modal";
+const ProjectFormModal = nextDynamic(() => import("@/components/projects/project-form-modal").then(module => module.ProjectFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const ProjectDetailsModal = nextDynamic(() => import("@/components/projects/project-details-modal").then(module => module.ProjectDetailsModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import { ProjectItem } from "@/types/project";
 
 export default function ProjectsPage() {
@@ -344,7 +345,7 @@ export default function ProjectsPage() {
       )}
 
       {/* Form Drawer (Create / Edit) */}
-      <ProjectFormModal
+      {(isFormOpen) && <ProjectFormModal
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSubmit={handleFormSubmit}
@@ -352,10 +353,10 @@ export default function ProjectsPage() {
         clients={clients}
         teamMembers={teamMembers}
         userRole={userRole}
-      />
+      />}
 
       {/* Project Details Modal */}
-      <ProjectDetailsModal
+      {(isDetailsOpen) && <ProjectDetailsModal
         isOpen={isDetailsOpen}
         onClose={() => {setIsDetailsOpen(false);if(linkedRecord.id)linkedRecord.clear()}}
         project={selectedProjectDetails}
@@ -369,7 +370,7 @@ export default function ProjectsPage() {
           }
           await fetchProjects();
         }}
-      />
+      />}
     </div>
   );
 }

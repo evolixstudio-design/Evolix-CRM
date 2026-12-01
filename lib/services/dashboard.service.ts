@@ -1,358 +1,78 @@
-import { prisma } from "@/lib/db/prisma";
-import { AuthUser } from "@/types";
-import {
-  CoFounderDashboardData,
-  InternDashboardData,
-  DashboardData,
-  TeamMemberWorkload,
-} from "@/types/dashboard";
-import { AppError } from "@/lib/errors";
-import { Prisma } from "@prisma/client";
+import {Prisma} from '@prisma/client';
+import {prisma} from '@/lib/db/prisma';
+import {AppError} from '@/lib/errors';
+import {roundDecimal} from '@/lib/utils/decimal';
+import type {AuthUser} from '@/types';
+import type {CoFounderDashboardData,DashboardData,InternDashboardData} from '@/types/dashboard';
 
-/**
- * Main entry point for Dashboard Data Service.
- * STRICT SECURITY REQUIREMENT:
- * Branches by user role BEFORE executing any queries.
- * Intern requests NEVER execute financial queries.
- */
-export async function getDashboardData(user: AuthUser): Promise<DashboardData> {
-  if (!user || !user.isActive) {
-    throw AppError.unauthorized("Active authentication required.");
-  }
+type FounderSnapshot = Omit<CoFounderDashboardData,'finance'> & {
+ finance: {revenue:string;expenses:string;pendingPayments:string;monthlyRevenue:string;monthlyExpenses:string};
+};
 
-  if (user.role === "CO_FOUNDER") {
-    return await getCoFounderDashboardData();
-  } else if (user.role === "INTERN" || user.role === "EMPLOYEE") {
-    return await getInternDashboardData(user.id, user.role);
-  } else {
-    throw AppError.forbidden("Unrecognized user role.");
-  }
+/** Keep founder financial SQL out of the staff branch; each dashboard uses one database snapshot. */
+export async function getDashboardData(user:AuthUser):Promise<DashboardData>{
+ if(!user?.isActive)throw AppError.unauthorized('Active authentication required.');
+ if(user.role==='CO_FOUNDER')return founderDashboard();
+ if(user.role==='INTERN'||user.role==='EMPLOYEE')return staffDashboard(user.id,user.role);
+ throw AppError.forbidden('Unrecognized user role.');
 }
 
-/**
- * Co-Founder Dashboard Service
- * Aggregates complete agency metrics: Business, Financial, and Team Workload.
- */
-async function getCoFounderDashboardData(): Promise<CoFounderDashboardData> {
-  const now = new Date();
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-
-  // Run independent queries in parallel using Promise.all for high performance
-  const [
-    totalLeads,
-    newLeads,
-    wonLeads,
-    activeClients,
-    activeProjects,
-    pendingTasks,
-    overdueTasks,
-    paidPaymentsAgg,
-    pendingInvoices,
-    expensesAgg,
-    monthlyPaidPaymentsAgg,
-    monthlyExpensesAgg,
-    teamUsers,
-  ] = await Promise.all([
-    // 1. Total Leads (excluding archived)
-    prisma.lead.count({ where: { isArchived: false } }),
-    // 2. New Leads
-    prisma.lead.count({ where: { isArchived: false, status: "NEW" } }),
-    // 3. Won Leads
-    prisma.lead.count({ where: { isArchived: false, status: "WON" } }),
-    // 4. Active Clients
-    prisma.client.count({ where: { isArchived: false, status: "ACTIVE" } }),
-    // 5. Active Projects
-    prisma.project.count({ where: { isArchived: false, status: "IN_PROGRESS" } }),
-    // 6. Pending Tasks (TODO, IN_PROGRESS, IN_REVIEW)
-    prisma.task.count({
-      where: {
-        isArchived: false,
-        status: { in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "SUBMITTED"] },
-      },
-    }),
-    // 7. Overdue Tasks
-    prisma.task.count({
-      where: {
-        isArchived: false,
-        dueDate: { lt: now },
-        status: { notIn: ["COMPLETED", "CANCELLED"] },
-      },
-    }),
-    // 8. Paid Revenue (SUM Payment where status = PAID)
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { isArchived: false, isReversed: false, status: "PAID" },
-    }),
-    // 9. Outstanding Pending Invoices (unpaid balance on SENT, OVERDUE, PARTIALLY_PAID bills)
-    prisma.invoice.findMany({
-      where: {
-        isArchived: false,
-        isReversed: false,
-        status: { in: ["SENT", "OVERDUE", "PARTIALLY_PAID"] },
-      },
-      select: {
-        totalAmount: true,
-        payments: {
-          where: { isArchived: false, isReversed: false, status: "PAID" },
-          select: { amount: true },
-        },
-      },
-    }),
-    // 10. Expenses (SUM Expense amount)
-    prisma.expense.aggregate({
-      where: { isArchived: false, isReversed: false },
-      _sum: { amount: true },
-    }),
-    // 11. Monthly Paid Revenue (Current Month)
-    prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: {
-        isArchived: false,
-        isReversed: false,
-        status: "PAID",
-        paymentDate: { gte: startOfMonth, lte: endOfMonth },
-      },
-    }),
-    // 12. Monthly Expenses (Current Month)
-    prisma.expense.aggregate({
-      _sum: { amount: true },
-      where: {
-        isArchived: false,
-        isReversed: false,
-        expenseDate: { gte: startOfMonth, lte: endOfMonth },
-      },
-    }),
-    // 13. Active Team Members for Workload Calculation
-    prisma.user.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        name: true,
-        role: true,
-        avatarUrl: true,
-        assignedTasks: {
-          where: {
-            isArchived: false,
-            status: { in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "SUBMITTED"] },
-          },
-          select: { id: true, dueDate: true },
-        },
-        ownedProjects: {
-          where: { isArchived: false, status: "IN_PROGRESS" },
-          select: { id: true },
-        },
-        projectMemberships: {
-          where: {
-            project: { isArchived: false, status: "IN_PROGRESS" },
-          },
-          select: { id: true },
-        },
-      },
-    }),
-  ]);
-
-  // Lead Conversion Rate Calculation (wonLeads / totalLeads * 100)
-  const leadConversionRate =
-    totalLeads > 0 ? Math.round((wonLeads / totalLeads) * 100 * 10) / 10 : 0;
-
-  // Financial Calculations using Prisma Decimal
-  const revenueDecimal = paidPaymentsAgg._sum.amount ?? new Prisma.Decimal(0);
-  const expensesDecimal = expensesAgg._sum.amount ?? new Prisma.Decimal(0);
-  const profitDecimal = revenueDecimal.minus(expensesDecimal);
-
-  // Unpaid balance of pending invoices (SENT, OVERDUE, PARTIALLY_PAID)
-  const pendingPayments = pendingInvoices.reduce((acc, inv) => {
-    const total = inv.totalAmount ? Number(inv.totalAmount) : 0;
-    const paid = (inv.payments || []).reduce((pAcc, p) => pAcc + (p.amount ? Number(p.amount) : 0), 0);
-    return acc + Math.max(0, total - paid);
-  }, 0);
-
-  const monthlyRevenueDecimal = monthlyPaidPaymentsAgg._sum.amount ?? new Prisma.Decimal(0);
-  const monthlyExpensesDecimal = monthlyExpensesAgg._sum.amount ?? new Prisma.Decimal(0);
-  const monthlyProfitDecimal = monthlyRevenueDecimal.minus(monthlyExpensesDecimal);
-
-  const revenue = revenueDecimal.toNumber();
-  const expenses = expensesDecimal.toNumber();
-  const profit = profitDecimal.toNumber();
-
-  const monthlyRevenue = monthlyRevenueDecimal.toNumber();
-  const monthlyExpenses = monthlyExpensesDecimal.toNumber();
-  const monthlyProfit = monthlyProfitDecimal.toNumber();
-
-  // Team Workload Formatting
-  const teamWorkload: TeamMemberWorkload[] = teamUsers.map((member) => {
-    const activeTasksCount = member.assignedTasks.length;
-    const overdueTasksCount = member.assignedTasks.filter(
-      (t) => t.dueDate && new Date(t.dueDate) < now
-    ).length;
-    const activeProjectsCount = member.ownedProjects.length + member.projectMemberships.length;
-
-    return {
-      userId: member.id,
-      name: member.name,
-      role: member.role,
-      avatarUrl: member.avatarUrl,
-      activeTasks: activeTasksCount,
-      overdueTasks: overdueTasksCount,
-      activeProjects: activeProjectsCount,
-    };
-  });
-
-  return {
-    role: "CO_FOUNDER",
-    business: {
-      totalLeads,
-      newLeads,
-      leadConversionRate,
-      activeClients,
-      activeProjects,
-      pendingTasks,
-      overdueTasks,
-    },
-    finance: {
-      revenue,
-      expenses,
-      profit,
-      pendingPayments,
-      monthlyRevenue,
-      monthlyExpenses,
-      monthlyProfit,
-    },
-    teamWorkload,
-  };
+async function founderDashboard():Promise<CoFounderDashboardData>{
+ const [{snapshot:s}]=await prisma.$queryRaw<{snapshot:FounderSnapshot}[]>`
+ WITH l AS (SELECT status FROM leads WHERE NOT "isArchived"),
+ p AS (SELECT id,"ownerId" FROM projects WHERE NOT "isArchived" AND status='IN_PROGRESS'),
+ t AS (SELECT "assignedToId","assignedInternId","dueDate",status FROM tasks WHERE NOT "isArchived"),
+ receipts AS (SELECT amount,"invoiceId","paymentDate" FROM payments WHERE NOT "isArchived" AND NOT "isReversed" AND status IN ('PAID','PARTIAL')),
+ costs AS (SELECT amount,"expenseDate" FROM expenses WHERE NOT "isArchived" AND NOT "isReversed"),
+ month_bounds AS (SELECT date_trunc('month',NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' AS start,
+   (date_trunc('month',NOW() AT TIME ZONE 'Asia/Kolkata')+INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata' AS finish)
+ SELECT jsonb_build_object(
+ 'role','CO_FOUNDER',
+ 'business',jsonb_build_object(
+   'totalLeads',(SELECT COUNT(*) FROM l),'newLeads',(SELECT COUNT(*) FROM l WHERE status='NEW'),
+   'leadConversionRate',(SELECT CASE WHEN COUNT(*)=0 THEN 0 ELSE ROUND(COUNT(*) FILTER(WHERE status='WON')*100.0/COUNT(*),1) END FROM l),
+   'activeClients',(SELECT COUNT(*) FROM clients WHERE NOT "isArchived" AND status='ACTIVE'),
+   'activeProjects',(SELECT COUNT(*) FROM p),
+   'pendingTasks',(SELECT COUNT(*) FROM t WHERE status IN ('ASSIGNED','ACCEPTED','IN_PROGRESS','SUBMITTED')),
+   'overdueTasks',(SELECT COUNT(*) FROM t WHERE "dueDate"<NOW() AND status NOT IN ('COMPLETED','CANCELLED'))),
+ 'finance',jsonb_build_object(
+   'revenue',(SELECT COALESCE(SUM(amount),0)::text FROM receipts),
+   'expenses',(SELECT COALESCE(SUM(amount),0)::text FROM costs),
+   'monthlyRevenue',(SELECT COALESCE(SUM(amount),0)::text FROM receipts,month_bounds WHERE "paymentDate">=start AND "paymentDate"<finish),
+   'monthlyExpenses',(SELECT COALESCE(SUM(amount),0)::text FROM costs,month_bounds WHERE "expenseDate">=start AND "expenseDate"<finish),
+   'pendingPayments',(SELECT COALESCE(SUM(GREATEST(0,i."totalAmount"-COALESCE((SELECT SUM(amount) FROM receipts r WHERE r."invoiceId"=i.id),0))),0)::text
+     FROM invoices i WHERE NOT i."isArchived" AND NOT i."isReversed" AND status IN ('SENT','OVERDUE','PARTIALLY_PAID'))),
+ 'teamWorkload',(SELECT COALESCE(jsonb_agg(row_to_json(team) ORDER BY team.name),'[]'::jsonb) FROM (
+   SELECT u.id "userId",u.name,u.role,u."avatarUrl",
+     (SELECT COUNT(*) FROM t WHERE (t."assignedToId"=u.id OR t."assignedInternId"=u.id) AND status IN ('ASSIGNED','ACCEPTED','IN_PROGRESS','SUBMITTED')) "activeTasks",
+     (SELECT COUNT(*) FROM t WHERE (t."assignedToId"=u.id OR t."assignedInternId"=u.id) AND status IN ('ASSIGNED','ACCEPTED','IN_PROGRESS','SUBMITTED') AND "dueDate"<NOW()) "overdueTasks",
+     (SELECT COUNT(*) FROM p WHERE p."ownerId"=u.id OR EXISTS(SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=u.id)) "activeProjects"
+   FROM users u WHERE u."isActive") team)
+ ) snapshot`;
+ const revenue=new Prisma.Decimal(s.finance.revenue),expenses=new Prisma.Decimal(s.finance.expenses);
+ const monthlyRevenue=new Prisma.Decimal(s.finance.monthlyRevenue),monthlyExpenses=new Prisma.Decimal(s.finance.monthlyExpenses);
+ return {...s,finance:{revenue:roundDecimal(revenue).toNumber(),expenses:roundDecimal(expenses).toNumber(),profit:roundDecimal(revenue.minus(expenses)).toNumber(),pendingPayments:roundDecimal(s.finance.pendingPayments).toNumber(),monthlyRevenue:roundDecimal(monthlyRevenue).toNumber(),monthlyExpenses:roundDecimal(monthlyExpenses).toNumber(),monthlyProfit:roundDecimal(monthlyRevenue.minus(monthlyExpenses)).toNumber()}};
 }
 
-/**
- * Intern Dashboard Service
- * Scoped strictly to authenticated userId.
- * ABSOLUTELY NO FINANCIAL QUERIES ARE EXECUTED.
- */
-async function getInternDashboardData(
-  userId: string,
-  role: "INTERN" | "EMPLOYEE" = "INTERN"
-): Promise<InternDashboardData> {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  const [
-    myTasksCount,
-    pendingTasksCount,
-    todaysTasksCount,
-    overdueTasksCount,
-    completedTasksCount,
-    myClients,
-    myProjectsCount,
-    notifications,
-  ] = await Promise.all([
-    // 1. Total assigned tasks
-    prisma.task.count({
-      where: { assignedToId: userId },
-    }),
-    // 2. Pending assigned tasks
-    prisma.task.count({
-      where: {
-        assignedToId: userId,
-        status: { in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "SUBMITTED"] },
-      },
-    }),
-    // 3. Today's assigned tasks
-    prisma.task.count({
-      where: {
-        assignedToId: userId,
-        dueDate: {
-          gte: startOfToday,
-          lte: endOfToday,
-        },
-      },
-    }),
-    // 4. Overdue assigned tasks
-    prisma.task.count({
-      where: {
-        assignedToId: userId,
-        dueDate: { lt: startOfToday },
-        status: { notIn: ["COMPLETED", "CANCELLED"] },
-      },
-    }),
-    // 5. Completed assigned tasks
-    prisma.task.count({
-      where: {
-        assignedToId: userId,
-        status: "COMPLETED",
-      },
-    }),
-    // 6. My Clients (Directly assigned OR associated via project/task)
-    prisma.client.count({
-      where: {
-        OR: [
-          { assignedToId: userId },
-          {
-            projects: {
-              some: {
-                OR: [
-                  { ownerId: userId },
-                  { members: { some: { userId } } },
-                ],
-              },
-            },
-          },
-          {
-            tasks: {
-              some: { assignedToId: userId },
-            },
-          },
-        ],
-      },
-    }),
-    // 7. My Projects (Owner or Project Member)
-    prisma.project.count({
-      where: {
-        OR: [
-          { ownerId: userId },
-          { members: { some: { userId } } },
-        ],
-      },
-    }),
-    // 8. Personal Notifications
-    prisma.notification.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      select: {
-        id: true,
-        title: true,
-        message: true,
-        type: true,
-        createdAt: true,
-        isRead: true,
-      },
-    }),
-  ]);
-
-  // Task Progress Percentage (completed / total assigned * 100)
-  const taskProgressPercentage =
-    myTasksCount > 0 ? Math.round((completedTasksCount / myTasksCount) * 100) : 0;
-
-  return {
-    role,
-    operational: {
-      myTasksCount,
-      pendingTasksCount,
-      todaysTasksCount,
-      overdueTasksCount,
-      completedTasksCount,
-      myClientsCount: myClients,
-      myProjectsCount,
-      taskProgressPercentage,
-    },
-    notifications: notifications.map((n) => ({
-      id: n.id,
-      title: n.title,
-      message: n.message,
-      type: n.type,
-      createdAt: n.createdAt.toISOString(),
-      isRead: n.isRead,
-    })),
-  };
+async function staffDashboard(userId:string,role:'INTERN'|'EMPLOYEE'):Promise<InternDashboardData>{
+ const [{snapshot:s}]=await prisma.$queryRaw<{snapshot:Omit<InternDashboardData,'role'>}[]>`
+ WITH my_tasks AS (SELECT status,"dueDate" FROM tasks WHERE NOT "isArchived" AND ("assignedToId"=${userId}::uuid OR "assignedInternId"=${userId}::uuid)),
+ my_projects AS (SELECT id FROM projects p WHERE NOT p."isArchived" AND (p."ownerId"=${userId}::uuid OR EXISTS(SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=${userId}::uuid))),
+ day_bounds AS (SELECT date_trunc('day',NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' AS start,
+   (date_trunc('day',NOW() AT TIME ZONE 'Asia/Kolkata')+INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata' AS finish)
+ SELECT jsonb_build_object('operational',jsonb_build_object(
+   'myTasksCount',(SELECT COUNT(*) FROM my_tasks),
+   'pendingTasksCount',(SELECT COUNT(*) FROM my_tasks WHERE status IN ('ASSIGNED','ACCEPTED','IN_PROGRESS','SUBMITTED')),
+   'todaysTasksCount',(SELECT COUNT(*) FROM my_tasks,day_bounds WHERE "dueDate">=start AND "dueDate"<finish),
+   'overdueTasksCount',(SELECT COUNT(*) FROM my_tasks,day_bounds WHERE "dueDate"<start AND status NOT IN ('COMPLETED','CANCELLED')),
+   'completedTasksCount',(SELECT COUNT(*) FROM my_tasks WHERE status='COMPLETED'),
+   'taskProgressPercentage',(SELECT CASE WHEN COUNT(*)=0 THEN 0 ELSE ROUND(COUNT(*) FILTER(WHERE status='COMPLETED')*100.0/COUNT(*)) END FROM my_tasks),
+   'myProjectsCount',(SELECT COUNT(*) FROM my_projects),
+   'myClientsCount',(SELECT COUNT(*) FROM clients c WHERE NOT c."isArchived" AND (c."assignedToId"=${userId}::uuid OR c."assignedInternId"=${userId}::uuid
+     OR EXISTS(SELECT 1 FROM projects p JOIN my_projects mp ON mp.id=p.id WHERE p."clientId"=c.id)
+     OR EXISTS(SELECT 1 FROM tasks t WHERE t."clientId"=c.id AND NOT t."isArchived" AND (t."assignedToId"=${userId}::uuid OR t."assignedInternId"=${userId}::uuid))))),
+ 'notifications',(SELECT COALESCE(jsonb_agg(row_to_json(n) ORDER BY n."createdAt" DESC),'[]'::jsonb) FROM (
+   SELECT id,title,message,type,"createdAt" AT TIME ZONE 'UTC' AS "createdAt","isRead" FROM notifications WHERE "userId"=${userId}::uuid ORDER BY "createdAt" DESC LIMIT 5) n)
+ ) snapshot`;
+ return {...s,role,notifications:s.notifications.map(n=>({...n,createdAt:new Date(n.createdAt).toISOString()}))};
 }

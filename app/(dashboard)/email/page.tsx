@@ -1,7 +1,8 @@
 'use client';
+import nextDynamic from "next/dynamic";
 import * as React from 'react';
-import {EmailInbox} from '@/components/communications/email-inbox';
-import {OutreachStudio} from '@/components/communications/outreach-studio';
+const EmailInbox = nextDynamic(() => import("@/components/communications/email-inbox").then(module => module.EmailInbox), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
+const OutreachStudio = nextDynamic(() => import("@/components/communications/outreach-studio").then(module => module.OutreachStudio), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 import {Button} from '@/components/ui/button';
 import {LookupSelect} from '@/components/ui/lookup-select';
 

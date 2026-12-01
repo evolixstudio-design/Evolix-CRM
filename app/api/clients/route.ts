@@ -23,7 +23,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       data: result,
-    });
+    }, {headers: {"Cache-Control": "private, no-store"}});
   } catch (error) {
     console.error("GET /api/clients error:", error);
     return handleApiError(error);
