@@ -67,9 +67,11 @@ const NAV_TABS: { id: CrmNavTab; label: string; icon: React.ComponentType<{ clas
 
 function CrmV2LeadsInner() {
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = React.useState<CrmNavTab>("overview");
+  const [activeTab, setActiveTab] = React.useState<CrmNavTab>("all");
   const [pipelineViewMode, setPipelineViewMode] = React.useState<"table" | "kanban">("kanban");
 
+  const [loadError,setLoadError]=React.useState("");
+  const [page,setPage]=React.useState(1);
   const [overview, setOverview] = React.useState<any>(null);
   const [analytics, setAnalytics] = React.useState<any>(null);
   const [campaigns, setCampaigns] = React.useState<any[]>([]);
@@ -110,7 +112,7 @@ function CrmV2LeadsInner() {
   const fetchOverviewAndMeta = React.useCallback(async () => {
     try {
       const [ovRes, campRes, teamRes] = await Promise.all([
-        fetch("/api/crm/overview"),
+        activeTab==="overview"?fetch("/api/crm/overview"):Promise.resolve(new Response(JSON.stringify({success:false}))),
         fetch("/api/crm/campaigns"),
         fetch("/api/team"),
       ]);
@@ -125,9 +127,10 @@ function CrmV2LeadsInner() {
     } catch (err) {
       console.error("Failed loading CRM overview metadata:", err);
     }
-  }, []);
+  }, [activeTab]);
 
-  const fetchLeads = React.useCallback(async () => {
+  const fetchLeads = React.useCallback(async (signal?:AbortSignal) => {
+    setLoadError("");
     setIsLoadingLeads(true);
     try {
       const viewMap: Partial<Record<CrmNavTab, string>> = {
@@ -138,7 +141,7 @@ function CrmV2LeadsInner() {
         closed: "closed",
       };
       const params = new URLSearchParams();
-      params.set("limit", "100");
+      params.set("limit", activeTab==="pipeline"?"100":"25");params.set("page",String(page));
       if (viewMap[activeTab]) params.set("view", viewMap[activeTab]!);
       if (filters.search) params.set("search", filters.search);
       if (filters.campaignId) params.set("campaignId", filters.campaignId);
@@ -149,18 +152,19 @@ function CrmV2LeadsInner() {
       if (filters.dateFrom) params.set("dateFrom", filters.dateFrom);
       if (filters.dateTo) params.set("dateTo", filters.dateTo);
 
-      const res = await fetch(`/api/crm/leads?${params.toString()}`);
+      const res = await fetch(`/api/crm/leads?${params.toString()}`,{signal,cache:"no-store"});
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not load leads. Retry.");
       if (json.success && json.data) {
         setLeads(json.data.leads || []);
         setTotalLeads(json.data.total || 0);
       }
     } catch (err) {
-      console.error("Failed loading CRM leads:", err);
+      if(!signal?.aborted)setLoadError(err instanceof Error?err.message:"Could not load leads.");
     } finally {
       setIsLoadingLeads(false);
     }
-  }, [activeTab, filters]);
+  }, [activeTab, filters,page]);
 
   const fetchAnalytics = React.useCallback(async () => {
     try {
@@ -174,12 +178,15 @@ function CrmV2LeadsInner() {
     fetchOverviewAndMeta();
   }, [fetchOverviewAndMeta]);
 
+  React.useEffect(()=>setPage(1),[activeTab,filters]);
   React.useEffect(() => {
+    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
     if (["all", "pipeline", "b2b_partners", "vendors", "closed"].includes(activeTab)) {
-      fetchLeads();
+      timer=setTimeout(()=>void fetchLeads(controller.signal),250);
     } else if (activeTab === "analytics") {
       fetchAnalytics();
     }
+    return()=>{controller.abort();clearTimeout(timer)};
   }, [activeTab, fetchLeads, fetchAnalytics]);
 
   const refreshAll = React.useCallback(() => {
@@ -254,10 +261,10 @@ function CrmV2LeadsInner() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ede8df] dark:border-stone-800 pb-4">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-white">
-            Evolix Studio CRM
+            Leads
           </h1>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Campaign-driven lead intelligence, multi-opportunity pipelines, and 09:00 AM IST automated follow-ups.
+            Add a lead, record the next follow-up, then prepare a quotation when they’re ready.
           </p>
         </div>
 
@@ -279,7 +286,7 @@ function CrmV2LeadsInner() {
         aria-label="CRM Navigation"
         className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-[#ede8df] dark:border-stone-800"
       >
-        {NAV_TABS.map((tab) => {
+        {NAV_TABS.filter(tab=>["all","today_followups","pipeline","overview"].includes(tab.id)).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
@@ -297,8 +304,11 @@ function CrmV2LeadsInner() {
             </button>
           );
         })}
+        <select aria-label="More lead views" value={["all","today_followups","pipeline","overview"].includes(activeTab)?"":activeTab} onChange={e=>{if(e.target.value)setActiveTab(e.target.value as CrmNavTab)}} className="rounded-lg border border-stone-200 bg-transparent px-3 py-2 text-xs"><option value="">More views…</option>{NAV_TABS.filter(t=>!["all","today_followups","pipeline","overview"].includes(t.id)).map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select>
       </nav>
 
+      {loadError&&<p role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-700">{loadError} <button className="underline" onClick={()=>void fetchLeads()}>Retry</button></p>}
+      {activeTab!=="pipeline"&&["all","b2b_partners","vendors","closed"].includes(activeTab)&&totalLeads>25&&<div className="flex items-center justify-end gap-3 text-sm"><span>Page {page} of {Math.ceil(totalLeads/25)}</span><Button size="sm" variant="outline" disabled={page===1} onClick={()=>setPage(p=>p-1)}>Previous</Button><Button size="sm" variant="outline" disabled={page*25>=totalLeads} onClick={()=>setPage(p=>p+1)}>Next</Button></div>}
       {/* Active View Body */}
       {activeTab === "overview" && (
         <CrmOverviewView metrics={overview} onNavigateTab={handleNavigateTab} />

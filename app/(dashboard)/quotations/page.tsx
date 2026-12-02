@@ -26,7 +26,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Toast } from "@/components/ui/toast";
 const QuotationFormModal = nextDynamic(() => import("@/components/quotations/quotation-form-modal").then(module => module.QuotationFormModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
 const QuotationDetailsModal = nextDynamic(() => import("@/components/quotations/quotation-details-modal").then(module => module.QuotationDetailsModal), {loading: () => <p role="status" className="p-3 text-sm text-stone-600">Loading…</p>});
-import { QuotationDocumentPreview } from "@/components/quotations/quotation-document-preview";
+const QuotationDocumentPreview=nextDynamic(()=>import('@/components/quotations/quotation-document-preview').then(m=>m.QuotationDocumentPreview));
 import { QuotationItem, QuotationStatus } from "@/types/quotation";
 import { formatDate } from "@/lib/utils";
 
@@ -101,8 +101,8 @@ export default function QuotationsPage() {
   }, [fetchQuotations]);
 
   React.useEffect(() => {
-    fetchLeads();
-  }, []);
+    if(isFormOpen)fetchLeads();
+  }, [isFormOpen]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {

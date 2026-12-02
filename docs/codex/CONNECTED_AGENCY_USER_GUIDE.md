@@ -89,6 +89,25 @@ Employees can view only their permitted payslips. Salary settings, approval and 
 
 **Attendance:** Regular work closes automatically at 10 PM IST, with an explicit system-checkout note rather than a claimed physical exit scan. A personal desk scan after 10 PM starts a separate overtime session; the shared exit ends it. The 6 AM safeguard caps unclosed overtime and leaves it for review. Paid lunch (60 minutes), breaks (30 minutes) and the 6 AM workday boundary remain unchanged. Daily server jobs and attendance-page recovery cover missed triggers. On the current Vercel Hobby plan, background invocation can be late; the effective regular checkout remains 10 PM. Locked payroll history is not rewritten.
 
+## Leads, projects, access and documents — 2 December 2026
+
+- **Leads:** opens on All Leads. Use search, open a contact, record the next action and prepare the quotation when ready. Follow-ups, Pipeline and Overview are the main alternate views; campaigns, import and analytics stay under More views. Expand Filters for campaign, owner, stage or dates. List pages show 25 records; use Next/Previous to reach the rest.
+- **Projects:** open a project and choose Delivery & readiness, Phases & tasks, Hosting & accounts or Team & details. Hosting loads when opened. Create a project with its client, name, service and owner; expand optional schedule/contract settings only when needed. Accepted quotations retain the connected conversion workflow.
+- **Sites:** open a site to identify hosting services, database, domains and the provider account. Link the site to its CRM project. Ownership, renewals and backups stay in the expandable service settings. Summary counts describe loaded records, not a fresh uptime test.
+- **Accounts & credentials:** add the account name, provider and login identity; link its projects. Save its actual password/token in the encrypted secret panel. Sharing a project does not grant its secret. Access management remains explicit; the access log is expandable.
+- **Quotations and invoices:** open Preview / PDF to use the same A4 format: document number/status, recipient, dates, saved line items/totals and terms. New quotations start blank; an optional service template deliberately replaces line items. Scope, amounts, validity and payment instructions must be reviewed before sending. No bank details, registration numbers, GST applicability or website scope are invented by the format. Invoice payment state still comes from recorded receipts.
+
+### Taikhum’s attendance corrections
+
+Sign in as `taikhum@evolix.io`, open Attendance, and choose Edit Status on the relevant row. The correction dialog contains **Status** and **Checkout, lunch & breaks**.
+
+1. Choose **Undo mistaken checkout** to resume a current regular shift before 10 PM. It cannot reopen a prior workday or a shift with overtime; those need reviewed adjustments.
+2. Choose **Add or correct lunch / break**. Select an existing session or Add missed session, enter actual IST start/end times, and choose Lunch or Break. Leave End blank only for a currently ongoing pause.
+3. Choose **Remove mistaken lunch / break** to undo an incorrectly recorded pause.
+4. Write a documented reason of at least ten words. Save the audited correction. If a newer scan changed the record, refresh and review it before saving again.
+
+The timeline and totals update together. The full original/corrected intervals and reason remain in Correction history; active founders receive an in-app audit notification. Overlapping/future/out-of-shift times are rejected. Locked payroll periods cannot be rewritten, and shifts with an overtime ledger require separate review. No correction automatically authorizes a salary deduction or payment.
+
 ## Release acceptance
 
 Synthetic service regressions and selected browser journeys are recorded in `CONNECTED_AGENCY_IMPLEMENTATION.md`. They do not certify every historical record, every device or every legacy screen. Live mailbox delivery, physical NFC acceptance and actual payroll configuration require owner acceptance in the intended environment. WhatsApp and Ollama retain their separately reported readiness.

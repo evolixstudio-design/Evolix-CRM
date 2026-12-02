@@ -4,6 +4,7 @@ import nextDynamic from "next/dynamic";
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useWorkspaceUser} from '@/components/layout/workspace-user';
 import {useRecordLink} from '@/components/ui/use-record-link';
 import { Plus, FolderKanban, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ export default function ProjectsPage() {
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
 
   // User role & context lists
-  const [userRole, setUserRole] = React.useState<string>("CO_FOUNDER");
+  const userRole=useWorkspaceUser()?.role||'INTERN';
   const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
   const [teamMembers, setTeamMembers] = React.useState<{ id: string; name: string }[]>([]);
 
@@ -43,19 +44,6 @@ export default function ProjectsPage() {
   const [statusFilter, setStatusFilter] = React.useState("");
   const [priorityFilter, setPriorityFilter] = React.useState("");
   const [serviceTypeFilter, setServiceTypeFilter] = React.useState("");
-
-  const fetchUserContextAndClients = React.useCallback(async () => {
-    try {
-      const meRes = await fetch("/api/auth/me");
-      const meJson = await meRes.json();
-      if (meJson.success && meJson.data?.role) {
-        setUserRole(meJson.data.role);
-      }
-
-    } catch (e) {
-      console.error("Failed user context fetch:", e);
-    }
-  }, []);
 
   const fetchProjects = React.useCallback(async () => {
     setIsLoading(true);
@@ -88,9 +76,7 @@ export default function ProjectsPage() {
     }
   }, [page, search, statusFilter, priorityFilter, serviceTypeFilter]);
 
-  React.useEffect(() => {
-    fetchUserContextAndClients();
-  }, [fetchUserContextAndClients]);
+
 
   React.useEffect(() => {
     fetchProjects();

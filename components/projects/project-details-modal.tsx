@@ -42,6 +42,7 @@ export function ProjectDetailsModal({
   onRefreshProject,
 }: ProjectDetailsModalProps) {
   const [selectedMemberToAdd, setSelectedMemberToAdd] = React.useState("");
+  const [tab,setTab]=React.useState("delivery");
   if (!project) return null;
 
   const handleAddMemberSubmit = async (e: React.FormEvent) => {
@@ -86,8 +87,10 @@ export function ProjectDetailsModal({
           )}
         </div>
 
-        <ProjectWorkflowPanel projectId={project.id} onRefresh={onRefreshProject} />
-        <ProjectInfrastructurePanel projectId={project.id}/>
+        <nav aria-label="Project sections" className="flex flex-wrap gap-2">{[["delivery","Delivery & readiness"],["work","Phases & tasks"],["hosting","Hosting & accounts"],["team","Team & details"]].map(([key,label])=><Button key={key} size="sm" variant={tab===key?"primary":"outline"} onClick={()=>setTab(key)}>{label}</Button>)}</nav>
+        {tab==="delivery"&&<ProjectWorkflowPanel projectId={project.id} onRefresh={onRefreshProject} />}
+        {tab==="hosting"&&<ProjectInfrastructurePanel projectId={project.id}/>}
+        {tab==="team"&&<>
         {/* Metadata Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-[#faf8f5] p-3.5 rounded-2xl border border-[#ede8df]">
           <div>
@@ -124,6 +127,8 @@ export function ProjectDetailsModal({
           )}
         </div>
 
+        </>}
+        {tab==="work"&&<>
         {/* Project Phases & Overall Progress Panel */}
         <ProjectPhasesPanel
           projectId={project.id}
@@ -143,6 +148,8 @@ export function ProjectDetailsModal({
           userRole={userRole}
         />
 
+        </>}
+        {tab==="team"&&<>
         {/* Description / Notes */}
         {project.description && (
           <div className="space-y-1">
@@ -205,6 +212,8 @@ export function ProjectDetailsModal({
           </div>
         </div>
 
+        </>}
+        {tab==="work"&&<>
         {/* Tasks Section */}
         <div className="space-y-2">
           <div className="flex items-center space-x-2">
@@ -235,8 +244,9 @@ export function ProjectDetailsModal({
           </div>
         </div>
 
+        </>}
         {/* File Attachments */}
-        <NoteAttachments entityType="PROJECT" entityId={project.id} />
+        {tab==="team"&&<NoteAttachments entityType="PROJECT" entityId={project.id} />}
       </div>
     </Modal>
   );

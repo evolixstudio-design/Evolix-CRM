@@ -197,7 +197,9 @@ export function ComponentFormModal({
         </div>
 
         <LookupSelect kind="accounts" label="Provider account" value={linkedCredentialId} initialLabel={initialData?.linkedCredential?.accountTitle} onChange={setLinkedCredentialId} />
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Ownership, renewals &amp; backups (optional)</summary>
         <div className="grid gap-3 sm:grid-cols-2">{[['workspaceName','Workspace / organisation'],['accountOwner','Account owner'],['billingOwner','Renewal paid by'],['serviceIdentifier','Service identifier'],['renewalDate','Renewal date'],['backupLocation','Backup location'],['handoverResponsibility','Handover responsibility']].map(([key,label])=><label key={key} className="block text-xs font-medium">{label}<Input type={key==='renewalDate'?'date':'text'} value={contextFields[key]||''} onChange={e=>setContextFields(f=>({...f,[key]:e.target.value}))} maxLength={key==='backupLocation'?2000:500}/></label>)}</div>
+        </details>
         <LookupSelect kind="team" label="Technical owner" value={contextFields.responsibleOwnerId||''} onChange={id=>setContextFields(f=>({...f,responsibleOwnerId:id}))}/>
 
         <div>

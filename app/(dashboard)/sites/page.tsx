@@ -1,13 +1,15 @@
 "use client";
+import nextDynamic from "next/dynamic";
 
 import * as React from "react";
+import {useWorkspaceUser} from "@/components/layout/workspace-user";
 import {useRecordLink} from '@/components/ui/use-record-link';
 import { BentoStatCard } from "@/components/ui/bento-card";
 import { SiteListView } from "@/components/sites/site-list-view";
-import { SiteFormModal } from "@/components/sites/site-form-modal";
-import { ComponentFormModal } from "@/components/sites/component-form-modal";
-import { DomainFormModal } from "@/components/sites/domain-form-modal";
-import { SiteDetailDrawer } from "@/components/sites/site-detail-drawer";
+const SiteFormModal=nextDynamic(()=>import("@/components/sites/site-form-modal").then(m=>m.SiteFormModal),{loading:()=> <p role="status">Loading…</p>});
+const ComponentFormModal=nextDynamic(()=>import("@/components/sites/component-form-modal").then(m=>m.ComponentFormModal),{loading:()=> <p role="status">Loading…</p>});
+const DomainFormModal=nextDynamic(()=>import("@/components/sites/domain-form-modal").then(m=>m.DomainFormModal),{loading:()=> <p role="status">Loading…</p>});
+const SiteDetailDrawer=nextDynamic(()=>import("@/components/sites/site-detail-drawer").then(m=>m.SiteDetailDrawer),{loading:()=> <p role="status">Loading…</p>});
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +30,7 @@ export default function SitesPage() {
   const [deepLinkError,setDeepLinkError]=React.useState('');
   const linkedRecord=useRecordLink('siteId');
   React.useEffect(()=>{const c=new AbortController();const id=linkedRecord.id;if(!id){setIsDetailDrawerOpen(false);return}if(id)fetch('/api/sites/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open linked site.');setSelectedSite(j.data);setIsDetailDrawerOpen(true)}).catch(e=>{if(!c.signal.aborted)setDeepLinkError(e.message)});return()=>c.abort()},[linkedRecord.id]);
-  const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
+  const currentUser=useWorkspaceUser();
   const [activeTab, setActiveTab] = React.useState<"sites" | "domains">("sites");
 
   // Sites state
@@ -65,25 +67,10 @@ export default function SitesPage() {
   const [projects, setProjects] = React.useState<{ id: string; name: string }[]>([]);
   const [credentials, setCredentials] = React.useState<{ id: string; accountTitle: string }[]>([]);
 
-  // Fetch current user
-  React.useEffect(() => {
-    async function loadUser() {
-      try {
-        const res = await fetch("/api/auth/me");
-        if (res.ok) {
-          const json = await res.json();
-          setCurrentUser(json.user || json.data);
-        }
-      } catch (err) {
-        console.error("Failed to load user:", err);
-      }
-    }
-    loadUser();
-  }, []);
 
   // Fetch sites list
   const fetchSites = React.useCallback(async () => {
-    setIsLoadingSites(true);
+    setIsLoadingSites(true);setListError("");
     try {
       const params = new URLSearchParams();
       if (searchTerm) params.set("search", searchTerm);
@@ -93,13 +80,14 @@ export default function SitesPage() {
       params.set("limit", "50");
 
       const res = await fetch(`/api/sites?${params.toString()}`);
+      if(!res.ok)throw new Error("Could not load sites. Please retry.");
       if (res.ok) {
         const json = await res.json();
         setSites(json.data || []);
         setTotalSites(json.pagination?.total || (json.data || []).length);
       }
     } catch (err) {
-      console.error("Failed to fetch sites:", err);
+      setListError(err instanceof Error?err.message:"Could not load records.");
     } finally {
       setIsLoadingSites(false);
     }
@@ -123,7 +111,7 @@ export default function SitesPage() {
   }, []);
 
   React.useEffect(() => {
-    fetchSites();
+    const timer=setTimeout(()=>void fetchSites(),250);return()=>clearTimeout(timer);
   }, [fetchSites]);
 
   React.useEffect(() => {
@@ -132,6 +120,7 @@ export default function SitesPage() {
     }
   }, [activeTab, fetchDomains]);
 
+  const [listError,setListError]=React.useState("");
   const isCoFounder = currentUser?.role === "CO_FOUNDER";
 
   // Compute metrics
@@ -261,6 +250,8 @@ export default function SitesPage() {
 
   return (
     <div className="space-y-6">
+      <p className="rounded-xl border border-[#ede8df] bg-white p-4 text-sm text-stone-600">Open a site to see its hosting, database, domain and owning account. Link it to a project once so the same information appears there.</p>
+      {listError&&<p role="alert" className="text-sm text-red-700">{listError} <button className="underline" onClick={()=>void fetchSites()}>Retry</button></p>}
       {/* Title Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -306,7 +297,7 @@ export default function SitesPage() {
         </div>
       </div>
 
-      {/* Metrics Bento Cards */}
+      <details className="rounded-xl border border-stone-200 p-3"><summary className="cursor-pointer text-sm text-stone-500">Summary of loaded records</summary>      {/* Metrics Bento Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <BentoStatCard
           title="Total Sites & Assets"
@@ -343,6 +334,7 @@ export default function SitesPage() {
       </div>
 
       {/* Tab 1: Sites & Products */}
+</details>
       {activeTab === "sites" && (
         <SiteListView
           sites={sites}
@@ -524,7 +516,7 @@ export default function SitesPage() {
       )}
 
       {/* Site Form Modal */}
-      <SiteFormModal
+      {isSiteModalOpen&&<SiteFormModal
         isOpen={isSiteModalOpen}
         onClose={() => {
           setIsSiteModalOpen(false);
@@ -534,20 +526,20 @@ export default function SitesPage() {
         initialData={editingSite}
         clients={clients}
         projects={projects}
-      />
+      />}
 
       {/* Component Form Modal */}
-      <ComponentFormModal
+      {isComponentModalOpen&&<ComponentFormModal
         isOpen={isComponentModalOpen}
         onClose={() => setIsComponentModalOpen(false)}
         siteId={targetSiteIdForComponent}
         environments={selectedSite?.environments || []}
         credentials={credentials}
         onSubmit={handleCreateComponent}
-      />
+      />}
 
       {/* Domain Form Modal */}
-      <DomainFormModal
+      {isDomainModalOpen&&<DomainFormModal
         isOpen={isDomainModalOpen}
         onClose={() => {
           setIsDomainModalOpen(false);
@@ -556,10 +548,10 @@ export default function SitesPage() {
         onSubmit={handleCreateOrUpdateDomain}
         initialData={editingDomain}
         sites={sites}
-      />
+      />}
 
       {/* Detail Drawer */}
-      <SiteDetailDrawer
+      {isDetailDrawerOpen&&<SiteDetailDrawer
         isOpen={isDetailDrawerOpen}
         onClose={() => {
           setIsDetailDrawerOpen(false);if(linkedRecord.id)linkedRecord.clear();
@@ -577,7 +569,7 @@ export default function SitesPage() {
         }}
         onPingHealth={handlePingHealth}
         isCoFounder={isCoFounder}
-      />
+      />}
     </div>
   );
 }

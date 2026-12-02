@@ -151,7 +151,7 @@ export function ProjectFormModal({
           <LookupSelect kind="team" label="Project owner *" value={ownerId} onChange={setOwnerId} initialLabel={project?.owner?.name}/>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Schedule, priority & status</summary>        <div className="grid grid-cols-2 gap-3">
           <Select
             label="Project Status"
             value={status}
@@ -199,9 +199,10 @@ export function ProjectFormModal({
           />
         </div>
 
+</details>
         {/* Financial & Contract Settings (Co-Founder Only) */}
         {userRole === "CO_FOUNDER" && (
-          <div className="rounded-2xl border border-[#fed7aa] bg-[#fff7ed] p-3.5 space-y-3">
+          <details className="rounded-xl border p-3 space-y-3"><summary className="cursor-pointer text-sm font-medium">Contract & billing (optional)</summary>
             <h4 className="text-xs font-bold text-[#c2410c] uppercase tracking-wider">
               Financial & Contract Settings (INR ₹ Default)
             </h4>
@@ -241,7 +242,7 @@ export function ProjectFormModal({
                 className="bg-white rounded-xl"
               />
             </div>
-          </div>
+          </details>
         )}
 
         <div className="space-y-1.5">

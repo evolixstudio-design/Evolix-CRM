@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {TimelineCorrectionForm} from './timeline-correction-form';
 import {
   AlertTriangle,
   ArrowRight,
@@ -49,6 +50,7 @@ export function EditAttendanceStatusModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [mode,setMode]=React.useState('status');
   const [status, setStatus] = React.useState<AttendanceStatusType>("PRESENT");
   const [reason, setReason] = React.useState("");
   const [notes, setNotes] = React.useState("");
@@ -108,15 +110,16 @@ export function EditAttendanceStatusModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Edit Attendance Status (Owner Audit)"
+      title="Correct attendance"
       description={`Updating ${record.user.name} (${formatDate(record.date)})`}
       className="max-w-lg"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="mb-4 flex gap-2"><Button size="sm" variant={mode==='status'?'primary':'outline'} onClick={()=>setMode('status')}>Status</Button><Button size="sm" variant={mode==='timeline'?'primary':'outline'} onClick={()=>setMode('timeline')}>Checkout, lunch &amp; breaks</Button></div>
+      {mode==='status'?      <form onSubmit={handleSubmit} className="space-y-4">
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
           <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <div>
-            <p className="font-bold">Mandatory 3-Founder Audit & Notification</p>
+            <p className="font-bold">Recorded correction with founder notifications</p>
             <p className="text-[11px] text-amber-800 mt-0.5">
               Authorized exclusively for <strong>taikhum@evolix.io</strong>. Submitting notifies all 3 active founders (Taikhum, Saifuddin, Qusai) with an immutable diff link showing what changed and why.
             </p>
@@ -210,7 +213,7 @@ export function EditAttendanceStatusModal({
             {isSaving ? "Saving & Notifying Founders..." : "Save Change & Notify Founders"}
           </Button>
         </div>
-      </form>
+      </form> : <TimelineCorrectionForm record={record} onSaved={()=>{onSaved();onClose()}}/>}
     </Modal>
   );
 }
@@ -320,7 +323,7 @@ export function AttendanceAuditTrailModal({
           <div className="space-y-2.5">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
               <History className="h-3.5 w-3.5 text-orange-600" />
-              Status Edit Audit Trail ({data.auditLogs?.length || 0})
+              Correction history ({data.auditLogs?.length || 0})
             </h4>
 
             {!data.auditLogs || data.auditLogs.length === 0 ? (
@@ -359,6 +362,7 @@ export function AttendanceAuditTrailModal({
                         </Badge>
                       </div>
 
+                      {meta.operation!=='ATTENDANCE_STATUS_CHANGED'&&<div className="space-y-2 rounded-lg border bg-white p-3 text-xs"><p className="font-medium">{String(meta.operation||'Correction').replaceAll('_',' ').toLowerCase()}</p><p>Checkout: {formatISTDateTime(before.checkOut)} → {formatISTDateTime(after.checkOut)}</p>{['regularMinutes','lunchMinutes','breakMinutes'].map(key=><p key={key}>{key.replace('Minutes',' minutes')}: {before[key]??0} → {after[key]??0}</p>)}<details><summary className="cursor-pointer">Original and corrected intervals</summary>{['before','after'].map(side=><div key={side} className="mt-2"><p className="font-medium capitalize">{side}</p>{(meta[side]?.intervals||[]).map((i:any)=><p key={i.id}>{i.type}: {formatISTDateTime(i.startTime)} – {formatISTDateTime(i.endTime)}</p>)}</div>)}</details></div>}
                       <div className="p-2.5 rounded-xl bg-white border border-orange-100 text-xs text-stone-800">
                         <span className="text-[10px] font-bold uppercase text-stone-400 block mb-0.5">
                           Documented Reason ({meta.wordCount || countReasonWords(meta.reason || "")} words):

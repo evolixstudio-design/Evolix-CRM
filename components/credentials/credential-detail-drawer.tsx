@@ -60,19 +60,7 @@ export function CredentialDetailDrawer({
       className="max-w-xl"
     >
       <div className="p-6 space-y-6 overflow-y-auto">
-        {/* Security Zero-Secret Guarantee Banner */}
-        <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-100 text-xs">
-          <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-          <div>
-            <p className="font-bold">Zero-Plaintext Secret Storage</p>
-            <p className="text-emerald-700 dark:text-emerald-300">
-              Secret values use separate encrypted storage with password verification, or your existing external vault. Metadata fields never carry stored secret material.
-            </p>
-          </div>
-        </div>
-
-        <CredentialSecretPanel key={credential.id} credentialId={credential.id} isOpen={isOpen} isCoFounder={isCoFounder} isArchived={Boolean(credential.isArchived)} />
-
+        <p className="text-sm text-stone-500">Use the account details below. Secret access requires your password and an explicit grant.</p>
         {/* Core Credentials Bento */}
         <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs">
           <div>
@@ -288,7 +276,7 @@ export function CredentialDetailDrawer({
           </div>
         )}
 
-        <CredentialAccessHistory id={credential.id}/>
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Access history</summary><CredentialAccessHistory id={credential.id}/></details>
         {/* Metadata footer */}
         <div className="pt-4 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between text-[11px] text-stone-400">
           <div className="flex items-center gap-1">

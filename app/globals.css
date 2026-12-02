@@ -139,7 +139,7 @@ body {
    ========================================================= */
 @media print {
   /* Hide all CRM elements, navigation, sidebars, headers, and backgrounds */
-  body > *:not(#quotation-print-portal):not(#payroll-print-portal),
+  body > *:not(#quotation-print-portal):not(#payroll-print-portal):not(#agency-document-portal),
   header,
   aside,
   nav,
@@ -161,6 +161,7 @@ body {
     print-color-adjust: exact !important;
   }
 
+  #agency-document-portal,
   #quotation-print-portal,
   #payroll-print-portal {
     display: block !important;
@@ -193,3 +194,5 @@ body {
     margin: 10mm 12mm;
   }
 }
+
+@media print { #agency-document-portal footer { display:block !important; } #agency-document-portal .agency-document-sheet { box-shadow:none!important;padding:0!important; } #agency-document-portal thead {display:table-header-group;} #agency-document-portal tr {break-inside:avoid;} }

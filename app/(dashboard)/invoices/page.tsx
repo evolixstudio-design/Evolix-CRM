@@ -4,6 +4,7 @@ import nextDynamic from "next/dynamic";
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useWorkspaceUser} from '@/components/layout/workspace-user';
 import {useRecordLink} from '@/components/ui/use-record-link';
 import {
   CreditCard,
@@ -29,7 +30,7 @@ import { formatDate } from "@/lib/utils";
 export default function InvoicesPage() {
   const linkedRecord=useRecordLink('invoiceId');
   React.useEffect(()=>{const id=linkedRecord.id;if(!id){setIsDetailsOpen(false);return;}const c=new AbortController();fetch('/api/invoices/'+encodeURIComponent(id),{signal:c.signal,cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not open invoice.');setSelectedInvoice(j.data);setIsDetailsOpen(true)}).catch(e=>{if(!c.signal.aborted)setErrorMsg(e.message)});return()=>c.abort()},[linkedRecord.id]);
-  const [userRole, setUserRole] = React.useState<string>("CO_FOUNDER");
+  const userRole=useWorkspaceUser()?.role||'INTERN';
   const [isForbidden, setIsForbidden] = React.useState(false);
   const [invoices, setInvoices] = React.useState<InvoiceItem[]>([]);
   const [projects, setProjects] = React.useState<any[]>([]);
@@ -42,7 +43,7 @@ export default function InvoicesPage() {
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [page, setPage] = React.useState(1);
-  const [limit, setLimit] = React.useState(50);
+  const [limit, setLimit] = React.useState(25);
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalCount, setTotalCount] = React.useState(0);
   const [stats, setStats] = React.useState<{
@@ -56,35 +57,6 @@ export default function InvoicesPage() {
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [selectedInvoice, setSelectedInvoice] = React.useState<InvoiceItem | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
-
-  const fetchContext = React.useCallback(async () => {
-    try {
-      const meRes = await fetch("/api/auth/me");
-      const meJson = await meRes.json();
-      if (meJson.success && meJson.data?.role) {
-        setUserRole(meJson.data.role);
-        if (meJson.data.role === "INTERN") {
-          setIsForbidden(true);
-          setIsLoading(false);
-          return;
-        }
-      }
-
-      const clientsRes = await fetch("/api/clients?limit=100");
-      const clientsJson = await clientsRes.json();
-      if (clientsJson.success && clientsJson.data?.clients) {
-        setClients(clientsJson.data.clients);
-      }
-
-      const projRes = await fetch("/api/projects?limit=100");
-      const projJson = await projRes.json();
-      if (projJson.success && projJson.data?.projects) {
-        setProjects(projJson.data.projects);
-      }
-    } catch {
-      console.error("Failed loading invoice relations");
-    }
-  }, []);
 
   const fetchInvoices = React.useCallback(async () => {
     setIsLoading(true);
@@ -123,9 +95,7 @@ export default function InvoicesPage() {
     }
   }, [page, limit, search, statusFilter]);
 
-  React.useEffect(() => {
-    fetchContext();
-  }, [fetchContext]);
+
 
   React.useEffect(() => {
     if (!isForbidden) {

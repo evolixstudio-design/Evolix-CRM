@@ -68,7 +68,7 @@ export function CrmLeadsTable({
             />
           </div>
 
-          <select
+        </div><details><summary className="cursor-pointer text-xs text-stone-500">Filters · campaign, owner, stage & dates</summary><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">          <select
             aria-label="Filter by campaign"
             value={filters.campaignId}
             onChange={(e) => onFiltersChange({ campaignId: e.target.value })}
@@ -167,6 +167,7 @@ export function CrmLeadsTable({
             <RotateCcw className="w-3 h-3 mr-1" /> Reset Filters
           </Button>
         </div>
+        </details>
       </div>
 
       {/* Data Table */}

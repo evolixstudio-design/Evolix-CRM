@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/email-inbox-lead-details": false, "codex/connected-agency-workflows": false, "codex/crm-performance-cleanup": false, "codex/dashboard-payroll-attendance-fixes": false } },
+  "git": { "deploymentEnabled": { "codex/email-inbox-lead-details": false, "codex/connected-agency-workflows": false, "codex/crm-performance-cleanup": false, "codex/dashboard-payroll-attendance-fixes": false, "codex/daily-workflows-attendance-corrections": false } },
   "regions": ["sin1"],
   "crons": [
     { "path": "/api/cron/attendance-close", "schedule": "30 16 * * *" },

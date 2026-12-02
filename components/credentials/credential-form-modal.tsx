@@ -169,7 +169,7 @@ export function CredentialFormModal({
           </div>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor={`${fieldId}-title`} className={labelClass}>Credential name *</label>
+              <label htmlFor={`${fieldId}-title`} className={labelClass}>Account name *</label>
               <Input id={`${fieldId}-title`} name="accountTitle" value={accountTitle} onChange={(event) => setAccountTitle(event.target.value)} placeholder="e.g. Studio hosting account" required />
             </div>
             <div>
@@ -249,7 +249,7 @@ export function CredentialFormModal({
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3 border-t p-4 sm:px-6 shrink-0">
           <Button type="button" variant="outline" onClick={onClose} disabled={isLoading} className="min-h-11">Cancel</Button>
-          <Button type="submit" disabled={isLoading} className="min-h-11">{isLoading ? "Saving..." : isEditing ? "Update Credential" : "Register Credential"}</Button>
+          <Button type="submit" disabled={isLoading} className="min-h-11">{isLoading ? "Saving..." : isEditing ? "Save account" : "Add account"}</Button>
         </div>
       </form>
     </Modal>

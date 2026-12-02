@@ -31,7 +31,7 @@ export function QuotationFormModal({
   const isEditing = Boolean(quotation);
 
   // Active Template
-  const [selectedTemplateId, setSelectedTemplateId] = React.useState<string>("website-3d");
+  const [selectedTemplateId, setSelectedTemplateId] = React.useState<string>("");
   const [serviceCategory, setServiceCategory] = React.useState<"WEBSITE" | "SOCIAL_MEDIA" | "SOFTWARE" | "CUSTOM">("WEBSITE");
 
   // Client Details
@@ -40,19 +40,19 @@ export function QuotationFormModal({
   const [companyName, setCompanyName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [phone, setPhone] = React.useState("");
-  const [clientLocation, setClientLocation] = React.useState("Indore, Madhya Pradesh");
+  const [clientLocation, setClientLocation] = React.useState("");
 
   // Prepared By details
-  const [preparedByName, setPreparedByName] = React.useState("Saifuddin");
+  const [preparedByName, setPreparedByName] = React.useState("");
   const [preparedByDesignation, setPreparedByDesignation] = React.useState("Business Consultant");
-  const [preparedByContact, setPreparedByContact] = React.useState("+91 90817 32399");
+  const [preparedByContact, setPreparedByContact] = React.useState("");
 
   // Package Metadata
-  const [serviceTitle, setServiceTitle] = React.useState("WEBSITE DEVELOPMENT QUOTATION");
-  const [packageName, setPackageName] = React.useState("Dynamic 3D Website");
-  const [estimatedTimeline, setEstimatedTimeline] = React.useState("30 Working Days");
-  const [revisions, setRevisions] = React.useState("2 Rounds");
-  const [deliverablesSummary, setDeliverablesSummary] = React.useState("Responsive Website, Admin Access & Source Files");
+  const [serviceTitle, setServiceTitle] = React.useState("Service quotation");
+  const [packageName, setPackageName] = React.useState("");
+  const [estimatedTimeline, setEstimatedTimeline] = React.useState("");
+  const [revisions, setRevisions] = React.useState("");
+  const [deliverablesSummary, setDeliverablesSummary] = React.useState("");
   const [status, setStatus] = React.useState<QuotationStatus>(QuotationStatus.DRAFT);
   const [currency, setCurrency] = React.useState("INR");
   const [discountAmount, setDiscountAmount] = React.useState("0");
@@ -117,22 +117,21 @@ export function QuotationFormModal({
       setItems(
         quotation.items && quotation.items.length > 0
           ? quotation.items
-          : [{ description: "Website Development", quantity: 1, unitRate: 75000 }]
+          : [{ description: "", quantity: 1, unitRate: 0 }]
       );
     } else if (isOpen) {
       // Default new quotation
-      const defaultTpl = QUOTATION_TEMPLATES[1]; // Dynamic 3D website
-      applyTemplate(defaultTpl);
+      setSelectedTemplateId("");setServiceCategory("CUSTOM");setServiceTitle("Service quotation");setPackageName("");setEstimatedTimeline("");setRevisions("");setDeliverablesSummary("");setTerms("");setItems([{description:"",quantity:1,unitRate:0}]);
 
       setLeadId("");
       setContactName("");
       setCompanyName("");
       setEmail("");
       setPhone("");
-      setClientLocation("Indore, Madhya Pradesh");
-      setPreparedByName("Saifuddin");
+      setClientLocation("");
+      setPreparedByName("");
       setPreparedByDesignation("Business Consultant");
-      setPreparedByContact("+91 90817 32399");
+      setPreparedByContact("");
       setStatus(QuotationStatus.DRAFT);
       setCurrency("INR");
       setDiscountAmount("0");
@@ -172,18 +171,21 @@ export function QuotationFormModal({
     );
   };
 
-  // Financial Calculations (NO GST)
+  // Preview only; server validates and stores monetary amounts.
   const calculatedSubtotal = items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitRate) || 0), 0);
   const discountNum = parseFloat(discountAmount) || 0;
-  const calculatedTotal = Math.max(0, calculatedSubtotal - discountNum);
+  const calculatedTotal = Math.max(0, calculatedSubtotal - discountNum) * (1 + (quotation?.taxRate || 0) / 100);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Prepare extended metadata to persist in notes JSON
-    const matchingTpl = QUOTATION_TEMPLATES.find((t) => t.id === selectedTemplateId) || QUOTATION_TEMPLATES[1];
+    const matchingTpl = QUOTATION_TEMPLATES.find((t) => t.id === selectedTemplateId);
+    let existingMeta:Record<string,unknown>={};try{if(quotation?.notes?.startsWith("{"))existingMeta=JSON.parse(quotation.notes)}catch{}
 
+    const changedTemplate = matchingTpl && existingMeta.templateId !== matchingTpl.id;
     const notesMetadata = {
+      ...existingMeta,
       templateId: selectedTemplateId,
       serviceTitle,
       packageName,
@@ -194,13 +196,13 @@ export function QuotationFormModal({
       preparedByName,
       preparedByDesignation,
       preparedByContact,
-      milestones: matchingTpl.milestones,
-      features: matchingTpl.features,
-      suitableFor: matchingTpl.suitableFor,
-      importantNotes: matchingTpl.importantNotes,
-      optionalIntegrations: matchingTpl.optionalIntegrations,
-      clientRequirements: matchingTpl.clientRequirements,
-      termsList: terms ? terms.split("\n").filter((t) => t.trim().length > 0) : matchingTpl.terms,
+      milestones: changedTemplate ? matchingTpl.milestones : existingMeta.milestones ?? matchingTpl?.milestones,
+      features: changedTemplate ? matchingTpl.features : existingMeta.features ?? matchingTpl?.features,
+      suitableFor: changedTemplate ? matchingTpl.suitableFor : existingMeta.suitableFor ?? matchingTpl?.suitableFor,
+      importantNotes: changedTemplate ? matchingTpl.importantNotes : existingMeta.importantNotes ?? matchingTpl?.importantNotes,
+      optionalIntegrations: changedTemplate ? matchingTpl.optionalIntegrations : existingMeta.optionalIntegrations ?? matchingTpl?.optionalIntegrations,
+      clientRequirements: changedTemplate ? matchingTpl.clientRequirements : existingMeta.clientRequirements ?? matchingTpl?.clientRequirements,
+      termsList: terms ? terms.split("\n").filter((t) => t.trim().length > 0) : matchingTpl?.terms||[],
     };
 
     const payload = {
@@ -212,7 +214,7 @@ export function QuotationFormModal({
       status,
       currency,
       discountAmount: discountNum,
-      taxRate: 0, // No GST
+      taxRate: quotation?.taxRate||0,
       validUntil: validUntil ? new Date(validUntil).toISOString() : null,
       terms: terms || null,
       notes: JSON.stringify(notesMetadata),
@@ -253,7 +255,7 @@ export function QuotationFormModal({
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           
-          {/* STEP 1: SERVICE CATEGORY & PACKAGE PRESET SELECTOR */}
+          <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Use a service template (optional · replaces line items)</summary>          {/* STEP 1: SERVICE CATEGORY & PACKAGE PRESET SELECTOR */}
           <div className="space-y-3 bg-slate-50 dark:bg-slate-950/40 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
@@ -342,6 +344,7 @@ export function QuotationFormModal({
             </div>
           </div>
 
+</details>
           {/* STEP 2: LEAD SELECTION & CLIENT METADATA */}
           <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between">

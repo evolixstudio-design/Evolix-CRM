@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {AgencyDocument} from '@/components/documents/agency-document';
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,9 @@ export function InvoiceDetailsModal({
   onStatusChange,
   isLoading = false,
 }: InvoiceDetailsModalProps) {
+  const [preview,setPreview]=React.useState(false);
   if (!invoice) return null;
+  if(preview)return <AgencyDocument document={invoice} kind="invoice" onClose={()=>setPreview(false)}/>;
 
   const handleStatusSelect = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newStatus = e.target.value as InvoiceStatus;
@@ -54,7 +57,7 @@ export function InvoiceDetailsModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Tax Invoice #${invoice.invoiceNumber}`}
+      title={`Invoice #${invoice.invoiceNumber}`}
       className="max-w-4xl"
     >
       <div className="space-y-6 text-slate-800">
@@ -65,7 +68,7 @@ export function InvoiceDetailsModal({
               <CreditCard className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2"><Button size="sm" variant="outline" onClick={()=>setPreview(true)}>Preview / PDF</Button>
                 <h3 className="font-bold text-lg text-slate-900">{invoice.invoiceNumber}</h3>
                 {getStatusBadge(invoice.status)}
               </div>
@@ -75,7 +78,7 @@ export function InvoiceDetailsModal({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2"><Button size="sm" variant="outline" onClick={()=>setPreview(true)}>Preview / PDF</Button>
             <div className="w-36">
               <Select
                 value={invoice.status}
