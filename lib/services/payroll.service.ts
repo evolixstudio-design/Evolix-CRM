@@ -296,10 +296,11 @@ export async function generateDraftPayrollRun(actor: AuthUser, input: PayrollRun
 /**
  * List all payroll runs
  */
-export async function getPayrollRuns(actor: AuthUser) {
+export async function getPayrollRuns(actor: AuthUser, period?: {month:number;year:number}) {
   await requireCoFounder(actor);
 
   return await prisma.payrollRun.findMany({
+    ...(period?{where:{month:period.month,year:period.year}}:{}),
     orderBy: [{ year: "desc" }, { month: "desc" }],
     include: {
       createdBy: { select: { id: true, name: true } },

@@ -1306,6 +1306,8 @@ export async function processNfcTap(params: {
               checkIn: now,
               status: AttendanceStatus.PRESENT,
               currentState: AttendanceState.OVERTIME_WORKING,
+              isCutoffProcessed: true,
+              cutoffProcessedAt: now,
               notes: `[NFC Overtime Check-In: ${tag.name}]`,
             },
             include: {
@@ -1319,6 +1321,9 @@ export async function processNfcTap(params: {
             where: { id: record.id },
             data: {
               currentState: AttendanceState.OVERTIME_WORKING,
+              checkOut: null,
+              isCutoffProcessed: true,
+              cutoffProcessedAt: now,
               notes: record.notes ? `${record.notes} [NFC Overtime Start: ${tag.name}]` : `[NFC Overtime Start: ${tag.name}]`,
             },
             include: {
@@ -1330,7 +1335,7 @@ export async function processNfcTap(params: {
         }
 
         // Create OVERTIME interval
-        await tx.attendanceInterval.create({
+        const overtimeInterval=await tx.attendanceInterval.create({
           data: {
             attendanceId: record.id,
             userId: user.id,
@@ -1357,7 +1362,7 @@ export async function processNfcTap(params: {
         }
 
         // Create OvertimeEntry in Ledger B
-        await tx.overtimeEntry.create({
+        const overtimeEntry=await tx.overtimeEntry.create({
           data: {
             userId: user.id,
             attendanceId: record.id,
@@ -1392,7 +1397,7 @@ export async function processNfcTap(params: {
           tagName: tag.name,
           timestamp: formatISTTime(now) || undefined,
           currentState: AttendanceState.OVERTIME_WORKING,
-          record: formatAttendance({ ...record, nfcScanLogs: [scanLog] }, { now }),
+          record: formatAttendance({ ...record, nfcScanLogs: [scanLog], overtimeEntries: [...(record.overtimeEntries||[]), overtimeEntry], intervals:[...(record.intervals||[]),overtimeInterval] }, { now }),
         };
       }
 

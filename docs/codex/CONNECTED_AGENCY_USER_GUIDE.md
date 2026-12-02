@@ -79,6 +79,16 @@ CSV export includes every pay component and safely preserves names containing qu
 
 Employees can view only their permitted payslips. Salary settings, approval and payment recording remain founder controls. A shadow calculation cannot record payments.
 
+## Everyday use — 2 December 2026
+
+**Dashboard:** My tasks contains only tasks assigned to your own account, including founders. Click a task row to open its details. My projects contains projects you own or belong to; agency totals remain a separate founder view.
+
+**Email Studio:** Start on Overview. Choose Write an email, Inbox, Sent & drafts or Bulk outreach. Compose accepts an ordinary email address without creating a CRM record. Use Preview before sending, or save a draft. Switching sections preserves unsent text. Inbox and bulk controls remain founder-only; staff sending still requires an explicit grant. Sending settings contains advanced quotas, grants and delivery-tracking configuration.
+
+**Payroll:** Start on Overview and select the month/year. Step 1 opens Calendar & salaries: save the agency calendar with its actual effective date, and configure only the people you intend to pay. Partner salary profiles are optional. Step 2 opens Attendance review: resolve missing punches, leave, overtime and approved adjustments. Step 3 opens Payroll runs: create a draft, open it, review, approve and lock it. Record a payment only after it has actually been paid; the corresponding expense is linked once. Preview mode never records payment. Tax/deduction controls are optional and collapsed; required live-payroll policies must still be explicitly approved. Errors now remain visible and include Retry.
+
+**Attendance:** Regular work closes automatically at 10 PM IST, with an explicit system-checkout note rather than a claimed physical exit scan. A personal desk scan after 10 PM starts a separate overtime session; the shared exit ends it. The 6 AM safeguard caps unclosed overtime and leaves it for review. Paid lunch (60 minutes), breaks (30 minutes) and the 6 AM workday boundary remain unchanged. Daily server jobs and attendance-page recovery cover missed triggers. On the current Vercel Hobby plan, background invocation can be late; the effective regular checkout remains 10 PM. Locked payroll history is not rewritten.
+
 ## Release acceptance
 
 Synthetic service regressions and selected browser journeys are recorded in `CONNECTED_AGENCY_IMPLEMENTATION.md`. They do not certify every historical record, every device or every legacy screen. Live mailbox delivery, physical NFC acceptance and actual payroll configuration require owner acceptance in the intended environment. WhatsApp and Ollama retain their separately reported readiness.

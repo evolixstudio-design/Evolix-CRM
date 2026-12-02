@@ -3,6 +3,8 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useWorkspaceUser} from "@/components/layout/workspace-user";
+import {PayrollHome} from "@/components/payroll/payroll-home";
 import {useRecordLink} from '@/components/ui/use-record-link';
 import type {Payslip} from '@/types/payroll';
 import {PayslipPrintDocument} from '@/components/payroll/payslip-print-document';
@@ -98,15 +100,15 @@ export default function PayrollPage() {
   const [selectedYear,setSelectedYear]=React.useState(Number(currentPeriod.slice(0,4)));
   const [runShadow,setRunShadow]=React.useState(true);
   const [employmentStart,setEmploymentStart]=React.useState(''),[employmentEnd,setEmploymentEnd]=React.useState(''),[salaryProration,setSalaryProration]=React.useState('UNCONFIGURED'),[deductionProration,setDeductionProration]=React.useState('UNCONFIGURED'),[paidLeaveQuota,setPaidLeaveQuota]=React.useState(String(agencySetupDefaults.paidLeaveMonthlyQuota)),[salaryShadow,setSalaryShadow]=React.useState(true);
-  const [currentUser, setCurrentUser] = React.useState<any>(null);
-  const [activeTab, setActiveTab] = React.useState<"RUNS" | "SETTINGS" | "RECONCILIATION" | "MY_PAYSLIPS">("RUNS");
+  const currentUser=useWorkspaceUser();
+  const [activeTab, setActiveTab] = React.useState<"HOME" | "RUNS" | "SETTINGS" | "RECONCILIATION" | "MY_PAYSLIPS">("HOME");
   const [runs, setRuns] = React.useState<PayrollRun[]>([]);
   const [selectedRun, setSelectedRun] = React.useState<PayrollRun | null>(null);
   const [salarySettings, setSalarySettings] = React.useState<SalarySetting[]>([]);
   const [myPayslips, setMyPayslips] = React.useState<Payslip[]>([]);
   const [teamUsers, setTeamUsers] = React.useState<any[]>([]);
   const [reconciliation, setReconciliation] = React.useState<any>(null);
-  const [isLoading, setIsLoading] = React.useState(true);
+  const [isLoading, setIsLoading] = React.useState(false);
   const [isActionLoading, setIsActionLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
@@ -145,49 +147,34 @@ export default function PayrollPage() {
   React.useEffect(()=>{setLinkedExpenseId('');if(!inspectPayslip?.id)return;const c=new AbortController();fetch('/api/payroll/payslips/'+inspectPayslip.id,{signal:c.signal}).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Could not load linked finance record.');setLinkedExpenseId(j.data.expense?.id||'')}).catch(e=>{if(e.name!=='AbortError')setPayslipLinkError(e.message)});return()=>c.abort()},[inspectPayslip?.id]);
 
 
-  const fetchAuthUser = async () => {
-    try {
-      const res = await fetch("/api/auth/me");
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setCurrentUser(json.data);
-        if (json.data.role !== "CO_FOUNDER") {
-          setActiveTab("MY_PAYSLIPS");
-        }
-      }
-    } catch {
-      console.error("Failed to fetch user");
-    }
-  };
-
   const loadPayrollRuns = React.useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/payroll");
+      const res = await fetch(`/api/payroll?month=${selectedMonth}&year=${selectedYear}`,{cache:"no-store"});
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setRuns(json.data);
-        if (json.data.length > 0 && !selectedRun) {
-          loadRunDetails(json.data[0].id);
-        }
+
       }
     } catch (err: any) {
-      setErrorMsg("Failed to load payroll runs.");
+      setErrorMsg(err instanceof Error?err.message:"Failed to load payroll runs.");
     } finally {
       setIsLoading(false);
     }
-  }, [selectedRun]);
+  }, [selectedMonth,selectedYear]);
 
   const loadRunDetails = async (runId: string) => {
     try {
       const res = await fetch(`/api/payroll/${runId}`);
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setSelectedRun(json.data);
       }
     } catch {
-      console.error("Failed to load run details");
+      setErrorMsg("Could not open this payroll run. Select it again to retry.");
     }
   };
 
@@ -196,12 +183,11 @@ export default function PayrollPage() {
     try {
       const res = await fetch("/api/payroll/settings");
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setSalarySettings(json.data);
       }
-    } catch {
-      setErrorMsg("Failed to load salary settings.");
-    } finally {
+    } catch (error) { setErrorMsg(error instanceof Error?error.message:"Failed to load salary settings."); } finally {
       setIsLoading(false);
     }
   };
@@ -210,11 +196,12 @@ export default function PayrollPage() {
     try {
       const res = await fetch("/api/team");
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setTeamUsers(json.data);
       }
     } catch {
-      console.error("Failed to load team");
+      setErrorMsg("Could not load people. Close and reopen salary setup to retry.");
     }
   };
 
@@ -223,12 +210,11 @@ export default function PayrollPage() {
     try {
       const res = await fetch(`/api/payroll/reconciliation?month=${month}&year=${year}`);
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setReconciliation(json.data);
       }
-    } catch {
-      setErrorMsg("Failed to load attendance reconciliation.");
-    } finally {
+    } catch (error) { setErrorMsg(error instanceof Error?error.message:"Failed to load attendance reconciliation."); } finally {
       setIsLoading(false);
     }
   },[selectedMonth,selectedYear]);
@@ -238,23 +224,22 @@ export default function PayrollPage() {
     try {
       const res = await fetch("/api/payroll/my-payslips");
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setMyPayslips(json.data);
       }
-    } catch {
-      setErrorMsg("Failed to load your payslips.");
-    } finally {
+    } catch (error) { setErrorMsg(error instanceof Error?error.message:"Failed to load your payslips."); } finally {
       setIsLoading(false);
     }
   };
 
-  React.useEffect(() => {
-    fetchAuthUser();
-    loadTeamUsers();
-  }, []);
+  React.useEffect(()=>{if(currentUser&&currentUser.role!=="CO_FOUNDER")setActiveTab("MY_PAYSLIPS")},[currentUser]);
+  React.useEffect(()=>{if(isSalaryModalOpen&&currentUser?.role==="CO_FOUNDER")void loadTeamUsers()},[isSalaryModalOpen,currentUser?.role]);
+  React.useEffect(()=>{setSelectedRun(null);setRuns([])},[selectedMonth,selectedYear]);
 
   React.useEffect(() => {
     if (!currentUser) return;
+    if(!Number.isInteger(selectedYear)||selectedYear<2020||selectedYear>2050)return;
     if (currentUser.role === "CO_FOUNDER") {
       if (activeTab === "RUNS") loadPayrollRuns();
       if (activeTab === "SETTINGS") loadSalarySettings();
@@ -279,6 +264,7 @@ export default function PayrollPage() {
         }),
       });
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success && json.data) {
         setSuccessMsg(`Draft payroll for ${month}/${year} generated successfully.`);
         setSelectedRun(json.data);
@@ -302,6 +288,7 @@ export default function PayrollPage() {
         body: JSON.stringify({ status }),
       });
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success) {
         setSuccessMsg(`Payroll status transitioned to ${status}.`);
         await loadRunDetails(runId);
@@ -342,6 +329,7 @@ export default function PayrollPage() {
         }),
       });
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not complete this payroll request. Please retry.");
       if (json.success) {
         setIsSalaryModalOpen(false);
         setSuccessMsg("Salary structure configured successfully.");
@@ -401,7 +389,8 @@ export default function PayrollPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {payslipLinkError&&<div role="alert" className="text-sm text-red-700"><p>{payslipLinkError}</p><Button variant="outline" onClick={()=>setPayslipAttempt(value=>value+1)}>Retry payslip</Button><Button variant="ghost" onClick={()=>payslipLink.clear()}>Close linked payslip</Button></div>}
       {/* Top Header */}
-      <div className="flex flex-wrap items-end gap-3"><label className="text-sm">Month<select aria-label="Month" className="block rounded border p-2" value={selectedMonth} onChange={e=>{setSelectedMonth(Number(e.target.value));setReconciliation(null)}}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2020,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="text-sm">Year<input className="block w-24 rounded border p-2" type="number" min={2020} max={2050} value={selectedYear} onChange={e=>{setSelectedYear(Number(e.target.value));setReconciliation(null)}}/></label>{currentUser?.role==='CO_FOUNDER'&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={runShadow} onChange={e=>setRunShadow(e.target.checked)}/>Shadow calculation (no payment recording)</label>}</div>
+      {!currentUser&&<p role="alert">Your session could not be loaded. <Link href="/login" className="underline">Sign in again</Link></p>}
+      {currentUser?.role==='CO_FOUNDER'&&<div className="flex flex-wrap items-end gap-3"><label className="text-sm">Month<select aria-label="Month" className="block rounded border p-2" value={selectedMonth} onChange={e=>{setSelectedMonth(Number(e.target.value));setReconciliation(null)}}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2020,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="text-sm">Year<input className="block w-24 rounded border p-2" type="number" min={2020} max={2050} value={selectedYear} onChange={e=>{setSelectedYear(Number(e.target.value));setReconciliation(null)}}/></label>{currentUser?.role==='CO_FOUNDER'&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={runShadow} onChange={e=>setRunShadow(e.target.checked)}/>Preview only (no payments)</label>}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
           <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold">
@@ -415,7 +404,7 @@ export default function PayrollPage() {
               </Badge>
             </h1>
             <p className="text-xs text-stone-500">
-              Attendance-linked compensation engine with decimal precision and audited draft workflows.
+              Set up pay, review attendance, then calculate and approve the month.
             </p>
           </div>
         </div>
@@ -433,12 +422,12 @@ export default function PayrollPage() {
             </Button>
             <Button
               size="sm"
-              onClick={() => handleGenerateRun(selectedMonth, selectedYear)}
+              onClick={() => activeTab==='RUNS'?handleGenerateRun(selectedMonth, selectedYear):setActiveTab('RUNS')}
               disabled={isActionLoading}
               className="text-xs rounded-xl font-bold bg-stone-900 hover:bg-stone-800 text-white shadow-xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isActionLoading ? "animate-spin" : ""}`} />
-              Generate selected month draft
+              {activeTab==='RUNS'?'Create month draft':'Open payroll runs'}
             </Button>
           </div>
         )}
@@ -446,9 +435,10 @@ export default function PayrollPage() {
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-2xl flex items-center space-x-2">
+        <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-2xl flex items-center space-x-2">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
+          <button className="ml-auto underline" onClick={()=>{if(activeTab==='RUNS')void loadPayrollRuns();else if(activeTab==='SETTINGS')void loadSalarySettings();else if(activeTab==='RECONCILIATION')void loadReconciliation();else void loadMyPayslips()}}>Retry</button>
         </div>
       )}
       {successMsg && (
@@ -460,7 +450,8 @@ export default function PayrollPage() {
 
       {/* Navigation Tabs */}
       {currentUser?.role === "CO_FOUNDER" && (
-        <div className="flex items-center space-x-2 border-b border-stone-200 pb-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-2">
+          <Button size="sm" variant={activeTab==="HOME"?"primary":"ghost"} onClick={()=>setActiveTab("HOME")}>Overview</Button>
           <button
             onClick={() => setActiveTab("RUNS")}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
@@ -469,7 +460,7 @@ export default function PayrollPage() {
                 : "text-stone-600 hover:text-stone-900 hover:bg-stone-100"
             }`}
           >
-            Payroll Runs &amp; Slips
+            Payroll runs
           </button>
           <button
             onClick={() => setActiveTab("SETTINGS")}
@@ -479,7 +470,7 @@ export default function PayrollPage() {
                 : "text-stone-600 hover:text-stone-900 hover:bg-stone-100"
             }`}
           >
-            Employee Salary Settings
+            Calendar & salaries
           </button>
           <button
             onClick={() => setActiveTab("RECONCILIATION")}
@@ -489,7 +480,7 @@ export default function PayrollPage() {
                 : "text-stone-600 hover:text-stone-900 hover:bg-stone-100"
             }`}
           >
-            Attendance Reconciliation
+            Attendance review
           </button>
           <button
             onClick={() => setActiveTab("MY_PAYSLIPS")}
@@ -504,6 +495,7 @@ export default function PayrollPage() {
         </div>
       )}
 
+      {activeTab==="HOME"&&currentUser?.role==="CO_FOUNDER"&&<PayrollHome onNavigate={setActiveTab}/>}
       {/* TAB 1: PAYROLL RUNS & REVIEW (FOUNDERS) */}
       {activeTab === "RUNS" && currentUser?.role === "CO_FOUNDER" && (
         <div className="space-y-6">
@@ -822,7 +814,7 @@ export default function PayrollPage() {
       )}
 
       {/* TAB 3: ATTENDANCE RECONCILIATION */}
-      {currentUser?.role==='CO_FOUNDER'&&<PayrollAdjustmentsPanel month={selectedMonth} year={selectedYear} sourcePayslipId={inspectPayslip?.id}/>}
+      {currentUser?.role==='CO_FOUNDER'&&activeTab==='RECONCILIATION'&&<PayrollAdjustmentsPanel month={selectedMonth} year={selectedYear} sourcePayslipId={inspectPayslip?.id}/>}
       {activeTab==='SETTINGS'&&currentUser?.role==='CO_FOUNDER'&&<WorkCalendarPanel/>}
       {activeTab==='RECONCILIATION'&&currentUser?.role==='CO_FOUNDER'&&<><AttendanceReviewPanel month={selectedMonth} year={selectedYear} founder/><BacklogOffsetPanel month={selectedMonth} year={selectedYear}/></>}
       {activeTab === "RECONCILIATION" && currentUser?.role === "CO_FOUNDER" && (
@@ -967,6 +959,7 @@ export default function PayrollPage() {
         title="Configure Employee Salary Structure"
       >
         <form onSubmit={handleSaveSalarySetting} className="space-y-4">
+          {errorMsg&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{errorMsg}</p>}
           <div>
             <label className="text-xs font-bold text-stone-700 block mb-1">Select Employee *</label>
             <Select
@@ -1038,7 +1031,8 @@ export default function PayrollPage() {
             </div>
           </div>
           <p className="text-xs text-stone-500">Salary changes use effective-dated component snapshots. Configure the work calendar and proration rules before finalization.</p>
-          <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Joining date<input required type="date" className="block w-full rounded border p-2" value={employmentStart} onChange={e=>setEmploymentStart(e.target.value)}/></label><label className="block text-sm">Leaving date (optional)<input type="date" className="block w-full rounded border p-2" value={employmentEnd} onChange={e=>setEmploymentEnd(e.target.value)}/></label><label className="block text-sm">Salary proration<select className="block w-full rounded border p-2" value={salaryProration} onChange={e=>setSalaryProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="CALENDAR_DAYS">Actual calendar days</option><option value="WORKING_DAYS">Agency working days</option></select></label><label className="block text-sm">Monthly PT/TDS proration<select className="block w-full rounded border p-2" value={deductionProration} onChange={e=>setDeductionProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="FULL_MONTH">Full monthly amount</option><option value="PRORATED">Prorate with employment days</option></select></label><label className="block text-sm">Paid leave entitlement / month<input required type="number" min={0} max={31} step={0.5} className="block w-full rounded border p-2" value={paidLeaveQuota} onChange={e=>setPaidLeaveQuota(e.target.value)}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={salaryShadow} onChange={e=>setSalaryShadow(e.target.checked)}/>Shadow salary policy</label></div>
+          <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Joining date<input required type="date" className="block w-full rounded border p-2" value={employmentStart} onChange={e=>setEmploymentStart(e.target.value)}/></label><label className="block text-sm">Leaving date (optional)<input type="date" className="block w-full rounded border p-2" value={employmentEnd} onChange={e=>setEmploymentEnd(e.target.value)}/></label><label className="block text-sm">Salary proration<select className="block w-full rounded border p-2" value={salaryProration} onChange={e=>setSalaryProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="CALENDAR_DAYS">Actual calendar days</option><option value="WORKING_DAYS">Agency working days</option></select></label><label className="block text-sm">Monthly PT/TDS proration<select className="block w-full rounded border p-2" value={deductionProration} onChange={e=>setDeductionProration(e.target.value)}><option value="UNCONFIGURED">Choose approved rule</option><option value="FULL_MONTH">Full monthly amount</option><option value="PRORATED">Prorate with employment days</option></select></label><label className="block text-sm">Paid leave entitlement / month<input required type="number" min={0} max={31} step={0.5} className="block w-full rounded border p-2" value={paidLeaveQuota} onChange={e=>setPaidLeaveQuota(e.target.value)}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={salaryShadow} onChange={e=>setSalaryShadow(e.target.checked)}/>Preview salary (no payments)</label></div>
+          <details className="rounded-xl border border-stone-200 p-3"><summary className="cursor-pointer text-sm font-medium">Tax and deductions (optional)</summary>
           <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
             <span className="text-xs font-bold text-stone-900 block">Statutory Deductions</span>
             <p className="text-xs text-stone-500">Enable deductions only under an approved employee salary policy. Defaults do not establish applicability.</p>
@@ -1070,6 +1064,7 @@ export default function PayrollPage() {
             <div><label htmlFor="salary-pt" className="text-xs font-bold text-stone-700 block mb-1">Monthly PT amount</label><Input id="salary-pt" type="number" min="0" step="0.01" value={formPtAmount} onChange={(event) => setFormPtAmount(event.target.value)} className="text-xs" /></div>
             <div><label htmlFor="salary-tds" className="text-xs font-bold text-stone-700 block mb-1">Monthly TDS amount</label><Input id="salary-tds" type="number" min="0" step="0.01" value={formTdsDeduction} onChange={(event) => setFormTdsDeduction(event.target.value)} className="text-xs" /></div>
           </div>
+          </details>
           <div>
             <label className="text-xs font-bold text-stone-700 block mb-1">Revision Reason / Note</label>
             <Input

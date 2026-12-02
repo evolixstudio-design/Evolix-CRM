@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname,useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Target,
@@ -73,6 +73,7 @@ export function Sidebar({
   onNavigate,
 }: SidebarProps) {
   const pathname = usePathname();
+  const router=useRouter();
 
   const filteredNav = navigationGroups.flatMap(group=>group.routes.map(route=>navItems.find(item=>item.href===route)).filter((item):item is NavItem=>Boolean(item)&&(!item!.roles||item!.roles.includes(userRole))).map(item=>({...item,group:group.name})));
 
@@ -134,6 +135,8 @@ export function Sidebar({
             <Link
               href={item.href}
               prefetch={false}
+              onPointerEnter={()=>router.prefetch(item.href)}
+              onFocus={()=>router.prefetch(item.href)}
               onClick={onNavigate}
               title={isCollapsed ? item.name : undefined}
               className={cn(

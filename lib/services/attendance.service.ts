@@ -634,7 +634,7 @@ export async function checkOutUser(user: AuthUser, notes?: string | null) {
 
 /**
  * Phase 5: Automatic Regular Shift Cutoff at 10:00 PM Asia/Kolkata
- * Closes regular-time accounting idempotently without fabricating a physical exit time.
+ * Records an audited automatic regular checkout; it does not claim a physical exit scan.
  * Recovers from scheduler downtime and flags open lunch or break conditions.
  */
 export async function processScheduled10pmCutoff(
@@ -646,16 +646,18 @@ export async function processScheduled10pmCutoff(
   const shiftDate = getISTStartOfDay(getISTDateString(cutoffDate));
   if (!await isPayrollDateMutable(db, shiftDate)) return { success: true, processedCount: 0, results: [], skippedLockedPeriod: true };
   const cutoffBoundary = getIST10pmCutoff(shiftDate);
+  if (cutoffDate < cutoffBoundary) return {success:true,processedCount:0,results:[]};
   const now = new Date();
-  const effectiveCutoff = cutoffDate.getTime() >= cutoffBoundary.getTime() ? cutoffBoundary : now;
+  const effectiveCutoff = cutoffBoundary;
 
   const openRecords = await db.attendance.findMany({
     where: {
       ...(userId ? { userId } : {}),
       date: shiftDate,
-      checkIn: { not: null },
       checkOut: null,
       isCutoffProcessed: false,
+      checkIn: { not: null, lte: cutoffBoundary },
+      currentState: { not: AttendanceState.OVERTIME_WORKING },
     },
     include: {
       intervals: { where: { endTime: null } },
@@ -665,13 +667,16 @@ export async function processScheduled10pmCutoff(
 
   const results = [];
 
-  for (const att of openRecords) {
-    let auditNote = "[SYSTEM_CUTOFF at 10:00 PM IST]";
+  for (const candidate of openRecords) {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`evolix_attendance_${candidate.userId}`}))`;
+    const att=await db.attendance.findFirst({where:{id:candidate.id,checkOut:null,isCutoffProcessed:false,currentState:{not:AttendanceState.OVERTIME_WORKING}},include:{intervals:{where:{endTime:null}},user:{select:{id:true,name:true}}}});
+    if(!att)continue;
+    let auditNote = "[AUTO_CHECKOUT_22_IST: regular shift closed automatically; not a physical exit scan]";
 
     // Close any active open intervals at cutoff boundary
     for (const interval of att.intervals) {
       const diffMs = Math.max(0, effectiveCutoff.getTime() - new Date(interval.startTime).getTime());
-      const dur = Math.max(1, Math.floor(diffMs / 60000));
+      const dur = Math.max(0, Math.floor(diffMs / 60000));
 
       let flagReason: string | null = null;
       let isFlagged = false;
@@ -717,10 +722,11 @@ export async function processScheduled10pmCutoff(
     const updated = await db.attendance.update({
       where: { id: att.id },
       data: {
-        currentState: AttendanceState.REGULAR_SHIFT_CLOSED,
+        currentState: AttendanceState.CHECKED_OUT,
+        checkOut: effectiveCutoff,
         isCutoffProcessed: true,
         cutoffProcessedAt: now,
-        regularMinutes: regularMins || Math.max(0, Math.floor((effectiveCutoff.getTime() - new Date(att.checkIn!).getTime()) / 60000)),
+        regularMinutes: allIntervals.length ? regularMins : Math.max(0, Math.floor((effectiveCutoff.getTime() - new Date(att.checkIn!).getTime()) / 60000)),
         lunchMinutes: lunchMins,
         lunchOverageMinutes: lunchOverageMins,
         breakMinutes: breakMins,
@@ -756,9 +762,13 @@ export async function evaluatePendingCutoffsAndSafeguards(
   userId?: string,
   db: Prisma.TransactionClient = prisma
 ): Promise<void> {
-  if (db === prisma) return prisma.$transaction(tx => evaluatePendingCutoffsAndSafeguards(now, userId, tx), { timeout: 30000 });
   const currentShiftDate = getCurrentShiftDate(now);
   const cutoffForCurrentShift = getIST10pmCutoff(currentShiftDate);
+  if (db === prisma) {
+    const due=await prisma.attendance.findFirst({where:{...(userId?{userId}:{}),checkIn:{not:null},checkOut:null,OR:[{isCutoffProcessed:false,OR:[{date:{lt:currentShiftDate}},...(now>=cutoffForCurrentShift?[{date:currentShiftDate}]:[])]},{currentState:AttendanceState.OVERTIME_WORKING,date:{lt:currentShiftDate}}]},select:{id:true}});
+    if(!due)return;
+    return prisma.$transaction(tx=>evaluatePendingCutoffsAndSafeguards(now,userId,tx),{timeout:30000});
+  }
 
   // 1) Process 10 PM cutoff for current shift (if past 10 PM) or any older un-cutoff shift
   const uncutoffWhere: Prisma.AttendanceWhereInput = {
