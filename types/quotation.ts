@@ -75,6 +75,7 @@ export interface QuotationFilterOptions {
   status?: QuotationStatus;
   leadId?: string;
   clientId?: string;
+  view?: 'DRAFT' | 'AWAITING_REPLY' | 'EXPIRING';
 }
 
 export interface PaginatedQuotationsResponse {

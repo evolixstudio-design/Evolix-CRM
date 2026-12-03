@@ -3,6 +3,8 @@ import { z } from "zod";
 import { ClientStatus, OnboardingStatus, LeadSource } from "@prisma/client";
 
 export const clientCreateSchema = z.object({
+  contactId:z.string().uuid().nullable().optional(),
+  newContactName:z.string().trim().min(1).max(200).optional(),
   name: z.string().min(1, "Client name is required"),
   companyName: z.string().optional().nullable(),
   email: z.string().email("Invalid email address").optional().or(z.literal("")).nullable(),

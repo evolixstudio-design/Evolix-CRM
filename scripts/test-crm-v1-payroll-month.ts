@@ -1,0 +1,57 @@
+import {assertLocalPacketDatabase} from './crm-v1-local-test-guard';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {prisma} from '../lib/db/prisma';
+import {saveCalendarVersion,monthAttendanceEvidence,requestAttendanceCorrection,reviewAttendanceDay,saveCalendarException} from '../lib/services/work-calendar.service';
+import {upsertEmployeeSalarySetting,generateDraftPayrollRun,updatePayrollRunStatus,recordPayslipPayment,getPayslipById,roundDecimal} from '../lib/services/payroll.service';
+import {createBacklogAdjustment,reviewOvertimeEntry,cancelBacklogAdjustment} from '../lib/services/overtime.service';
+import {requestPayrollAdjustment,reviewPayrollAdjustment} from '../lib/services/payroll-adjustment.service';
+import {getExpenses,getExpenseById} from '../lib/services/finance.service';
+import {processNfcTap} from '../lib/services/nfc-attendance.service';
+import {processScheduled10pmCutoff,evaluatePendingCutoffsAndSafeguards} from '../lib/services/attendance.service';
+import {Prisma} from '@prisma/client';
+import type {AuthUser} from '../types';
+async function main(){
+ await assertLocalPacketDatabase();
+ const founder=randomUUID(),staff=randomUUID(),outsider=randomUUID();const actor:AuthUser={id:founder,email:`payroll-${founder}@example.invalid`,name:'Synthetic payroll founder',role:'CO_FOUNDER',isActive:true,avatarUrl:null};const employee:AuthUser={...actor,id:staff,role:'EMPLOYEE'};let runId='',calendarId='';const month=3,year=2021;
+ // Refuse interference with a pre-existing salary dataset or period.
+ assert.equal(await prisma.employeeSalarySetting.count(),0,'Use a dedicated synthetic salary dataset.');assert.equal(await prisma.payrollRun.count({where:{month,year}}),0);
+ try{
+  assert.equal(roundDecimal(new Prisma.Decimal('1.005')).toFixed(2),'1.00');assert.equal(roundDecimal(new Prisma.Decimal('1.015')).toFixed(2),'1.02');
+  await prisma.user.createMany({data:[{id:founder,email:actor.email,name:actor.name,role:'CO_FOUNDER',passwordHash:'unusable-test-hash'},{id:staff,email:`payroll-${staff}@example.invalid`,name:'Synthetic payroll employee',role:'EMPLOYEE',passwordHash:'unusable-test-hash'},{id:outsider,email:`payroll-${outsider}@example.invalid`,name:'Synthetic other employee',role:'EMPLOYEE',passwordHash:'unusable-test-hash'}]});
+  await assert.rejects(()=>saveCalendarVersion(staff,{effectiveFrom:'2021-03-01',rules:{weekdays:[1,2,3,4,5],shiftStart:'09:00',shiftEnd:'17:00',deductionMode:'REVIEWED_DAYS'},reason:'Synthetic calendar approval.'}));
+  const calendar=await saveCalendarVersion(founder,{effectiveFrom:'2021-03-01',rules:{weekdays:[1,2,3,4,5],shiftStart:'09:00',shiftEnd:'17:00',deductionMode:'REVIEWED_DAYS'},reason:'Synthetic calendar approval.'});calendarId=calendar.id;
+  await upsertEmployeeSalarySetting(actor,{userId:staff,baseSalary:'3100',effectiveDate:'2021-03-01T00:00:00+05:30',employmentStartDate:'2021-03-01',salaryProration:'CALENDAR_DAYS',deductionProration:'PRORATED',calculationBasis:'WORKING_DAYS',paidLeaveMonthlyQuota:2,pfDeduction:false,ptDeduction:false,tdsMonthlyAmount:'0',isShadowMode:false,reason:'Synthetic initial salary policy.'});
+  await upsertEmployeeSalarySetting(actor,{userId:staff,baseSalary:'6200',effectiveDate:'2021-03-16T00:00:00+05:30',reason:'Synthetic effective salary increase.'});
+  for(let d=1;d<=31;d++){const key='2021-03-'+String(d).padStart(2,'0');if([0,6].includes(new Date(key+'T00:00:00Z').getUTCDay())||d===12)continue;await prisma.attendance.create({data:{userId:staff,date:new Date(key+'T00:00:00+05:30'),checkIn:new Date(key+'T09:00:00+05:30'),checkOut:d===10?null:new Date(key+'T17:00:00+05:30'),regularMinutes:d===10?0:390,lunchMinutes:d===10?0:60,breakMinutes:d===10?0:30,currentState:d===10?'WORKING':'CHECKED_OUT'}})}
+  await prisma.leaveRequest.create({data:{userId:staff,startDate:new Date('2021-03-12T00:00:00+05:30'),endDate:new Date('2021-03-12T00:00:00+05:30'),days:1,type:'PAID',status:'APPROVED',reviewedById:founder,reviewedAt:new Date()}});
+  const attendance=await prisma.attendance.findFirstOrThrow({where:{userId:staff,date:new Date('2021-03-15T00:00:00+05:30')}});const overtime=await prisma.overtimeEntry.create({data:{userId:staff,attendanceId:attendance.id,date:attendance.date,startTime:new Date('2021-03-15T22:00:00+05:30'),endTime:new Date('2021-03-16T00:00:00+05:30'),durationMins:120}});await reviewOvertimeEntry(actor,overtime.id,{status:'APPROVED',verifiedMinutes:120,hourlyRate:'60',notes:'Synthetic verified extra work.'});
+  let evidence=(await monthAttendanceEvidence(month,year,undefined,staff)).reconciliations[0];assert.equal(evidence.workingDaysInMonth,23);assert.equal(evidence.missingPunches,1);assert.equal(evidence.paidLeaveDays,1);assert.equal(evidence.unpaidLeaveDays,0);assert.ok(evidence.unresolvedExceptions.length);
+  const first=await generateDraftPayrollRun(actor,{month,year,isShadowMode:false});runId=first.id;await updatePayrollRunStatus(actor,runId,'UNDER_REVIEW');await assert.rejects(()=>updatePayrollRunStatus(actor,runId,'APPROVED'));
+  const correction=await requestAttendanceCorrection(staff,{date:'2021-03-10',reason:'Synthetic missing checkout review request.'});const day=evidence.days.find(d=>d.date==='2021-03-10')!;await reviewAttendanceDay(founder,{userId:staff,date:day.date,sourceHash:day.sourceHash,creditedMinutes:0,deductionUnits:1,notes:'Synthetic founder approved one unpaid day after employee review.',correctionId:correction.id});
+  evidence=(await monthAttendanceEvidence(month,year,undefined,staff)).reconciliations[0];assert.equal(evidence.unpaidLeaveDays,1);assert.equal(evidence.unresolvedExceptions.length,0);
+  const cancelled=await createBacklogAdjustment(actor,{userId:staff,month,year,offsetMinutes:30,hourlyRate:60,notes:'Synthetic offset to cancel before approval.'});
+  await Promise.all([cancelBacklogAdjustment(actor,cancelled.id,'Synthetic cancellation before month lock.'),cancelBacklogAdjustment(actor,cancelled.id,'Synthetic cancellation before month lock.')]);
+  assert.equal((await prisma.overtimeEntry.findUniqueOrThrow({where:{id:overtime.id}})).creditedToBacklogMins,0);
+  await createBacklogAdjustment(actor,{userId:staff,month,year,offsetHours:1,hourlyRate:60,notes:'Synthetic approved overtime credit against reviewed shortfall.'});
+  const regenerated=await generateDraftPayrollRun(actor,{month,year,isShadowMode:false});const slip=regenerated.payslips.find(s=>s.userId===staff)!;assert.equal(slip.baseSalary.toFixed(2),'4700.00');assert.equal(slip.overtimePay.toFixed(2),'60.00');assert.equal(slip.backlogAdjustmentAmount.toFixed(2),'60.00');assert.equal(slip.unpaidAbsenceDeduction.toFixed(2),'74.78');assert.equal(slip.netSalary.toFixed(2),'4685.22');
+  await updatePayrollRunStatus(actor,runId,'UNDER_REVIEW');await updatePayrollRunStatus(actor,runId,'APPROVED');await updatePayrollRunStatus(actor,runId,'LOCKED');
+  await assert.rejects(()=>saveCalendarException(founder,{date:'2021-03-10',kind:'HOLIDAY',reason:'Synthetic attempt against locked payroll.'}));await assert.rejects(()=>reviewAttendanceDay(founder,{userId:staff,date:day.date,sourceHash:day.sourceHash,creditedMinutes:480,deductionUnits:0,notes:'Synthetic attempt against locked payroll.'}));
+  const beforeCutoff=await prisma.attendance.findFirstOrThrow({where:{userId:staff,date:new Date('2021-03-10T00:00:00+05:30')}});
+  assert.equal((await processScheduled10pmCutoff(new Date('2021-03-10T22:00:00+05:30'),undefined,staff)).processedCount,0);
+  await evaluatePendingCutoffsAndSafeguards(new Date('2021-04-01T07:00:00+05:30'),staff);
+  assert.deepEqual(await prisma.attendance.findUnique({where:{id:beforeCutoff.id}}),beforeCutoff);
+  await assert.rejects(()=>cancelBacklogAdjustment(actor,cancelled.id,'Synthetic attempt to change locked history.'));
+  const lateCheckout=await prisma.attendance.findFirstOrThrow({where:{userId:staff,date:new Date('2021-03-31T00:00:00+05:30')}});
+  await prisma.attendance.update({where:{id:lateCheckout.id},data:{checkOut:null,currentState:'WORKING'}});
+  const tag=await prisma.nfcTag.create({data:{name:'Synthetic locked-month exit',action:'CHECK_OUT_ONLY',token:randomUUID(),assignedUserId:staff}});
+  try{await assert.rejects(()=>processNfcTap({user:employee,token:tag.token,timestamp:new Date('2021-04-01T07:00:00+05:30')}));assert.equal((await prisma.attendance.findUniqueOrThrow({where:{id:lateCheckout.id}})).checkOut,null)}finally{await prisma.nfcTag.delete({where:{id:tag.id}})}
+  const payment={status:'PAID' as const,paymentMethod:'BANK_TRANSFER',paymentReference:'synthetic-'+runId};const paid=await recordPayslipPayment(actor,slip.id,payment);const retry=await recordPayslipPayment(actor,slip.id,payment);assert.equal(paid.expenseId,retry.expenseId);assert.equal((await getExpenseById(actor,paid.expenseId!)).payrollPayslipId,slip.id);assert.ok((await getExpenses(actor,{})).expenses.some(e=>e.id===paid.expenseId&&e.payrollPayslipId===slip.id));assert.equal(await prisma.expense.count({where:{payrollPayslipId:slip.id}}),1);assert.equal((await prisma.expense.findUniqueOrThrow({where:{payrollPayslipId:slip.id}})).amount.toFixed(2),'4685.22');await assert.rejects(()=>getPayslipById({...employee,id:outsider},slip.id));assert.equal((await getPayslipById(employee,slip.id)).id,slip.id);
+  await updatePayrollRunStatus(actor,runId,'PAID');assert.equal((await recordPayslipPayment(actor,slip.id,payment)).expenseId,paid.expenseId);assert.equal(await prisma.expense.count({where:{payrollPayslipId:slip.id}}),1);
+  const adjustment=await requestPayrollAdjustment(founder,{sourcePayslipId:slip.id,targetMonth:4,targetYear:2021,amount:'100',reason:'Synthetic later-period audited correction.'});await reviewPayrollAdjustment(founder,adjustment.id,true);assert.equal((await prisma.payrollAdjustment.findUniqueOrThrow({where:{id:adjustment.id}})).status,'APPROVED');
+  console.log('PASS configured work calendar, paid leave/lunch/breaks, missing-punch review, effective salary change/proration, separate overtime/backlog credit, Decimal half-even rounding, approval/lock, single finance expense on payment retry, payslip RBAC and later-period adjustment.');
+ }finally{
+  await prisma.payrollAdjustment.deleteMany({where:{userId:staff}});await prisma.expense.deleteMany({where:{recordedById:founder}});await prisma.attendanceBacklogAdjustment.deleteMany({where:{userId:staff}});await prisma.overtimeEntry.deleteMany({where:{userId:staff}});if(runId){await prisma.payslip.deleteMany({where:{payrollRunId:runId}});await prisma.payrollRun.deleteMany({where:{id:runId}})}await prisma.attendanceDayReview.deleteMany({where:{userId:staff}});await prisma.attendanceCorrectionRequest.deleteMany({where:{userId:staff}});await prisma.attendance.deleteMany({where:{userId:staff}});await prisma.leaveRequest.deleteMany({where:{userId:staff}});await prisma.salaryRevisionHistory.deleteMany({where:{userId:staff}});await prisma.employeeSalarySetting.deleteMany({where:{userId:staff}});if(calendarId)await prisma.workCalendarVersion.deleteMany({where:{id:calendarId}});await prisma.workCalendarException.deleteMany({where:{approvedById:founder}});await prisma.activityLog.deleteMany({where:{userId:{in:[founder,staff,outsider]}}});await prisma.user.deleteMany({where:{id:{in:[founder,staff,outsider]}}});await prisma.$disconnect();
+ }
+}
+main().catch(e=>{console.error('Payroll regression failed: '+String(e?.message||e).slice(0,1500));process.exitCode=1});

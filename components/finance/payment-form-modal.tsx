@@ -1,5 +1,6 @@
 "use client";
 
+import {ReceiptReview} from './receipt-review';
 import * as React from "react";
 import {LookupSelect} from "@/components/ui/lookup-select";
 import { Drawer } from "@/components/ui/drawer";
@@ -24,6 +25,7 @@ export function PaymentFormModal({
   payment,
   isLoading = false,
 }: PaymentFormModalProps) {
+  const [receiptBlocked,setReceiptBlocked]=React.useState(true);
   const isEditing = Boolean(payment);
   const submission=React.useRef<{identity:string;key:string}|null>(null);
   React.useEffect(()=>{if(!isOpen)submission.current=null},[isOpen]);
@@ -65,6 +67,7 @@ export function PaymentFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(receiptBlocked)return;
     const payload = {
       clientId,
       projectId: projectId || null,
@@ -164,11 +167,11 @@ export function PaymentFormModal({
           />
         </div>
 
-        <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-100">
+        <ReceiptReview clientId={clientId} invoiceId={invoiceId} amount={amount} reference={reference} method={method} excludeId={payment?.id} existingAmount={payment?.amount||0} onBlocked={setReceiptBlocked}/><div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-100">
           <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" type="submit" disabled={isLoading}>
+          <Button variant="primary" size="sm" type="submit" disabled={isLoading||receiptBlocked}>
             {isLoading ? "Saving..." : isEditing ? "Update Payment" : "Record Payment"}
           </Button>
         </div>

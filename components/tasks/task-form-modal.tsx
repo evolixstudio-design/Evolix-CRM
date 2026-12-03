@@ -38,6 +38,7 @@ export function TaskFormModal({
   const [status, setStatus] = React.useState<TaskStatus>(TaskStatus.ASSIGNED);
   const [priority, setPriority] = React.useState<TaskPriority>(TaskPriority.MEDIUM);
   const [projectId, setProjectId] = React.useState("");
+  const [phaseId,setPhaseId]=React.useState(''),[phases,setPhases]=React.useState<{id:string;name:string}[]>([]),[phaseError,setPhaseError]=React.useState(''),[retryPhases,setRetryPhases]=React.useState(0);
   const [clientId, setClientId] = React.useState("");
   const [assignedToId, setAssignedToId] = React.useState("");
   const [assignedInternId, setAssignedInternId] = React.useState("");
@@ -50,7 +51,7 @@ export function TaskFormModal({
       setDescription(task.description || "");
       setStatus(task.status || TaskStatus.ASSIGNED);
       setPriority(task.priority || TaskPriority.MEDIUM);
-      setProjectId(task.projectId || "");
+      setProjectId(task.projectId || "");setPhaseId(task.phaseId||'');
       setClientId(task.clientId || "");
       setAssignedToId(task.assignedToId || "");
       setAssignedInternId(task.assignedInternId || "");
@@ -61,8 +62,8 @@ export function TaskFormModal({
       setDescription("");
       setStatus(TaskStatus.ASSIGNED);
       setPriority(TaskPriority.MEDIUM);
-      setProjectId(projects[0]?.id || "");
-      setClientId(clients[0]?.id || "");
+      setProjectId('');setPhaseId('');
+      setClientId('');
       setAssignedToId(teamMembers[0]?.id || "");
       setAssignedInternId("");
       setStartDate("");
@@ -70,6 +71,7 @@ export function TaskFormModal({
     }
   }, [task, isOpen, projects, clients, teamMembers]);
 
+  React.useEffect(()=>{setPhases([]);setPhaseError('');if(!isOpen||!projectId)return;const controller=new AbortController();fetch('/api/projects/'+projectId+'/phases',{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error?.message||'Could not load project phases.');setPhases(result.data?.phases||result.data||[])}).catch(error=>{if(!controller.signal.aborted)setPhaseError(error.message)});return()=>controller.abort()},[isOpen,projectId,retryPhases]);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
@@ -77,14 +79,14 @@ export function TaskFormModal({
       description: description || null,
       status,
       priority,
-      projectId: projectId || null,
+      projectId: projectId || null,phaseId:phaseId||null,
       clientId: clientId || null,
       assignedToId: assignedToId || null,
       assignedInternId: assignedInternId || null,
       startDate: startDate ? new Date(startDate).toISOString() : null,
       dueDate: dueDate ? new Date(dueDate).toISOString() : null,
     };
-    await onSubmit(payload);
+    if(phaseError)return;await onSubmit(payload);
   };
 
   return (
@@ -120,15 +122,16 @@ export function TaskFormModal({
           <Select
             label="Project *"
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => {setProjectId(e.target.value);setPhaseId('')}}
             options={projects.map((p) => ({ label: p.name, value: p.id }))}
             disabled={userRole === "INTERN" && isEditing}
           />
         </div>
 
+        <label className="block text-sm">Project phase<select aria-label="Project phase" className="block w-full rounded border p-2" value={phaseId} onChange={e=>setPhaseId(e.target.value)} disabled={!projectId}><option value="">No phase</option>{phases.map(phase=><option key={phase.id} value={phase.id}>{phase.name}</option>)}</select></label>{phaseError&&<p role="alert" className="text-sm text-red-700">{phaseError} <button type="button" onClick={()=>setRetryPhases(v=>v+1)}>Retry phases</button></p>}<p className="text-xs text-stone-600">The assignee owns delivery. Internal review is performed by an authorised founder; client approval is recorded separately.</p>
         <div className="grid grid-cols-2 gap-3">
           <Select
-            label="Assigned Team Leader (Co-Founder) *"
+            label="Task assignee *"
             value={assignedToId}
             onChange={(e) => setAssignedToId(e.target.value)}
             options={teamMembers.map((m) => ({ label: `👤 ${m.name}`, value: m.id }))}

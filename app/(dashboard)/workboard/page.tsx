@@ -41,8 +41,8 @@ export default function WorkboardPage() {
 
   // Filters
   const [selectedLeaderId, setSelectedLeaderId] = React.useState<string>("");
-  const [projectFilter, setProjectFilter] = React.useState<string>("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [projectFilter, setProjectFilter] = React.useState<string>(()=>typeof window!=="undefined"?new URLSearchParams(window.location.search).get("projectId")||"":"");
+  const [statusFilter, setStatusFilter] = React.useState<string>(()=>typeof window!=="undefined"?new URLSearchParams(window.location.search).get("status")||"":"");
   const [priorityFilter, setPriorityFilter] = React.useState<string>("");
   const [dueDateFilter, setDueDateFilter] = React.useState<string>("");
 
@@ -616,12 +616,13 @@ export default function WorkboardPage() {
         onAcceptTask={handleAcceptTask}
         onDeclineTask={handleDeclineTask}
         onAddComment={async (taskId, content) => {
-          await fetch(`/api/tasks/${taskId}/comments`, {
+          const response=await fetch(`/api/tasks/${taskId}/comments`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ content }),
           });
-          handleViewTaskDetails(taskId);
+          const result=await response.json();if(!response.ok||!result.success)throw new Error(result.error?.message||"Could not post comment. Your draft is retained.");
+          setSelectedTaskDetails(result.data);
         }}
       />
     </div>

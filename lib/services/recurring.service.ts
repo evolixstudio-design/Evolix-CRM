@@ -176,58 +176,12 @@ export async function createRecurringContract(user: AuthUser, data: any) {
   await requireCoFounder(user);
   data=recurringContractCreateSchema.parse(data);
 
-  const clientExists = await prisma.client.findUnique({ where: { id: data.clientId } });
-  if (!clientExists) {
-    throw AppError.notFound("Associated Client not found.");
-  }
-
-  if (data.projectId) {
-    const projectExists = await prisma.project.findUnique({ where: { id: data.projectId } });
-    if (!projectExists || projectExists.clientId!==data.clientId) {
-      throw AppError.notFound("Choose a project belonging to this business.");
-    }
-  }
-
-  const startDt = new Date(data.startDate);
-  const durMonths = Number(data.durationMonths) || 12;
-
-  const monthlyAmt = new Prisma.Decimal(data.monthlyAmount);
-  const {endDate:endDt,periods:periodsData}=recurringPeriods(startDt,durMonths,data.billingFrequency,monthlyAmt);
-  if(data.endDate&&new Date(data.endDate).getTime()!==endDt.getTime())throw AppError.badRequest('End date must match the agreed duration.');
-
-  // Create Contract and Period records atomically
-  const newContract = await prisma.recurringContract.create({
-    data: {
-      title: data.title,
-      clientId: data.clientId,
-      projectId: data.projectId || null,
-      createdById: user.id,
-      startDate: startDt,
-      endDate: endDt,
-      durationMonths: durMonths,
-      billingFrequency: data.billingFrequency || "MONTHLY",
-      monthlyAmount: monthlyAmt,
-      currency: data.currency || "INR",
-      status: "ACTIVE",
-      notes: data.notes || null,
-      billingPeriods: {
-        create: periodsData,
-      },
-    },
-  });
-
-  // Audit Log
-  await prisma.activityLog.create({
-    data: {
-      userId: user.id,
-      action: ActivityAction.PROJECT_CREATED,
-      entityType: EntityType.PROJECT,
-      entityId: newContract.id,
-      metadata: { title: data.title, monthlyAmount: data.monthlyAmount, durationMonths: durMonths },
-    },
-  });
-
-  return getRecurringContractById(user, newContract.id);
+  const quote=await prisma.quotation.findFirst({where:{id:data.quotationId,clientId:data.clientId,isArchived:false,isReversed:false,status:'ACCEPTED'},include:{opportunity:true}});
+  if(!quote||quote.opportunity?.classification!=='RECURRING_SERVICE')throw AppError.conflict('Choose an accepted recurring quotation belonging to this business.');
+  const {convertQuotationToProjectData}=await import('./quotation.service');
+  const result=await convertQuotationToProjectData(user,quote.id);
+  if(!('contractId' in result)||!result.contractId)throw AppError.conflict('The quotation did not create a recurring contract. Review its linked work.');
+  return getRecurringContractById(user,result.contractId);
 }
 
 /**

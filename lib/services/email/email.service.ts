@@ -56,6 +56,11 @@ function escapeEmailText(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+export function renderEmailHtml(input:Pick<SendEmailInput,'html'|'text'|'isColdOutreach'>){
+ let html=input.html||`<p>${escapeEmailText(input.text||'').replace(/\n/g,'<br />')}</p>`;
+ if(input.isColdOutreach&&!/\[(unsubscribe_url|unsubscribe|unsub_url|opt_out_url)\]/.test(html))html+='<p><a href="[unsubscribe_url]">Unsubscribe</a></p>';
+ return html;
+}
 /** Founder-controlled single-recipient acceptance. Bulk/cold sends remain blocked. */
 export async function sendEmailMessage(user: AuthUser, input: SendEmailInput, approvedRecipientId?:string): Promise<SendEmailResult> {
   const validated = sendEmailSchema.parse(input);
@@ -64,8 +69,7 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput, ap
   if (validated.campaignId&&!approvedRecipientId) throw AppError.forbidden("Launch bulk email from its approved campaign.");
   if ((validated.from && validated.from !== sender.email) || (validated.fromName && validated.fromName !== sender.name) ||
       (validated.replyTo && validated.replyTo !== sender.replyTo)) throw AppError.badRequest("Use the registered server sender.");
-  let html = validated.html || `<p>${escapeEmailText(validated.text || "").replace(/\n/g, "<br />")}</p>`;
-  if(validated.isColdOutreach&&!/\[(unsubscribe_url|unsubscribe|unsub_url|opt_out_url)\]/.test(html))html+='<p><a href="[unsubscribe_url]">Unsubscribe</a></p>';
+  const html = renderEmailHtml(validated);
   const key = validated.idempotencyKey;
   if (!key) throw AppError.badRequest("A stable idempotency key is required.");
   const live = isLiveSendingActive() && !validated.saveDraft;

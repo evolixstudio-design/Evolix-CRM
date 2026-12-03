@@ -14,7 +14,7 @@ import {
 export interface SiteFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (formData: any) => Promise<void>;
+  onSubmit: (formData: any,addHosting?:boolean) => Promise<void>;
   initialData?: any;
   clients?: { id: string; name: string }[];
   projects?: { id: string; name: string }[];
@@ -33,6 +33,8 @@ export function SiteFormModal({
   context,
 }: SiteFormModalProps) {
   const isEditing = Boolean(initialData);
+  const [saveError,setSaveError]=React.useState(""),[saving,setSaving]=React.useState(false);
+  React.useEffect(()=>{if(!isOpen)setSaveError("")},[isOpen]);
 
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -86,7 +88,8 @@ export function SiteFormModal({
       verificationStatus,
     };
 
-    await onSubmit(payload);
+    setSaveError("");setSaving(true);
+    try {await onSubmit(payload,(e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-next")==="hosting");} catch(error) {setSaveError(error instanceof Error?error.message:"The save was not confirmed. Your input is retained; retry this form.")} finally {setSaving(false)}
   };
 
   return (
@@ -98,6 +101,7 @@ export function SiteFormModal({
       className="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
+        {saveError&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError} Your input is retained. Review the fields and retry Save.</p>}
         <Input
           id="site-name"
           label="Site name *"
@@ -209,16 +213,17 @@ export function SiteFormModal({
           </div>
         </details>
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading||saving}>
             Cancel
           </Button>
           <Button
             type="submit"
             className="bg-[#ea580c] hover:bg-[#c2410c] text-white"
-            disabled={isLoading}
+            disabled={isLoading||saving}
           >
-            {isLoading ? "Saving..." : isEditing ? "Update Site" : "Create Site"}
+            {isLoading ? "Saving..." : isEditing ? "Update site" : "Save site"}
           </Button>
+          {!isEditing&&<Button type="submit" data-next="hosting" variant="outline" disabled={isLoading||saving}>Save and add hosting</Button>}
         </div>
       </form>
     </Modal>

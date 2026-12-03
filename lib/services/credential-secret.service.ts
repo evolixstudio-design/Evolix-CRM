@@ -6,12 +6,12 @@ import { withSequenceRetry } from "@/lib/db/sequence";
 import { credentialEncryptionConfigured, credentialEncryptionKey, encryptCredentialSecret, decryptCredentialSecret } from "@/lib/security/credential-encryption";
 import { credentialSecretRevealSchema, credentialSecretStoreSchema } from "@/lib/validation/credential-secret";
 
-async function authorize(tx: Prisma.TransactionClient, actorId: string, credentialId: string, write: boolean) {
+async function authorize(tx: Prisma.TransactionClient, actorId: string, credentialId: string, write: boolean, secretAccess=false) {
   const actor = await tx.user.findUnique({ where: { id: actorId }, select: { id: true, role: true, isActive: true, passwordHash: true } });
   if (!actor?.isActive) throw AppError.unauthorized("An active session is required.");
   if (actor.role === "INTERN" || (write && actor.role !== "CO_FOUNDER")) throw AppError.forbidden("Secret access is restricted.");
   const credential = await tx.credentialRegistry.findFirst({
-    where: { id: credentialId, isArchived: false, ...(actor.role === "CO_FOUNDER" ? {} : { authorizedUsers: { some: { userId: actor.id,OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}] } } }) },
+    where: { id: credentialId, isArchived: false, ...(actor.role === "CO_FOUNDER" ? {} : { authorizedUsers: { some: { userId: actor.id,...(secretAccess?{role:'OPERATOR'}:{}),OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}] } } }) },
     select: { id: true },
   });
   if (!credential) throw AppError.forbidden("Secret access is unavailable for this credential.");
@@ -33,9 +33,11 @@ async function verifyStepUp(tx: Prisma.TransactionClient, actor: { id: string; p
 
 export async function getCredentialSecretStatus(actorId: string, credentialId: string) {
   return prisma.$transaction(async (tx) => {
-    await authorize(tx, actorId, credentialId, false);
+    const actor=await authorize(tx, actorId, credentialId, false);
     const secret = await tx.credentialSecret.findUnique({ where: { credentialId }, select: { credentialId: true } });
-    return { hasSecret: Boolean(secret), encryptionConfigured: credentialEncryptionConfigured() };
+    const grant=actor.role==='CO_FOUNDER'?null:await tx.credentialAccessMember.findFirst({where:{credentialId,userId:actor.id,OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]},select:{role:true,expiresAt:true}});
+    const canReveal=actor.role==='CO_FOUNDER'||grant?.role==='OPERATOR';
+    return { hasSecret: Boolean(secret), encryptionConfigured: credentialEncryptionConfigured(),canReveal,canManage:actor.role==='CO_FOUNDER',expiresAt:grant?.expiresAt||null,effectiveAccess:actor.role==='CO_FOUNDER'?'Manage, reveal and copy':canReveal?'Reveal and copy after password verification':'Account metadata only' };
   });
 }
 
@@ -62,7 +64,7 @@ export async function storeCredentialSecret(actorId: string, credentialId: strin
 export async function revealCredentialSecret(actorId: string, credentialId: string, input: unknown) {
   const data = credentialSecretRevealSchema.parse(input);
   const result = await withSequenceRetry(() => prisma.$transaction(async (tx) => {
-    const actor = await authorize(tx, actorId, credentialId, false);
+    const actor = await authorize(tx, actorId, credentialId, false,true);
     if (!(await verifyStepUp(tx, actor, credentialId, data.currentPassword))) return { verified: false as const };
     const encrypted = await tx.credentialSecret.findUnique({ where: { credentialId } });
     if (!encrypted) throw AppError.notFound("No encrypted secret is stored for this credential.");

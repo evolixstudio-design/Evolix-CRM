@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const teamMemberUpdateSchema = z.object({
+  accessReason:z.string().trim().min(10).max(2000).optional(),
   name: z.string().min(1, "Name is required").optional(),
   phone: z.string().optional().nullable(),
   department: z.string().optional().nullable(),

@@ -33,7 +33,7 @@ export default function LoginPage() {
 
       if (!res.ok || !data.success) {
         setErrorMsg(data?.error?.message || "Login failed. Please check your credentials.");
-        setIsLoading(false);
+        setPassword('');setIsLoading(false);
         return;
       }
 
@@ -47,7 +47,7 @@ export default function LoginPage() {
       }
       window.location.href = redirectTarget;
     } catch (err) {
-      setErrorMsg("An unexpected network error occurred.");
+      setPassword('');setErrorMsg('Connection failed. Your email is retained. Retry or contact a founder for account recovery.');
       setIsLoading(false);
     }
   };
@@ -81,16 +81,16 @@ export default function LoginPage() {
             EVOLIX OS
           </CardTitle>
           <CardDescription className="text-xs text-stone-500 dark:text-stone-400 font-semibold mt-1">
-            Agency Operating System • Sign In
+            Staff sign-in
           </CardDescription>
         </CardHeader>
 
-        <CardContent>
+        <CardContent><p className="mb-4 text-sm text-stone-600">Clients: open the private quotation, onboarding or delivery link sent by your studio contact. Staff credentials are separate.</p>
           <form onSubmit={handleSubmit} className="space-y-4">
             <Input
               label="Email Address"
               type="email"
-              placeholder="qusai@evolix.io"
+              placeholder="name@your-agency.com" autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -99,7 +99,7 @@ export default function LoginPage() {
             <Input
               label="Password"
               type="password"
-              placeholder="••••••••"
+              placeholder="••••••••" autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

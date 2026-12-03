@@ -43,7 +43,7 @@ export function ClientProfileModal({
     if (isOpen && client?.id) {
       fetch(`/api/sites?clientId=${client.id}`)
         .then((res) => res.json())
-        .then((data) => setClientSites(data.data || []))
+        .then((data) => setClientSites(Array.isArray(data.data)?data.data:[]))
         .catch(() => setClientSites([]));
     }
   }, [isOpen, client?.id]);

@@ -37,8 +37,9 @@ export default function TasksPage() {
   const [projectFilter, setProjectFilter] = React.useState("");
   const [clientFilter, setClientFilter] = React.useState("");
   const [assignedToFilter, setAssignedToFilter] = React.useState("");
-  const [myTasksOnly, setMyTasksOnly] = React.useState(false);
+  const [myTasksOnly, setMyTasksOnly] = React.useState(true);
 
+  React.useEffect(()=>{const selected=new URLSearchParams(window.location.search).get('assignedToId');if(selected){setAssignedToFilter(selected);setMyTasksOnly(false)}},[]);
   // Context Data
   const [projects, setProjects] = React.useState<{ id: string; name: string }[]>([]);
   const [clients, setClients] = React.useState<{ id: string; name: string }[]>([]);
@@ -273,16 +274,15 @@ export default function TasksPage() {
         body: JSON.stringify({ content }),
       });
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not post comment. Retry with your retained draft.");
       if (res.ok && json.success) {
         if (selectedTaskDetails?.id === taskId) {
-          setSelectedTaskDetails({
-            ...selectedTaskDetails,
-            comments: [...(selectedTaskDetails.comments || []), json.data],
-          });
+          setSelectedTaskDetails(json.data);
         }
       }
-    } catch {
-      setToast({ type: "error", title: "Error", message: "Failed to post comment." });
+    } catch (error) {
+      setToast({ type: "error", title: "Error", message: "Failed to post comment. Your draft is retained." });
+      throw error;
     }
   };
 

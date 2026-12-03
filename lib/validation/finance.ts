@@ -1,3 +1,5 @@
+import {reimbursementStatusSchema} from '@/lib/workflows/expense-evidence';
+import {crmCalendarDateSchema} from './crm-import';
 import { patchSchema } from "./patch";
 import { z } from "zod";
 import { PaymentMethod, PaymentStatus } from "@prisma/client";
@@ -19,9 +21,11 @@ export const paymentCreateSchema = z.object({
 export const paymentUpdateSchema = patchSchema(paymentCreateSchema);
 
 export const expenseCreateSchema = z.object({
+  requestKey:z.string().uuid().optional(),
+  payerName:z.string().trim().max(200).optional(),reimbursementStatus:reimbursementStatusSchema.optional(),
   description: z.string().min(1, "Expense description is required"),
   category: z.string().min(1, "Expense category is required"),
-  amount: z.number().positive("Expense amount must be greater than 0"),
+  amount: z.number().finite().positive("Expense amount must be greater than 0").max(9999999999.99).multipleOf(0.01),
   expenseDate: z.string().datetime(),
   vendor: z.string().optional().nullable(),
   paymentMethod: z.nativeEnum(PaymentMethod).optional().nullable(),
@@ -37,6 +41,7 @@ export const expenseCategoryCreateSchema = z.object({
 });
 
 export const paymentQuerySchema = z.object({
+  dateFrom:crmCalendarDateSchema.optional(),dateTo:crmCalendarDateSchema.optional(),currency:z.literal('INR').optional(),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(500).default(50),
   search: z.string().optional(),
@@ -47,6 +52,7 @@ export const paymentQuerySchema = z.object({
 });
 
 export const expenseQuerySchema = z.object({
+  dateFrom:crmCalendarDateSchema.optional(),dateTo:crmCalendarDateSchema.optional(),currency:z.literal('INR').optional(),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(500).default(50),
   search: z.string().optional(),

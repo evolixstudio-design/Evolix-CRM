@@ -416,6 +416,7 @@ export default function WhatsAppWorkspacePage() {
   const activeConv = Array.isArray(conversations) ? conversations.find((c) => c.phone === activePhone) : undefined;
   const providerName = overview?.provider || null;
   const isMockProvider = providerName === "MOCK_SANDBOX";
+  const canDispatch=Boolean(overview?.connected&&overview?.isLiveSendingEnabled&&!isMockProvider);
   const connectionLabel = !overview ? "Not checked" : isMockProvider ? "Mock provider — no delivery"
     : overview.connected ? "Connection check passed" : overview.isConfigured ? "Configured; not connected" : "Not configured";
   const filteredConversations = (Array.isArray(conversations) ? conversations : []).filter((c) => {
@@ -788,11 +789,11 @@ export default function WhatsAppWorkspacePage() {
                   <Button
                     type="submit"
                     variant="primary"
-                    disabled={sending || !messageBody.trim() || !activeConsent?.allowed}
+                    disabled={sending || !messageBody.trim() || !activeConsent?.allowed || !canDispatch}
                     className="bg-[#ea580c] hover:bg-[#c2410c] text-white rounded-xl text-xs px-4"
                   >
                     <Send className="h-3.5 w-3.5 mr-1" />
-                    {sending ? "Sending..." : "Send"}
+                    {sending ? "Sending..." : canDispatch ? "Send" : "Draft only · disconnected"}
                   </Button>
                 </form>
               </>
@@ -984,6 +985,8 @@ export default function WhatsAppWorkspacePage() {
               </select>
             </div>
 
+            {!canDispatch&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">Provider connection and live sending must both be verified before dispatch. Recorded history is not proof of delivery. Keep the message here or download a draft for review.</p>}
+            <Button type="button" variant="outline" disabled={!messageBody.trim()} onClick={()=>{const url=URL.createObjectURL(new Blob(["Recipient: "+recipientPhone+"\n\n"+messageBody],{type:"text/plain;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="whatsapp-message-draft.txt";link.click();URL.revokeObjectURL(url);}}>Save message draft</Button>
             {/* Message Body */}
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1002,11 +1005,11 @@ export default function WhatsAppWorkspacePage() {
             <Button
               type="submit"
               variant="primary"
-              disabled={sending || !recipientPhone.trim() || !messageBody.trim()}
+              disabled={sending || !recipientPhone.trim() || !messageBody.trim() || !canDispatch}
               className="bg-[#ea580c] hover:bg-[#c2410c] text-white rounded-xl text-xs font-bold px-5 py-2.5"
             >
               <Send className="h-3.5 w-3.5 mr-1.5" />
-              {sending ? "Dispatching..." : "Dispatch WhatsApp Message"}
+              {sending ? "Dispatching..." : canDispatch ? "Dispatch WhatsApp Message" : "Draft only · setup required"}
             </Button>
           </form>
 

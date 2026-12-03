@@ -27,7 +27,11 @@ type CredentialQueryInput = z.infer<typeof credentialQuerySchema>;
  * - EMPLOYEE: Only credentials explicitly granted via CredentialAccessMember
  * - CO_FOUNDER: All credentials
  */
+async function freshCredentialActor(user:AuthUser){const actor=await prisma.user.findUnique({where:{id:user.id},select:{isActive:true,role:true}});if(!actor?.isActive)throw AppError.unauthorized('Sign in with an active account.');return {...user,role:actor.role};}
+function effectiveAccess(user:AuthUser,grants:{userId:string;role:string;expiresAt:Date|null}[]){const grant=grants.find(item=>item.userId===user.id&&(!item.expiresAt||item.expiresAt>new Date()));return {label:user.role==='CO_FOUNDER'?'Manage, reveal and copy':grant?.role==='OPERATOR'?'Reveal/copy with password verification':'Metadata only',expiresAt:grant?.expiresAt||null};}
+
 export async function listCredentials(user: AuthUser, query: CredentialQueryInput) {
+  user=await freshCredentialActor(user);
   if (user.role === "INTERN") {
     throw AppError.forbidden("Interns are not authorized to view credential registries.");
   }
@@ -189,7 +193,7 @@ export async function listCredentials(user: AuthUser, query: CredentialQueryInpu
   ]);
 
   return {
-    data: items,
+    data: items.map(item=>({...item,effectiveAccess:effectiveAccess(user,item.authorizedUsers)})),
     pagination: {
       total,
       page,
@@ -203,6 +207,7 @@ export async function listCredentials(user: AuthUser, query: CredentialQueryInpu
  * Fetch a single credential by ID with RBAC guards.
  */
 export async function getCredentialById(user: AuthUser, id: string) {
+  user=await freshCredentialActor(user);
   if (user.role === "INTERN") {
     throw AppError.forbidden("Interns are not authorized to view credential registries.");
   }
@@ -306,7 +311,7 @@ export async function getCredentialById(user: AuthUser, id: string) {
     },
   });
 
-  return credential;
+  return {...credential,effectiveAccess:effectiveAccess(user,credential.authorizedUsers)};
 }
 
 /**
@@ -425,7 +430,7 @@ export async function createCredential(user: AuthUser, data: CredentialCreateInp
       },
     });
 
-    return credential;
+    return {...credential,effectiveAccess:effectiveAccess(user,[])};
   });
 }
 

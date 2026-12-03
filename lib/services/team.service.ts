@@ -1,3 +1,4 @@
+import {workflowActor} from './project-workflow.service';
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
@@ -265,6 +266,7 @@ export async function updateTeamMemberInfo(
   user: AuthUser,
   targetUserId: string,
   data: {
+    accessReason?:string;
     name?: string;
     phone?: string | null;
     department?: string | null;
@@ -274,7 +276,9 @@ export async function updateTeamMemberInfo(
 ) {
   await requireCoFounder(user);
 
-  const existing = await prisma.user.findUnique({ where: { id: targetUserId } });
+  await prisma.$transaction(async tx=>{
+  await workflowActor(tx,user.id,true);await tx.$queryRaw`SELECT id FROM users WHERE id=${targetUserId}::uuid FOR UPDATE`;
+  const existing = await tx.user.findUnique({ where: { id: targetUserId } });
   if (!existing) {
     throw AppError.notFound("Team member not found.");
   }
@@ -289,6 +293,7 @@ export async function updateTeamMemberInfo(
     throw AppError.unprocessableEntity("Users cannot modify their own security role.");
   }
 
+  if((data.role!==undefined&&data.role!==existing.role||data.isActive!==undefined&&data.isActive!==existing.isActive)&&(!data.accessReason||data.accessReason.trim().length<10))throw AppError.badRequest('Record a reviewed reason before changing staff access.');
   const updateData: any = {};
   if (data.name !== undefined) updateData.name = data.name.trim();
   if (data.phone !== undefined) updateData.phone = data.phone;
@@ -300,20 +305,22 @@ export async function updateTeamMemberInfo(
     updateData.role = data.role;
   }
 
-  await prisma.user.update({
+  await tx.user.update({
     where: { id: targetUserId },
     data: updateData,
   });
 
   // Audit log
-  await prisma.activityLog.create({
+  await tx.activityLog.create({
     data: {
       userId: user.id,
       action: ActivityAction.USER_UPDATED,
       entityType: EntityType.USER,
       entityId: targetUserId,
-      metadata: updateData,
+      metadata: {...updateData,...(data.accessReason?{accessReason:data.accessReason}:{}),previousRole:existing.role,previousActive:existing.isActive},
     },
+  });
+
   });
 
   return getTeamMemberById(user, targetUserId);
@@ -322,13 +329,13 @@ export async function updateTeamMemberInfo(
 /**
  * Activate or Deactivate a team member (Co-Founder only)
  */
-export async function updateTeamMemberStatus(user: AuthUser, targetUserId: string, isActive: boolean) {
-  return updateTeamMemberInfo(user, targetUserId, { isActive });
+export async function updateTeamMemberStatus(user: AuthUser, targetUserId: string, isActive: boolean,accessReason?:string) {
+  return updateTeamMemberInfo(user, targetUserId, { isActive,accessReason });
 }
 
 /**
  * Update team member role with self-role protection (Co-Founder only)
  */
-export async function updateTeamMemberRole(user: AuthUser, targetUserId: string, newRole: UserRole) {
-  return updateTeamMemberInfo(user, targetUserId, { role: newRole });
+export async function updateTeamMemberRole(user: AuthUser, targetUserId: string, newRole: UserRole,accessReason?:string) {
+  return updateTeamMemberInfo(user, targetUserId, { role: newRole,accessReason });
 }

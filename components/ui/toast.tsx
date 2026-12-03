@@ -36,6 +36,8 @@ export function Toast({
 
   return (
     <div
+      role={type==='error'?'alert':'status'}
+      aria-atomic="true"
       className={cn(
         "flex w-full max-w-sm items-start space-x-3 rounded-xl border p-4 shadow-lg transition-all",
         bgStyles[type],
@@ -49,6 +51,8 @@ export function Toast({
       </div>
       {onClose && (
         <button
+          type="button"
+          aria-label="Dismiss notification"
           onClick={onClose}
           className="flex-shrink-0 rounded-md p-1 text-slate-400 hover:text-slate-700"
         >

@@ -43,6 +43,7 @@ export interface OnboardingItem {
 }
 
 export interface ClientItem {
+  openRequestCount?:number|null;
   id: string;
   name: string;
   companyName: string | null;

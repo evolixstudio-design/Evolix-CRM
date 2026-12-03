@@ -32,6 +32,7 @@ import {
 export default function FinancePage() {
   const [activeTab, setActiveTab] = React.useState<"overview" | "payments" | "expenses">("overview");
 
+  const [dateFrom,setDateFrom]=React.useState(''),[dateTo,setDateTo]=React.useState('');
   // Financial summary & chart data
   const [summary, setSummary] = React.useState<FinanceSummary | null>(null);
   const [chartData, setChartData] = React.useState<FinanceChartPoint[]>([]);
@@ -89,7 +90,8 @@ export default function FinancePage() {
         page: String(expensesPage),
         limit: String(expensesLimit),
       });
-      if (expensesSearch.trim()) expParams.set("search", expensesSearch.trim());
+      if (expensesSearch.trim()) expParams.set('search', expensesSearch.trim());
+      for(const parameters of [payParams,expParams]){if(dateFrom)parameters.set('dateFrom',dateFrom);if(dateTo)parameters.set('dateTo',dateTo);parameters.set('currency','INR')}
 
       const [sumRes, chartRes, payRes, expRes] = await Promise.all([
         fetch("/api/finance/summary"),
@@ -111,6 +113,7 @@ export default function FinancePage() {
         return;
       }
 
+      if(!payRes.ok||!payJson.success||!expRes.ok||!expJson.success)throw new Error(payJson.error?.message||expJson.error?.message||'Could not load the filtered ledger. Retry.');
       setSummary(sumJson.data);
       setChartData(Array.isArray(chartJson.data) ? chartJson.data : []);
       const paymentList = Array.isArray(payJson.data?.payments)
@@ -130,12 +133,12 @@ export default function FinancePage() {
       setExpenses(expenseList);
       setExpensesTotal(expJson.data?.total ?? expenseList.length);
       setExpensesTotalPages(expJson.data?.totalPages ?? 1);
-    } catch {
-      setErrorMsg("Network error loading financial data.");
+    } catch(error) {
+      setErrorMsg(error instanceof Error?error.message:'Network error loading financial data.');
     } finally {
       setIsLoading(false);
     }
-  }, [paymentsPage, paymentsLimit, paymentsSearch, expensesPage, expensesLimit, expensesSearch]);
+  }, [paymentsPage, paymentsLimit, paymentsSearch, expensesPage, expensesLimit, expensesSearch,dateFrom,dateTo]);
 
   React.useEffect(() => {
     fetchFinanceData();
@@ -351,7 +354,8 @@ export default function FinancePage() {
           </div>
 
           {/* Tab 1: Financial Overview & Trends */}
-          {activeTab === "overview" && (
+          <section className="flex flex-wrap items-end gap-3 rounded-xl border p-3 text-sm"><label>Ledger from (IST)<input aria-label="Ledger from" type="date" className="block rounded border p-2" value={dateFrom} onChange={event=>{setDateFrom(event.target.value);setPaymentsPage(1);setExpensesPage(1)}}/></label><label>Ledger through (IST)<input aria-label="Ledger through" type="date" className="block rounded border p-2" value={dateTo} onChange={event=>{setDateTo(event.target.value);setPaymentsPage(1);setExpensesPage(1)}}/></label><p>Payments/expenses: INR ledger. Date filters apply to these rows; overview totals retain their labelled all-time/current-period scope.</p></section>
+      {activeTab === "overview" && (
             <div className="space-y-6">
               <FinanceChart chartData={chartData} />
 

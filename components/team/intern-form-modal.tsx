@@ -133,7 +133,7 @@ export function UserCreateModal({
         <p className="text-xs text-slate-500">Enter at least 15 characters, up to 72 UTF-8 bytes. No default password is supplied.</p>
 
         <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 border border-slate-100">
-          <p className="font-semibold text-slate-800">Role & Access Level:</p>
+          <p className="font-semibold text-slate-800">Review initial access</p><p>{name||"New person"} · {role} · {isActive?"Active account":"Inactive account"}. Department / responsibility: {department||"Not recorded"}.</p><p>No manager or mentor is assigned by this form. Saving creates the account; it does not send an invitation. Credential secret grants remain separate.</p>
           <p className="mt-0.5">
             {role === "EMPLOYEE" ? (
               <>

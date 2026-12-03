@@ -61,6 +61,7 @@ export async function listSites(user: AuthUser, query: SiteQueryInput) {
   const where: Prisma.SiteWhereInput = {
     isArchived: isArchived ?? false,
   };
+  if(query.needsAttention)where.AND=[{OR:[{healthStatus:{not:'HEALTHY'}},{components:{some:{OR:[{linkedCredentialId:null},{responsibleOwnerId:null},{renewalDate:{lte:new Date(Date.now()+30*86400000)}}]}}},{domainLinks:{some:{domain:{expiresAt:{lte:new Date(Date.now()+30*86400000)}}}}}]}];
 
   // RBAC for non-founders
   if (user.role !== "CO_FOUNDER") {
@@ -106,7 +107,7 @@ export async function listSites(user: AuthUser, query: SiteQueryInput) {
     };
 
     if (where.OR) {
-      where.AND = [searchFilter];
+      where.AND = [...(Array.isArray(where.AND)?where.AND:[]),searchFilter];
     } else {
       where.OR = searchFilter.OR;
     }

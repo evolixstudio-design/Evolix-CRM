@@ -11,6 +11,7 @@ export function PayslipPrintDocument({payslip:p}:{payslip:Payslip}){
  return createPortal(<article id="payroll-print-portal" className="hidden print:block bg-white text-stone-900 p-8">
   <header className="payroll-print-heading border-b pb-4 mb-5"><h1 className="text-xl font-bold">EVOLIX STUDIO DESIGN</h1><h2 className="text-lg">Payslip · {period}</h2><p>{p.user?.name} · {p.user?.email}</p></header>
   {p.payrollRun?.isShadowMode&&<p className="mb-4 font-bold">SHADOW CALCULATION — NOT A PAYMENT RECORD</p>}
+  {!['LOCKED','PAID'].includes(p.payrollRun?.status||'')&&<p className="mb-4 border-2 border-stone-400 p-4 text-center text-2xl font-bold">DRAFT — NOT A FINAL PAYSLIP</p>}
   <p>Payroll: {p.payrollRun?.status||'Status unavailable'} · Payment: {p.paymentStatus}</p>
   <p className="my-3">Scheduled days: {p.scheduledDays} · Payable days: {String(p.payableDays)} · Paid leave: {String(p.paidLeaveDays)}</p>
   <table className="w-full border-collapse text-sm"><thead><tr className="border-b"><th className="py-2 text-left">Component</th><th className="py-2 text-right">Amount</th></tr></thead><tbody>

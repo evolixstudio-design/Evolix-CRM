@@ -31,6 +31,7 @@ export function ProjectFormModal({
   isLoading = false,
 }: ProjectFormModalProps) {
   const isEditing = Boolean(project);
+  const linkedQuote=project?.acceptedQuotation;
 
   const [clientId, setClientId] = React.useState("");
   const [name, setName] = React.useState("");
@@ -94,15 +95,12 @@ export function ProjectFormModal({
       clientId,
       name,
       description: description || null,
-      serviceType,
+      ...(!linkedQuote?{serviceType}:{}),
       status,
       priority,
       startDate: startDate ? new Date(startDate).toISOString() : null,
       deadline: deadline ? new Date(deadline).toISOString() : null,
-      contractValue: contractValue ? parseFloat(contractValue) : null,
-      currency,
-      paymentStatus,
-      contractType,
+      ...(!linkedQuote?{contractValue:contractValue ? Number(contractValue) : null,currency,paymentStatus,contractType}:{}),
       duration: duration.trim() || null,
       ownerId: ownerId || null,
       memberIds: selectedMemberIds,
@@ -119,6 +117,7 @@ export function ProjectFormModal({
       description="Configure project details, Team Leader, duration, phases, and contract value."
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-6">
+        {linkedQuote&&<div className="rounded-xl border bg-amber-50 p-3 text-sm"><a className="font-medium underline" href={"/quotations?quotationId="+linkedQuote.id}>{linkedQuote.quotationNumber} · revision {linkedQuote.revisionNumber}</a><p>Service and commercial values come from the accepted quotation. Use a supplementary quotation for a reviewed scope or price change. Project schedule and team remain editable.</p></div>}
         {!isEditing && (
           <LookupSelect kind="clients" label="Client *" optional={false} value={clientId} onChange={setClientId} initialLabel={project?.client.name}/>
         )}
@@ -134,6 +133,7 @@ export function ProjectFormModal({
         <div className="grid grid-cols-2 gap-3">
           <Select
             label="Service Category *"
+            disabled={Boolean(linkedQuote)}
             value={serviceType}
             onChange={(e) => setServiceType(e.target.value as ProjectServiceType)}
             options={[
@@ -201,7 +201,7 @@ export function ProjectFormModal({
 
 </details>
         {/* Financial & Contract Settings (Co-Founder Only) */}
-        {userRole === "CO_FOUNDER" && (
+        {userRole === "CO_FOUNDER" && !linkedQuote && (
           <details className="rounded-xl border p-3 space-y-3"><summary className="cursor-pointer text-sm font-medium">Contract & billing (optional)</summary>
             <h4 className="text-xs font-bold text-[#c2410c] uppercase tracking-wider">
               Financial & Contract Settings (INR ₹ Default)

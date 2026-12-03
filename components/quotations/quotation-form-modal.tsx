@@ -479,7 +479,7 @@ export function QuotationFormModal({
             <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-4 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="space-y-1">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Discount (Optional)
+                  Fixed discount ({currency}, optional)
                 </span>
                 <div className="relative w-44">
                   <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">₹</span>

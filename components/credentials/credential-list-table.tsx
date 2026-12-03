@@ -206,7 +206,7 @@ export function CredentialListTable({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-stone-900 dark:text-stone-100">
-                            {cred.accountTitle}
+                            {cred.accountTitle}<span className="block text-xs font-normal text-stone-600">{cred.effectiveAccess?.label||'Review effective access'}{cred.effectiveAccess?.expiresAt&&' · Expires '+new Date(cred.effectiveAccess.expiresAt).toLocaleDateString()}</span>
                           </span>
                           {cred.isSharedAgencyAccount && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 dark:bg-orange-950 text-[#c2410c] dark:text-orange-400">

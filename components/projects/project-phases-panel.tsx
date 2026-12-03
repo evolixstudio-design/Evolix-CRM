@@ -360,7 +360,7 @@ export function ProjectPhasesPanel({
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#fff7ed] border border-[#fed7aa] text-[#c2410c] text-[10px] font-bold">
                         {idx + 1}
                       </span>
-                      <h5 className="font-bold text-stone-900 text-sm">{ph.name}</h5>
+                      <h5 className="font-bold text-stone-900 text-sm">Phase {ph.order+1} · {ph.name}</h5>
                       {getPhaseBadge(ph.status)}
                     </div>
                     {ph.description && <p className="text-xs text-stone-500 pl-7">{ph.description}</p>}

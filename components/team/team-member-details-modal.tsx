@@ -26,7 +26,7 @@ export function TeamMemberDetailsModal({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} className="max-w-3xl">
-      <div className="space-y-6">
+      <div className="space-y-6"><nav aria-label="Person-specific work" className="flex flex-wrap gap-3 text-sm"><a className="underline" href={'/tasks?assignedToId='+member.id}>Assigned work</a><a className="underline" href={'/attendance?userId='+member.id}>Attendance and exceptions</a><a className="underline" href={'/activity?entityType=USER&entityId='+member.id}>Profile and access decisions</a></nav><p className="text-xs text-stone-600">Workload reflects assigned tasks; salary and payroll remain in the founder-only payroll workspace.</p>
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4 gap-3">
           <div className="flex items-center space-x-3">
@@ -59,17 +59,17 @@ export function TeamMemberDetailsModal({
               variant={member.isActive ? "outline" : "primary"}
               size="sm"
               onClick={() => onToggleStatus && onToggleStatus(member)}
-              disabled={isLoading}
+              disabled={isLoading||!onToggleStatus}
             >
               {member.isActive ? (
                 <>
                   <UserX className="h-3.5 w-3.5 mr-1 text-rose-600" />
-                  Deactivate Account
+                  Review account access
                 </>
               ) : (
                 <>
                   <UserCheck className="h-3.5 w-3.5 mr-1" />
-                  Activate Account
+                  Review account access
                 </>
               )}
             </Button>

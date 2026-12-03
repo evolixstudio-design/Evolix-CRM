@@ -38,6 +38,7 @@ export const quotationQuerySchema = z.object({
   status: z.nativeEnum(QuotationStatus).optional(),
   leadId: z.string().optional(),
   clientId: z.string().optional(),
+  view: z.enum(['DRAFT','AWAITING_REPLY','EXPIRING']).optional(),
 });
 
 export const quotationConversionSchema = z.object({

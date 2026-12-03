@@ -81,12 +81,11 @@ export function PipelineKanban({ leads, onSelectLead, onStageChange }: PipelineK
                   return (
                     <div
                       key={lead.id}
-                      onClick={() => onSelectLead(lead.id)}
                       className="p-3 rounded-xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 hover:border-[#c2410c]/50 transition-all cursor-pointer space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono text-stone-500">
-                          {lead.externalId || lead.campaign?.code || "LEAD"}
+                          {lead.externalId || `LEAD-${lead.id.slice(0,8)}`}
                         </span>
                         <Badge className={`text-[9px] px-1.5 py-0 border-none font-bold ${getPriorityBadgeClass(lead.priority)}`}>
                           {lead.priority}
@@ -94,9 +93,9 @@ export function PipelineKanban({ leads, onSelectLead, onStageChange }: PipelineK
                       </div>
 
                       <div>
-                        <h4 className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                        <h4 className="text-xs font-bold text-stone-900 dark:text-white truncate"><button type="button" className="text-left underline-offset-2 hover:underline focus-visible:underline" onClick={() => onSelectLead(lead.id)}>
                           {lead.displayName || lead.name}
-                        </h4>
+                        </button></h4>
                         {lead.companyName && (
                           <p className="text-[11px] text-stone-500 truncate flex items-center gap-1 mt-0.5">
                             <Building2 className="w-3 h-3 shrink-0" />
@@ -105,6 +104,7 @@ export function PipelineKanban({ leads, onSelectLead, onStageChange }: PipelineK
                         )}
                       </div>
 
+                      <p className="text-[11px] text-stone-700 dark:text-stone-300"><strong>Next:</strong> {lead.nextAction || 'Record the next action'}{lead.nextFollowUpAt && <span className="block">Due {new Date(lead.nextFollowUpAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</span>}</p>
                       {/* Stage Quick Selector */}
                       <div onClick={(e) => e.stopPropagation()}>
                         <select

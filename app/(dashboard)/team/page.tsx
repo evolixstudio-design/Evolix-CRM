@@ -15,6 +15,7 @@ import { UserEditModal } from "@/components/team/user-edit-modal";
 import { TeamMemberItem } from "@/types/team";
 
 export default function TeamPage() {
+  const [roleFilter,setRoleFilter]=React.useState(''),[assignmentFilter,setAssignmentFilter]=React.useState('ALL');
   const [members, setMembers] = React.useState<TeamMemberItem[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -168,6 +169,7 @@ export default function TeamPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-3"><label htmlFor="team-role-filter" className="text-sm">Role<select aria-label="Role" id="team-role-filter" className="ml-2 rounded border p-2" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="">All roles</option><option value="CO_FOUNDER">Founder</option><option value="EMPLOYEE">Employee</option><option value="INTERN">Intern</option></select></label><label htmlFor="team-assignment-filter" className="text-sm">Assignment<select aria-label="Assignment" id="team-assignment-filter" className="ml-2 rounded border p-2" value={assignmentFilter} onChange={e=>setAssignmentFilter(e.target.value)}><option value="ALL">All people</option><option value="ASSIGNED">Open tasks or projects</option><option value="AVAILABLE">No open assignments</option></select></label><p className="text-xs text-stone-500">Workload counts open assigned tasks and active project memberships; it does not measure hours or availability.</p></div>
       {/* Table */}
       {isLoading ? (
         <LoadingState label="Loading user directory & workloads..." />
@@ -181,7 +183,7 @@ export default function TeamPage() {
       ) : (
         <div className="border border-[#ede8df] rounded-3xl bg-white shadow-xs overflow-hidden">
           <TeamListTable
-            members={members}
+            members={members.filter(m=>(!roleFilter||m.role===roleFilter)&&(assignmentFilter==='ALL'||(assignmentFilter==='ASSIGNED')===(m.workload.activeTasksCount+m.workload.activeProjectsCount>0)))}
             onViewDetails={handleViewDetails}
             onEditMember={(m) => setEditingMember(m)}
           />
@@ -199,7 +201,7 @@ export default function TeamPage() {
       <TeamMemberDetailsModal
         isOpen={isDetailsOpen}
         onClose={() => setIsDetailsOpen(false)}
-        member={selectedMemberDetails}
+        member={selectedMemberDetails} onToggleStatus={async member=>{setIsDetailsOpen(false);setEditingMember(member)}}
       />
 
       <UserEditModal

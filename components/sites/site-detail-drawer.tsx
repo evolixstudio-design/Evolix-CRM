@@ -103,7 +103,7 @@ export function SiteDetailDrawer({
             </p>
             {site.lastCheckedAt && (
               <p className="text-[10px] text-stone-400">
-                Last checked: {new Date(site.lastCheckedAt).toLocaleTimeString()}
+                HTTPS probe: {new Date(site.lastCheckedAt).toLocaleString()} · Source: saved probe URL
               </p>
             )}
           </div>
@@ -125,6 +125,7 @@ export function SiteDetailDrawer({
           </div>
         )}
 
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><h4 className="font-semibold">Account linkage and handover</h4><p>{site.components?.filter((c:any)=>!c.linkedCredentialId).length||0} services need an account link. Missing linkage is separate from an unchecked health probe.</p><p>Production/staging environments are listed below. Transfer of account access, backup ownership and client acceptance must be reviewed separately in the project handover checklist.</p>{site.projectId&&<a className="underline" href={'/projects?projectId='+site.projectId}>Review project handover and approval</a>}</section>
         {/* Primary URL */}
         <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 space-y-2">
           <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
@@ -230,6 +231,8 @@ export function SiteDetailDrawer({
                     </div>
                     <p className="text-[11px] text-stone-500">
                       {comp.type?.replace(/_/g, " ")}
+                      <span className="block">Environment: {site.environments?.find((e:any)=>e.id===comp.environmentId)?.type||'Not linked'} · Account: {comp.linkedCredential?.accountTitle||'Missing account link'}</span>
+                      <span className="block">Technical owner: {comp.responsibleOwner?.name||'Unassigned'} · Renewal payer: {comp.billingOwner||'Not recorded'}</span><span className="block">Workspace: {comp.workspaceName||'Not recorded'} · Backup owner/location: {comp.backupLocation||'Not recorded'}</span>
                     </p>
                   </div>
 

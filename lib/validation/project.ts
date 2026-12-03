@@ -45,7 +45,8 @@ export const projectPhaseCreateSchema = z.object({
 export const projectPhaseUpdateSchema = patchSchema(projectPhaseCreateSchema);
 
 export const projectQuerySchema = z.object({
-  view: z.literal("summary").optional(),
+  view: z.literal('summary').optional(),
+  atRisk:z.enum(['true','false']).transform(value=>value==='true').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
   search: z.string().optional(),

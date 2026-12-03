@@ -46,6 +46,7 @@ export interface PaymentItem {
 }
 
 export interface ExpenseItem {
+  payerName?:string;reimbursementStatus?:'NOT_RECORDED'|'NOT_APPLICABLE'|'PENDING'|'REIMBURSED';
   payrollPayslipId?: string | null;
   id: string;
   description: string;
@@ -80,6 +81,7 @@ export interface FinanceChartPoint {
 }
 
 export interface PaymentFilterOptions {
+  dateFrom?:string;dateTo?:string;currency?:'INR';
   page?: number;
   limit?: number;
   search?: string;
@@ -90,6 +92,7 @@ export interface PaymentFilterOptions {
 }
 
 export interface ExpenseFilterOptions {
+  dateFrom?:string;dateTo?:string;currency?:'INR';
   page?: number;
   limit?: number;
   search?: string;

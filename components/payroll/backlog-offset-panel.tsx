@@ -16,7 +16,7 @@ export function BacklogOffsetPanel({month,year}:{month:number;year:number}) {
         <label className="block text-sm">Minutes to offset<input required type="number" min="1" step="1" max={Math.round(Math.min(data.netShortfallHours,data.approvedOvertimeHours)*60)} className="block w-full rounded border p-2" value={hours} onChange={e=>setHours(e.target.value)}/></label>
         <label className="block text-sm">Approved deduction credit per hour (INR)<input required type="number" min="0" max="999999" step="0.01" className="block w-full rounded border p-2" value={rate} onChange={e=>setRate(e.target.value)}/></label>
         <label className="block text-sm">Approval or cancellation reason<textarea required minLength={10} maxLength={2000} className="block w-full rounded border p-2" value={reason} onChange={e=>setReason(e.target.value)}/></label>
-        <Button disabled={busy||!data.netShortfallHours||!data.approvedOvertimeHours}>Approve offset</Button>
+        <p className="text-sm">After this allocation: {Math.max(0,Math.round(Number(data.netShortfallHours)*60)-Number(hours||0))} shortfall minutes and {Math.max(0,Math.round(Number(data.approvedOvertimeHours)*60)-Number(hours||0))} unallocated overtime minutes. The allocated portion cannot also be paid as overtime.</p><Button disabled={busy||!data.netShortfallHours||!data.approvedOvertimeHours}>Approve offset</Button>
       </form>
       <ul className="space-y-2 text-sm">{data.adjustments.map((a:any)=><li key={a.id} className="rounded border p-2">{a.offsetMinutes} minutes · INR {a.amount}<p>{a.reason}</p><Button size="sm" variant="outline" disabled={busy||reason.trim().length<10} onClick={()=>void save({id:a.id,reason},'PATCH')}>Cancel unlocked offset</Button></li>)}</ul>
     </>}

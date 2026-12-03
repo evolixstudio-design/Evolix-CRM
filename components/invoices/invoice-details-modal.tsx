@@ -1,5 +1,6 @@
 "use client";
 
+import {ConfirmDialog} from '@/components/ui/confirm-dialog';
 import * as React from "react";
 import {AgencyDocument} from '@/components/documents/agency-document';
 import { Modal } from "@/components/ui/modal";
@@ -25,13 +26,14 @@ export function InvoiceDetailsModal({
   onStatusChange,
   isLoading = false,
 }: InvoiceDetailsModalProps) {
+  const [issueReview,setIssueReview]=React.useState(false),[issuing,setIssuing]=React.useState(false);
   const [preview,setPreview]=React.useState(false);
   if (!invoice) return null;
   if(preview)return <AgencyDocument document={invoice} kind="invoice" onClose={()=>setPreview(false)}/>;
 
   const handleStatusSelect = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newStatus = e.target.value as InvoiceStatus;
-    await onStatusChange(invoice.id, newStatus);
+    if(invoice.status==='DRAFT'&&newStatus==='SENT'){setIssueReview(true);return;}await onStatusChange(invoice.id, newStatus);
   };
 
   const getStatusBadge = (status: InvoiceStatus) => {
@@ -53,7 +55,7 @@ export function InvoiceDetailsModal({
     }
   };
 
-  return (
+  return (<>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -234,6 +236,6 @@ export function InvoiceDetailsModal({
           </Button>
         </div>
       </div>
-    </Modal>
-  );
+    </Modal><ConfirmDialog isOpen={issueReview} onClose={()=>setIssueReview(false)} title="Review invoice before recording issue" description={`${invoice.invoiceNumber} · ${invoice.client.name} · ${invoice.currency} ${invoice.totalAmount}. Due ${invoice.dueDate?formatDate(invoice.dueDate):'not set'}. Review the saved items, discount and tax treatment. This records issue; it does not email the invoice or collect payment.`} confirmLabel="Record invoice issue" variant="primary" isLoading={issuing||isLoading} onConfirm={()=>{setIssuing(true);void onStatusChange(invoice.id,InvoiceStatus.SENT).then(()=>setIssueReview(false)).finally(()=>setIssuing(false))}}/>
+  </>);
 }

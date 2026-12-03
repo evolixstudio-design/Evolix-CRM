@@ -30,6 +30,7 @@ export interface OpportunityWizardModalProps {
   onClose: () => void;
   clientId: string;
   clientName: string;
+  existingRequestId?:string;
   clientProjects?: Array<{ id: string; name: string; contractValue?: number | null }>;
   onSuccess?: () => void;
 }
@@ -39,12 +40,14 @@ export function OpportunityWizardModal({
   onClose,
   clientId,
   clientName,
+  existingRequestId,
   clientProjects = [],
   onSuccess,
 }: OpportunityWizardModalProps) {
   const [step, setStep] = React.useState<1 | 2 | 3>(1);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const createdId = React.useRef<string | null>(null);
 
   // Step 1 State: Request Details
   const [title, setTitle] = React.useState("");
@@ -69,6 +72,7 @@ export function OpportunityWizardModal({
   React.useEffect(() => {
     if (isOpen) {
       setStep(1);
+      createdId.current=existingRequestId||null;
       setTitle("");
       setDescription("");
       setServiceType(ProjectServiceType.OTHER);
@@ -79,7 +83,8 @@ export function OpportunityWizardModal({
       setSupportCoverage(SupportTicketCoverage.WARRANTY);
       setError(null);
     }
-  }, [isOpen, clientProjects]);
+  }, [isOpen, clientId,existingRequestId]);
+  React.useEffect(()=>{if(!isOpen||!existingRequestId)return;const controller=new AbortController();fetch('/api/opportunities/'+existingRequestId,{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok||result.data?.clientId!==clientId)throw Error('This saved request is not available for this business.');const request=result.data;setTitle(request.title);setDescription(request.description||'');setServiceType(request.serviceType);setRelatedProjectId(request.relatedProjectId||'');setEstimatedValue(request.estimatedValue?String(request.estimatedValue):'');setEstimatedDays(request.estimatedDays?String(request.estimatedDays):'');setStep(2)}).catch(error=>{if(!controller.signal.aborted)setError(error.message)});return()=>controller.abort()},[isOpen,existingRequestId,clientId]);
 
   const handleNextToStep2 = () => {
     if (!title.trim()) {
@@ -108,7 +113,8 @@ export function OpportunityWizardModal({
       setLoading(true);
       setError(null);
 
-      // 1. Create Opportunity
+      // Preserve the saved request when classification fails, so Retry never creates another request.
+      if (!createdId.current) {
       const createRes = await fetch(`/api/clients/${clientId}/opportunities`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -127,7 +133,9 @@ export function OpportunityWizardModal({
         throw new Error(createData.error || "Failed to create opportunity");
       }
 
-      const oppId = createData.data.id;
+      createdId.current = createData.data.id;
+      }
+      const oppId = createdId.current;
 
       // 2. Classify Opportunity
       const classifyRes = await fetch(`/api/opportunities/${oppId}/classify`, {
@@ -162,7 +170,7 @@ export function OpportunityWizardModal({
       isOpen={isOpen}
       onClose={onClose}
       title={`New Opportunity — ${clientName}`}
-      description="Capture, classify and route new requests from this client with automated commercial workflows."
+      description="Record the request, choose its commercial path and review the linked work before saving. No email or invoice is sent."
       className="max-w-3xl"
     >
       <div className="space-y-6">
@@ -229,7 +237,7 @@ export function OpportunityWizardModal({
 
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Related Project (if applicable)
+                  Existing project (required for included work or a paid change; otherwise reference only)
                 </label>
                 <Select
                   value={relatedProjectId}
@@ -427,7 +435,7 @@ export function OpportunityWizardModal({
             </div>}
 
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-              <Button variant="outline" size="sm" onClick={() => setStep(1)}>
+              <Button variant="outline" size="sm" disabled={Boolean(createdId.current)} onClick={() => setStep(1)}>
                 <ArrowLeft className="h-4 w-4 mr-1.5" />
                 Back
               </Button>
@@ -465,7 +473,7 @@ export function OpportunityWizardModal({
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px] uppercase font-bold">Estimated Days</span>
-                  <p className="font-bold text-slate-900 dark:text-white">{estimatedDays ? `${estimatedDays} Working Days` : "Immediate"}</p>
+                  <p className="font-bold text-slate-900 dark:text-white">{estimatedDays ? `${estimatedDays} Working Days` : "Not estimated"}</p>
                 </div>
               </div>
 
@@ -496,7 +504,7 @@ export function OpportunityWizardModal({
                 {classification === OpportunityClassification.RECURRING_SERVICE && (
                   <>
                     <p>• Drafts retainer quotation <code className="text-purple-700 font-bold font-mono">QUO-2026-XXXX</code>.</p>
-                    <p>• Creates 12-month recurring contract with auto-scheduled monthly billing periods.</p>
+                    <p>• Creates a {durationMonths}-month contract after acceptance, with {billingFrequency.toLowerCase()} billing periods. A billing period is not a payment.</p>
                   </>
                 )}
                 {classification === OpportunityClassification.SUPPORT_REQUEST && (
@@ -513,7 +521,7 @@ export function OpportunityWizardModal({
             </div>
 
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-              <Button variant="outline" size="sm" onClick={() => setStep(2)}>
+              <Button variant="outline" size="sm" disabled={loading||Boolean(createdId.current)} onClick={() => setStep(2)}>
                 <ArrowLeft className="h-4 w-4 mr-1.5" />
                 Back
               </Button>
@@ -524,7 +532,7 @@ export function OpportunityWizardModal({
                 disabled={loading}
                 className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
               >
-                {loading ? "Creating..." : "Confirm & Create Opportunity"}
+                {loading ? "Saving..." : createdId.current ? "Retry routing saved request" : "Save request and create linked work"}
               </Button>
             </div>
           </div>

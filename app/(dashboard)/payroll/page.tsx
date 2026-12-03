@@ -118,15 +118,15 @@ export default function PayrollPage() {
   // Modal States
   const [isSalaryModalOpen, setIsSalaryModalOpen] = React.useState(false);
   const [selectedSettingUser, setSelectedSettingUser] = React.useState<string>("");
-  const [formBaseSalary, setFormBaseSalary] = React.useState<string>("15000");
+  const [formBaseSalary, setFormBaseSalary] = React.useState<string>("");
   const [formHra, setFormHra] = React.useState<string>("0");
   const [formSpecialAllowance, setFormSpecialAllowance] = React.useState<string>("0");
   const [formScheduledDays, setFormScheduledDays] = React.useState<number>(26);
-  const [formCalculationBasis, setFormCalculationBasis] = React.useState("FIXED_26_DAYS");
+  const [formCalculationBasis, setFormCalculationBasis] = React.useState("WORKING_DAYS");
   const [formEffectiveDate, setFormEffectiveDate] = React.useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
   const [formPfDeduction, setFormPfDeduction] = React.useState<boolean>(false);
-  const [formPfRate, setFormPfRate] = React.useState("12");
-  const [formPtAmount, setFormPtAmount] = React.useState("200");
+  const [formPfRate, setFormPfRate] = React.useState("");
+  const [formPtAmount, setFormPtAmount] = React.useState("");
   const [formPtDeduction, setFormPtDeduction] = React.useState<boolean>(false);
   const [formTdsDeduction, setFormTdsDeduction] = React.useState<string>("0");
   const [formReason, setFormReason] = React.useState<string>("");
@@ -308,6 +308,7 @@ export default function PayrollPage() {
   const handleSaveSalarySetting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSettingUser) return;
+    if(formPfDeduction&&!formPfRate.trim()||formPtDeduction&&!formPtAmount.trim()){setErrorMsg("Enter the approved PF rate or PT amount before enabling that deduction.");return;}
     setIsActionLoading(true);
     try {
       const res = await fetch("/api/payroll/settings", {
@@ -1065,8 +1066,8 @@ export default function PayrollPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div><label htmlFor="salary-pf-rate" className="text-xs font-bold text-stone-700 block mb-1">PF rate (%)</label><Input id="salary-pf-rate" type="number" min="0" max="100" step="0.01" value={formPfRate} onChange={(event) => setFormPfRate(event.target.value)} className="text-xs" /></div>
-            <div><label htmlFor="salary-pt" className="text-xs font-bold text-stone-700 block mb-1">Monthly PT amount</label><Input id="salary-pt" type="number" min="0" step="0.01" value={formPtAmount} onChange={(event) => setFormPtAmount(event.target.value)} className="text-xs" /></div>
+            <div><label htmlFor="salary-pf-rate" className="text-xs font-bold text-stone-700 block mb-1">PF rate (%)</label><Input id="salary-pf-rate" required={formPfDeduction} disabled={!formPfDeduction} type="number" min="0" max="100" step="0.01" value={formPfRate} onChange={(event) => setFormPfRate(event.target.value)} className="text-xs" /></div>
+            <div><label htmlFor="salary-pt" className="text-xs font-bold text-stone-700 block mb-1">Monthly PT amount</label><Input id="salary-pt" required={formPtDeduction} disabled={!formPtDeduction} type="number" min="0" step="0.01" value={formPtAmount} onChange={(event) => setFormPtAmount(event.target.value)} className="text-xs" /></div>
             <div><label htmlFor="salary-tds" className="text-xs font-bold text-stone-700 block mb-1">Monthly TDS amount</label><Input id="salary-tds" type="number" min="0" step="0.01" value={formTdsDeduction} onChange={(event) => setFormTdsDeduction(event.target.value)} className="text-xs" /></div>
           </div>
           </details>

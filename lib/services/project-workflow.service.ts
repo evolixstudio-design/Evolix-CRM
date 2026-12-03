@@ -1,4 +1,5 @@
 import {evidenceHash} from '@/lib/workflows/work-calendar';
+import {readReadinessOverride} from '@/lib/workflows/project-readiness';
 import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import { createHash } from 'node:crypto';
 import { Prisma, ProjectServiceType, ProjectStatus } from '@prisma/client';
@@ -109,13 +110,13 @@ export async function activateQuotation(actorId:string,quotationId:string,input:
 }
 
 async function readWorkflow(tx:Prisma.TransactionClient,projectId:string){
-  const project=await tx.project.findFirst({where:{id:projectId,isArchived:false},include:{onboardingWorkflow:true,owner:{select:{isActive:true}},members:{select:{userId:true,user:{select:{isActive:true}}}}}});
+  const project=await tx.project.findFirst({where:{id:projectId,isArchived:false},include:{onboardingWorkflow:true,owner:{select:{id:true,name:true,isActive:true}},members:{select:{userId:true,user:{select:{isActive:true}}}}}});
   if(!project)throw AppError.notFound('Project not found.');
   const workflow=project.onboardingWorkflow;
   const invoiceIds=[workflow?.advanceInvoiceId,workflow?.finalInvoiceId].filter((id):id is string=>Boolean(id));
   const payments=await tx.payment.aggregate({where:{clientId:project.clientId,isArchived:false,isReversed:false,status:{in:['PAID','PARTIAL']},OR:[{projectId},...(invoiceIds.length?[{invoiceId:{in:invoiceIds}}]:[])]},_sum:{amount:true}});
   const paid=payments._sum.amount||new Prisma.Decimal(0);
-  const readiness=workflow?evaluateReadiness({requiredAdvance:workflow.requiredAdvance,paid,checklist:workflow.checklist,ownerActive:Boolean(project.owner?.isActive),teamAssigned:project.members.some(member=>member.user.isActive),overrideReason:workflow.overrideReason}):{canStart:false,blockers:['Review and initialise this legacy project workflow.'],remainingAdvance:'0.00',overridden:false};
+  const readiness=workflow?evaluateReadiness({requiredAdvance:workflow.requiredAdvance,paid,checklist:workflow.checklist,ownerActive:Boolean(project.owner?.isActive),teamAssigned:project.members.some(member=>member.user.isActive),overrideReason:workflow.overrideReason}):{canStart:false,blockers:['Review and initialise this legacy project workflow.'],remainingAdvance:'0.00',overridden:false,gates:[]};
   return {project,workflow,paid,readiness};
 }
 
@@ -124,7 +125,10 @@ export async function getProjectWorkflow(actorId:string,projectId:string){
   return prisma.$transaction(async tx=>{
     const actor=await workflowActor(tx,actorId);const {project,workflow,paid,readiness}=await readWorkflow(tx,projectId);
     if(actor.role!=='CO_FOUNDER'&&project.ownerId!==actorId&&!project.members.some(member=>member.userId===actorId))throw AppError.forbidden('This project is not assigned to you.');
-    return {projectId,initialised:Boolean(workflow),status:project.status,contractValue:actor.role==='CO_FOUNDER'?(project.contractValue?.toFixed(2)??null):undefined,canManage:actor.role==='CO_FOUNDER',checklist:workflow?checklistSchema.parse(workflow.checklist):[],handoverChecklist:workflow?checklistSchema.parse(workflow.handoverChecklist):[],readiness:{...readiness,remainingAdvance:actor.role==='CO_FOUNDER'?readiness.remainingAdvance:undefined},requiredAdvance:actor.role==='CO_FOUNDER'?workflow?.requiredAdvance.toFixed(2):undefined,confirmedPayments:actor.role==='CO_FOUNDER'?paid.toFixed(2):undefined,advanceInvoiceId:actor.role==='CO_FOUNDER'?workflow?.advanceInvoiceId:undefined,finalInvoiceId:actor.role==='CO_FOUNDER'?workflow?.finalInvoiceId:undefined,quotationId:workflow?.quotationId,clientId:project.clientId,deliveryApprovedAt:workflow?.deliveryApprovedAt,delayCause:workflow?.delayCause,delayReason:workflow?.delayReason,clientSubmission:actor.role==='CO_FOUNDER'?workflow?.clientSubmission:undefined,overrideReason:workflow?.overrideReason};
+    const openTasks=await tx.task.count({where:{projectId,isArchived:false,status:{notIn:['COMPLETED','CANCELLED']}}});
+    const closureGates=[{id:'delivery',title:'Client delivery approval',done:Boolean(workflow?.deliveryApprovedAt)},{id:'tasks',title:'All project tasks complete',done:openTasks===0},{id:'finance',title:'Financial clearance or reviewed waiver',done:Boolean(workflow?.financialWaiverReason)||paid.gte(project.contractValue||0)},{id:'handover',title:'Source/access, backup and support handover',done:Boolean(workflow)&&!checklistSchema.parse(workflow!.handoverChecklist).some(x=>x.required&&!x.done)}];
+    const exception=readReadinessOverride(workflow?.overrideReason);
+    return {projectId,currency:project.currency,owner:project.owner,closureGates,exceptionOwnerId:actor.role==='CO_FOUNDER'?exception?.ownerId:undefined,initialised:Boolean(workflow),status:project.status,contractValue:actor.role==='CO_FOUNDER'?(project.contractValue?.toFixed(2)??null):undefined,canManage:actor.role==='CO_FOUNDER',checklist:workflow?checklistSchema.parse(workflow.checklist):[],handoverChecklist:workflow?checklistSchema.parse(workflow.handoverChecklist):[],readiness:{...readiness,remainingAdvance:actor.role==='CO_FOUNDER'?readiness.remainingAdvance:undefined},requiredAdvance:actor.role==='CO_FOUNDER'?workflow?.requiredAdvance.toFixed(2):undefined,confirmedPayments:actor.role==='CO_FOUNDER'?paid.toFixed(2):undefined,advanceInvoiceId:actor.role==='CO_FOUNDER'?workflow?.advanceInvoiceId:undefined,finalInvoiceId:actor.role==='CO_FOUNDER'?workflow?.finalInvoiceId:undefined,quotationId:workflow?.quotationId,clientId:project.clientId,deliveryApprovedAt:workflow?.deliveryApprovedAt,delayCause:workflow?.delayCause,delayReason:workflow?.delayReason,clientSubmission:actor.role==='CO_FOUNDER'?workflow?.clientSubmission:undefined,overrideReason:exception?.reason};
   },{timeout:20000});
 }
 
@@ -152,7 +156,7 @@ export async function applyWorkflowAction(actorId:string,projectId:string,raw:un
   const input=workflowActionSchema.parse(raw);
   await withSequenceRetry(()=>prisma.$transaction(async tx=>{
     await workflowActor(tx,actorId,true);await lockProjectWorkflow(tx,projectId);
-    const {project,workflow}=await readWorkflow(tx,projectId);
+    const {project,workflow,paid}=await readWorkflow(tx,projectId);
     if(input.action==='INITIALISE'){
       if(workflow)return;
       if(['COMPLETED','CANCELLED'].includes(project.status))throw AppError.conflict('Preserve closed project history. Open a new client request for further work.');
@@ -170,7 +174,12 @@ export async function applyWorkflowAction(actorId:string,projectId:string,raw:un
       const field=input.action==='CHECKLIST'?'checklist':'handoverChecklist';const items=checklistSchema.parse(workflow[field]);
       if(!items.some(item=>item.id===input.id))throw AppError.notFound('Checklist item not found.');
       await tx.projectOnboarding.update({where:{id:workflow.id},data:{[field]:items.map(item=>item.id===input.id?{...item,done:input.done}:item)}});
-    }else if(input.action==='OVERRIDE')await tx.projectOnboarding.update({where:{id:workflow.id},data:{overrideReason:input.reason,overrideById:actorId,overrideAt:new Date()}});
+    }else if(input.action==='OVERRIDE'){
+      const owner=await tx.user.findFirst({where:{id:input.ownerId,isActive:true},select:{id:true}});if(!owner)throw AppError.badRequest('Choose an active exception owner.');
+      const current=evaluateReadiness({requiredAdvance:workflow.requiredAdvance,paid,checklist:workflow.checklist,ownerActive:true,teamAssigned:true});
+      if(input.gates.some(id=>!current.gates.some(gate=>gate.id===id&&gate.canOverride&&!gate.done)))throw AppError.badRequest('Choose only the named advance/onboarding gates.');
+      await tx.projectOnboarding.update({where:{id:workflow.id},data:{overrideReason:JSON.stringify({version:1,ownerId:owner.id,reason:input.reason,gates:Array.from(new Set(input.gates))}),overrideById:actorId,overrideAt:new Date()}});
+    }
     else if(input.action==='CLEAR_OVERRIDE')await tx.projectOnboarding.update({where:{id:workflow.id},data:{overrideReason:null,overrideById:null,overrideAt:null}});
     else if(input.action==='APPROVE_DELIVERY')await tx.projectOnboarding.update({where:{id:workflow.id},data:{deliveryApprovedAt:new Date(),deliveryApprovedById:actorId}});
     else if(input.action==='DELAY')await tx.projectOnboarding.update({where:{id:workflow.id},data:{delayCause:input.cause,delayReason:input.reason}});

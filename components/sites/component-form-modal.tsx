@@ -30,6 +30,8 @@ export function ComponentFormModal({
   isLoading = false,
 }: ComponentFormModalProps) {
   const isEditing = Boolean(initialData);
+  const [saveError,setSaveError]=React.useState(""),[saving,setSaving]=React.useState(false);
+  React.useEffect(()=>{if(!isOpen)setSaveError("")},[isOpen]);
 
   const [name, setName] = React.useState("");
   const [type, setType] = React.useState<ComponentType>(
@@ -89,7 +91,8 @@ export function ComponentFormModal({
       verificationStatus: SiteVerificationStatus.UNVERIFIED,
     };
 
-    await onSubmit(payload);
+    setSaveError("");setSaving(true);
+    try {await onSubmit(payload);} catch(error) {setSaveError(error instanceof Error?error.message:"The save was not confirmed. Your input is retained; retry this form.")} finally {setSaving(false)}
   };
 
   return (
@@ -101,6 +104,7 @@ export function ComponentFormModal({
       className="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        {saveError&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError} Your input is retained. Review the fields and retry Save.</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -197,7 +201,7 @@ export function ComponentFormModal({
         </div>
 
         <LookupSelect kind="accounts" label="Provider account" value={linkedCredentialId} initialLabel={initialData?.linkedCredential?.accountTitle} onChange={setLinkedCredentialId} />
-        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Ownership, renewals &amp; backups (optional)</summary>
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Account ownership, renewal payer and handover</summary><p className="text-xs text-stone-600">Account metadata identifies who owns the service. Secret access requires a separate explicit grant.</p>
         <div className="grid gap-3 sm:grid-cols-2">{[['workspaceName','Workspace / organisation'],['accountOwner','Account owner'],['billingOwner','Renewal paid by'],['serviceIdentifier','Service identifier'],['renewalDate','Renewal date'],['backupLocation','Backup location'],['handoverResponsibility','Handover responsibility']].map(([key,label])=><label key={key} className="block text-xs font-medium">{label}<Input type={key==='renewalDate'?'date':'text'} value={contextFields[key]||''} onChange={e=>setContextFields(f=>({...f,[key]:e.target.value}))} maxLength={key==='backupLocation'?2000:500}/></label>)}</div>
         </details>
         <LookupSelect kind="team" label="Technical owner" value={contextFields.responsibleOwnerId||''} onChange={id=>setContextFields(f=>({...f,responsibleOwnerId:id}))}/>
@@ -216,13 +220,13 @@ export function ComponentFormModal({
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading||saving}>
             Cancel
           </Button>
           <Button
             type="submit"
             className="bg-[#ea580c] hover:bg-[#c2410c] text-white"
-            disabled={isLoading}
+            disabled={isLoading||saving}
           >
             {isLoading ? "Saving..." : isEditing ? "Update Component" : "Add Component"}
           </Button>

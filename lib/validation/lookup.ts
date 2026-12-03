@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const lookupQuerySchema = z.object({
-  kind: z.enum(['leads','clients', 'projects', 'sites', 'accounts', 'team','invoices']),
+  kind: z.enum(['leads','clients','contacts', 'projects', 'sites', 'accounts', 'team','invoices']),
   search: z.string().trim().max(160).default(''),
   cursor: z.string().uuid().optional(),
   clientId: z.string().uuid().optional(),

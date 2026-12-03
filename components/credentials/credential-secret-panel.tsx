@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 export function CredentialSecretPanel({ credentialId, isOpen, isCoFounder, isArchived }: {
   credentialId: string; isOpen: boolean; isCoFounder: boolean; isArchived: boolean;
 }) {
-  const [status, setStatus] = React.useState<{ hasSecret: boolean; encryptionConfigured: boolean } | null>(null);
+  const [status, setStatus] = React.useState<{ hasSecret: boolean; encryptionConfigured: boolean;canReveal?:boolean;effectiveAccess?:string;expiresAt?:string|null } | null>(null);
   const [password, setPassword] = React.useState("");
   const [newSecret, setNewSecret] = React.useState("");
   const [revealed, setRevealed] = React.useState("");
@@ -62,7 +62,7 @@ export function CredentialSecretPanel({ credentialId, isOpen, isCoFounder, isArc
       if (generation.current !== currentGeneration || controller.signal.aborted) return;
       if (!response.ok || !result.success) throw new Error(result.error?.message || "Secret operation failed.");
       if (action === "store") {
-        setStatus({ hasSecret: true, encryptionConfigured: true }); setMessage("Encrypted secret saved.");
+        setStatus(previous=>({...previous,hasSecret: true, encryptionConfigured: true,canReveal:true})); setMessage("Encrypted secret saved.");
       } else {
         setRevealed(result.data.secret);
         if (timer.current) clearTimeout(timer.current);
@@ -82,17 +82,19 @@ export function CredentialSecretPanel({ credentialId, isOpen, isCoFounder, isArc
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label="Encrypted credential secret">
       <h3 className="text-sm font-semibold">Encrypted password or API secret</h3>
+      {status&&<p className="rounded-lg bg-stone-50 p-3 text-sm"><strong>Effective access:</strong> {status.effectiveAccess}{status.expiresAt&&<> · Expires {new Date(status.expiresAt).toLocaleString()}</>}. Provider login permissions are managed by the provider.</p>}
       <p className="text-xs text-muted-foreground">Stored separately with authenticated encryption. External vault references remain available. Each reveal or replacement requires your current account password and is audited.</p>
       <p className="font-mono text-sm" aria-label="Secret masked">{status?.hasSecret ? "••••••••••••" : "No encrypted secret stored"}</p>
       {status && !status.encryptionConfigured && <p role="status" className="text-xs text-amber-800">Encryption keys are not configured. The founder must configure the versioned server keyring before this feature can be used.</p>}
-      {status?.encryptionConfigured && (
+      {status?.encryptionConfigured && status.canReveal && (
         <>
           <label htmlFor={`${fieldId}-password`} className="block text-xs font-medium">Your current account password</label>
+          <p className="text-xs text-muted-foreground">Purpose: access this account for assigned work. Reveal lasts 30 seconds; leaving this window hides it immediately.</p>
           <Input id={`${fieldId}-password`} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} maxLength={1024} disabled={busy} />
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" disabled={busy || !password || !status.hasSecret} onClick={() => void submit("reveal")}>{busy ? "Verifying…" : "Reveal for 30 seconds"}</Button>
             <Button type="button" size="sm" variant="outline" disabled={!revealed} onClick={async () => {
-              try { await navigator.clipboard.writeText(revealed); setMessage("Secret copied. Clear your clipboard when finished."); }
+              try { const permission=await fetch(`/api/credentials/${credentialId}/secret`,{cache:'no-store'});const latest=await permission.json();if(!permission.ok||!latest.data?.canReveal){clearSensitive();throw Error('Secret permission changed. Reopen the account.');}await navigator.clipboard.writeText(revealed);const audit=await fetch(`/api/credentials/${credentialId}/history`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'COPY_REPORTED'})});setMessage(audit.ok?'Secret copied and copy event recorded. Clear your clipboard when finished.':'Secret copied, but the access event could not be confirmed.'); }
               catch { setMessage("Clipboard access failed. The secret remains available until it is hidden."); }
             }}>Copy revealed secret</Button>
             <Button type="button" size="sm" variant="outline" disabled={!revealed} onClick={clearSensitive}>Hide now</Button>

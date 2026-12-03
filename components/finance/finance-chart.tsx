@@ -27,12 +27,12 @@ export function FinanceChart({ chartData }: FinanceChartProps) {
       <div className="pb-4 border-b border-[#ede8df]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <h3 className="text-base font-bold text-stone-900">
-            Financial Trends & Cash Flow
+            Recorded receipts, expenses and net cash flow (INR)
           </h3>
           <div className="flex items-center space-x-4 text-xs">
             <div className="flex items-center space-x-1.5">
               <div className="h-3 w-3 rounded-full bg-emerald-500" />
-              <span className="text-stone-600 font-medium">Revenue</span>
+              <span className="text-stone-600 font-medium">Receipts</span>
             </div>
             <div className="flex items-center space-x-1.5">
               <div className="h-3 w-3 rounded-full bg-rose-500" />

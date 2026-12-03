@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {z} from 'zod';
 import { requireAttendanceEditor } from '@/lib/permissions';
 import { assertSameOrigin } from '@/lib/http/same-origin';
 import { readBoundedJson } from '@/lib/http/read-bounded-json';
@@ -13,7 +14,8 @@ export async function PATCH(request: Request, { params }: {
     try {
         const actor = await requireAttendanceEditor(undefined, request);
         assertSameOrigin(request);
-        const data = await correctAttendanceTimeline(actor.id, (await params).id, await readBoundedJson(request, 6000));
+        const preview=z.enum(['true','false']).optional().parse(new URL(request.url).searchParams.get('preview')||undefined);
+        const data = await correctAttendanceTimeline(actor.id, (await params).id, await readBoundedJson(request, 6000),preview==='true');
         return NextResponse.json({ success: true, data }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     catch (error) {

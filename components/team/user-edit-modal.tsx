@@ -24,6 +24,7 @@ export function UserEditModal({
   onSuccess,
 }: UserEditModalProps) {
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [accessReason,setAccessReason]=React.useState(''),[accessReviewed,setAccessReviewed]=React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState("");
 
   const [name, setName] = React.useState("");
@@ -53,6 +54,7 @@ export function UserEditModal({
       return;
     }
 
+    if((role!==member.role||isActive!==member.isActive)&&(!accessReviewed||accessReason.trim().length<10)){setErrorMsg('Review the access change and enter its reason before saving.');return;}
     setIsSubmitting(true);
     setErrorMsg("");
 
@@ -61,7 +63,7 @@ export function UserEditModal({
         name,
         phone: phone || null,
         department: department || null,
-        isActive,
+        isActive,...((role!==member.role||isActive!==member.isActive)?{accessReason}:{}),
       };
 
       // Only send role if the user is not a Co-Founder
@@ -105,7 +107,7 @@ export function UserEditModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">{(role!==member.role||isActive!==member.isActive)&&<section className="space-y-2 rounded border bg-amber-50 p-3 text-sm"><strong>Access change preview</strong><p>{member.name}: {member.role} / {member.isActive?'Active':'Inactive'} → {role} / {isActive?'Active':'Inactive'}.</p><p>Module access follows the staff role. Individual email sender grants and account secret grants remain separate and are checked again on use.</p><label className="block">Decision reason<textarea required minLength={10} maxLength={2000} className="block w-full rounded border p-2" value={accessReason} onChange={event=>setAccessReason(event.target.value)}/></label><label className="flex gap-2"><input type="checkbox" required checked={accessReviewed} onChange={event=>setAccessReviewed(event.target.checked)}/>I reviewed the affected capabilities for this person.</label></section>}
           <Input
             label="Full Name *"
             value={name}

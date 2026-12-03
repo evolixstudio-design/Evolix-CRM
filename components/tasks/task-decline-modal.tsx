@@ -43,7 +43,7 @@ export function TaskDeclineModal({
         </div>
 
         <p className="text-xs text-slate-600">
-          Decline task <strong className="text-slate-900">&ldquo;{taskTitle}&rdquo;</strong>. A reason is required so the creator understands why this assignment was declined.
+          Decline task <strong className="text-slate-900">&ldquo;{taskTitle}&rdquo;</strong>. The task creator receives the reason and must review reassignment; this does not silently assign someone else.
         </p>
 
         <div className="space-y-1.5">

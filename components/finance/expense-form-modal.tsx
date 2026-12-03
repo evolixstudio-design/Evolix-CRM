@@ -26,8 +26,9 @@ export function ExpenseFormModal({
   expense,
   isLoading = false,
 }: ExpenseFormModalProps) {
+  const [payerName,setPayerName]=React.useState(''),[reimbursementStatus,setReimbursementStatus]=React.useState('NOT_RECORDED');
   const isEditing = Boolean(expense);
-  const saving=React.useRef(false);
+  const saving=React.useRef(false);const submission=React.useRef<{identity:string;key:string}|null>(null);
   const [isSaving,setIsSaving]=React.useState(false);
 
   const [description, setDescription] = React.useState("");
@@ -70,7 +71,7 @@ export function ExpenseFormModal({
 
   React.useEffect(() => {
     if (expense) {
-      setDescription(expense.description || "");
+      setDescription(expense.description || '');setPayerName(expense.payerName||'');setReimbursementStatus(expense.reimbursementStatus||'NOT_RECORDED');
       setCategory(expense.category || "Software");
       setAmount(expense.amount !== undefined ? String(expense.amount) : "");
       setExpenseDate(expense.expenseDate ? new Date(expense.expenseDate).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}) : "");
@@ -80,7 +81,7 @@ export function ExpenseFormModal({
       setClientId(expense.clientId || "");
       setNotes(expense.notes || "");
     } else {
-      setDescription("");
+      setDescription('');setPayerName('');setReimbursementStatus('NOT_RECORDED');
       setCategory("Software");
       setAmount("");
       setExpenseDate(new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}));
@@ -140,7 +141,7 @@ export function ExpenseFormModal({
     e.preventDefault();
     if(saving.current)return;
     const payload = {
-      description,
+      description,payerName,reimbursementStatus,
       category,
       amount: parseFloat(amount),
       expenseDate: new Date(expenseDate).toISOString(),
@@ -172,7 +173,7 @@ export function ExpenseFormModal({
           : "Log an operational or project expense transaction."
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4 pb-6">
+      <form onSubmit={handleSubmit} className="space-y-4 pb-6"><section className="grid gap-3 rounded-xl border bg-stone-50 p-3 sm:grid-cols-2"><Input label="Paid by (actual payer, optional)" maxLength={200} value={payerName} onChange={event=>setPayerName(event.target.value)}/><label className="text-sm">Reimbursement status<select className="block w-full rounded border p-2" value={reimbursementStatus} onChange={event=>setReimbursementStatus(event.target.value)}>{['NOT_RECORDED','NOT_APPLICABLE','PENDING','REIMBURSED'].map(value=><option key={value} value={value}>{value.replaceAll('_',' ')}</option>)}</select></label><p className="text-xs sm:col-span-2">The signed-in person records this expense; that does not identify who paid it. Saving creates a ledger record and does not reimburse or transfer money.</p></section>
         <Input
           label="Expense Description *"
           placeholder="e.g. AWS Cloud Hosting / Figma Pro License"

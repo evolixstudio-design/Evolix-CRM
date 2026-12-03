@@ -60,6 +60,8 @@ export interface ProjectPhaseItem {
 }
 
 export interface ProjectItem {
+  acceptedQuotation?:{id:string;quotationNumber:string;revisionNumber:number}|null;
+  blocker?:string|null;nextDeadline?:string|null;
   id: string;
   clientId: string;
   client: ClientSummary;
@@ -99,6 +101,7 @@ export interface ProjectItem {
 }
 
 export interface ProjectFilterOptions {
+  atRisk?:boolean;
   view?: "summary";
   page?: number;
   limit?: number;

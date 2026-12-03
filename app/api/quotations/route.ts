@@ -18,6 +18,7 @@ export async function GET(req: Request) {
       status: (searchParams.get("status") as any) || undefined,
       leadId: searchParams.get("leadId") || undefined,
       clientId: searchParams.get("clientId") || undefined,
+      view: searchParams.get('view') || undefined,
     };
 
     const validation = quotationQuerySchema.safeParse(options);

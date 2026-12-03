@@ -39,6 +39,7 @@ export const siteQuerySchema = z.object({
   isInternalProduct: z.coerce.boolean().optional(),
   verificationStatus: z.nativeEnum(SiteVerificationStatus).optional(),
   healthStatus: z.nativeEnum(SiteHealthStatus).optional(),
+  needsAttention: z.enum(['true','false']).transform(value=>value==='true').optional(),
   clientId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   isArchived: z.coerce.boolean().optional().default(false),

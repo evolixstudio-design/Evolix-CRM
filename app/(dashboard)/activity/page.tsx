@@ -30,6 +30,7 @@ export default function GlobalActivityPage() {
   const [totalCount, setTotalCount] = React.useState(0);
   const [page, setPage] = React.useState(1);
   const [teamUsers, setTeamUsers] = React.useState<any[]>([]);
+  const [error,setError]=React.useState("");
   const [isLoading, setIsLoading] = React.useState(true);
 
   // Filters
@@ -71,7 +72,7 @@ export default function GlobalActivityPage() {
   };
 
   const fetchLogs = async () => {
-    setIsLoading(true);
+    setIsLoading(true);setError("");
     try {
       let query = `/api/activity?page=${page}&limit=25`;
       if (search) query += `&search=${encodeURIComponent(search)}`;
@@ -84,12 +85,13 @@ export default function GlobalActivityPage() {
 
       const res = await fetch(query);
       const json = await res.json();
+      if(!res.ok||!json.success)throw new Error(json.error?.message||"Could not load activity. Retry to refresh the evidence.");
       if (json.success && json.data) {
         setLogs(json.data.logs || []);
         setTotalCount(json.data.total || 0);
       }
     } catch (e) {
-      console.error(e);
+      setError(e instanceof Error?e.message:"Could not load activity.");
     } finally {
       setIsLoading(false);
     }
@@ -121,7 +123,7 @@ export default function GlobalActivityPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userRole, page, search, selectedUserFilter, actionFilter, entityTypeFilter, entityIdFilter, startDateFilter, endDateFilter]);
 
-  if (userRole === "INTERN") {
+  if (userRole && userRole !== "CO_FOUNDER") {
     return (
       <div className="space-y-6 p-6">
         <div className="flex flex-col items-center justify-center p-12 bg-white rounded-2xl border border-slate-100 shadow-sm text-center">
@@ -146,6 +148,7 @@ export default function GlobalActivityPage() {
 
   return (
     <div className="space-y-6 p-6">
+      {error&&<p role="alert" className="rounded-xl border border-rose-200 p-3 text-sm">{error} <Button variant="outline" onClick={()=>void fetchLogs()}>Retry activity</Button></p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-4 gap-4">
         <div>

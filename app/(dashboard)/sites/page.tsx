@@ -1,6 +1,7 @@
 "use client";
 import nextDynamic from "next/dynamic";
 
+import {readDomainEvidence} from '@/lib/workflows/site-evidence';
 import * as React from "react";
 import {useWorkspaceUser} from "@/components/layout/workspace-user";
 import {useRecordLink} from '@/components/ui/use-record-link';
@@ -48,6 +49,7 @@ export default function SitesPage() {
   const [typeFilter, setTypeFilter] = React.useState<string | undefined>();
   const [statusFilter, setStatusFilter] = React.useState<string | undefined>();
   const [healthFilter, setHealthFilter] = React.useState<string | undefined>();
+  const [needsAttention,setNeedsAttention]=React.useState(false);
 
   // Modals & Drawers
   const [isSiteModalOpen, setIsSiteModalOpen] = React.useState(false);
@@ -77,6 +79,7 @@ export default function SitesPage() {
       if (typeFilter) params.set("siteType", typeFilter);
       if (statusFilter) params.set("verificationStatus", statusFilter);
       if (healthFilter) params.set("healthStatus", healthFilter);
+      if (needsAttention) params.set('needsAttention','true');
       params.set("limit", "50");
 
       const res = await fetch(`/api/sites?${params.toString()}`);
@@ -91,7 +94,7 @@ export default function SitesPage() {
     } finally {
       setIsLoadingSites(false);
     }
-  }, [searchTerm, typeFilter, statusFilter, healthFilter]);
+  }, [searchTerm, typeFilter, statusFilter, healthFilter,needsAttention]);
 
   // Fetch domains list
   const fetchDomains = React.useCallback(async () => {
@@ -135,7 +138,7 @@ export default function SitesPage() {
     return { total, internal, totalEnvs, healthy };
   }, [sites]);
 
-  const handleCreateOrUpdateSite = async (formData: any) => {
+  const handleCreateOrUpdateSite = async (formData: any,addHosting=false) => {
     try {
       const url = editingSite ? `/api/sites/${editingSite.id}` : "/api/sites";
       const method = editingSite ? "PUT" : "POST";
@@ -151,11 +154,13 @@ export default function SitesPage() {
         throw new Error(err.error?.message || "Failed to save site");
       }
 
+      const saved=await res.json();if(!saved.success||!saved.data?.id)throw new Error("The save was not confirmed. Keep this form and retry.");
+      if(addHosting){setSelectedSite(saved.data);setTargetSiteIdForComponent(saved.data.id);setIsComponentModalOpen(true);}
       setIsSiteModalOpen(false);
       setEditingSite(null);
       await fetchSites();
     } catch (e: any) {
-      alert(e.message || "Failed to save site");
+      throw e;
     }
   };
 
@@ -199,6 +204,7 @@ export default function SitesPage() {
         throw new Error(err.error?.message || "Failed to add component");
       }
 
+      const saved=await res.json();if(!saved.success||!saved.data?.id)throw new Error("Hosting save was not confirmed. Review this form before retrying.");
       setIsComponentModalOpen(false);
       await fetchSites();
 
@@ -208,7 +214,7 @@ export default function SitesPage() {
         if (updated.data) setSelectedSite(updated.data);
       }
     } catch (e: any) {
-      alert(e.message || "Failed to register component");
+      throw e;
     }
   };
 
@@ -228,11 +234,12 @@ export default function SitesPage() {
         throw new Error(err.error?.message || "Failed to save domain");
       }
 
+      const saved=await res.json();if(!saved.success||!saved.data?.id)throw new Error("Domain save was not confirmed. Review this form before retrying.");
       setIsDomainModalOpen(false);
       setEditingDomain(null);
       await fetchDomains();
     } catch (e: any) {
-      alert(e.message || "Failed to register domain");
+      throw e;
     }
   };
 
@@ -333,6 +340,7 @@ export default function SitesPage() {
         />
       </div>
 
+      <Button variant={needsAttention?"primary":"outline"} size="sm" aria-pressed={needsAttention} onClick={()=>setNeedsAttention(v=>!v)}>Needs attention: health, account, owner or renewal</Button>
       {/* Tab 1: Sites & Products */}
 </details>
       {activeTab === "sites" && (
@@ -439,7 +447,7 @@ export default function SitesPage() {
                     {domains.map((dom) => (
                       <tr key={dom.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/60">
                         <td className="py-3.5 px-4 font-bold text-stone-900 dark:text-stone-100">
-                          {dom.domainName}
+                          {dom.domainName}<p className="mt-1 text-xs font-normal text-stone-500">Owner: {readDomainEvidence(dom.notes).renewalOwner||'Not recorded'} · Last registrar review: {readDomainEvidence(dom.notes).verifiedAt||'Unverified'}</p><p className="text-xs font-normal text-stone-500">Auto-renew: {readDomainEvidence(dom.notes).autoRenew.toLowerCase()} · Source: {readDomainEvidence(dom.notes).source||'Not recorded'}</p>
                         </td>
                         <td className="py-3.5 px-4 text-stone-600 dark:text-stone-400">
                           {dom.registrar} • {dom.dnsProvider}

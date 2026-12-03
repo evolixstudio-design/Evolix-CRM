@@ -30,7 +30,8 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8"><section className="space-y-2 rounded-xl border bg-stone-50 p-4 text-sm"><h2 className="font-semibold">Report scope and definitions</h2><p>Period: all-time active records, except metrics explicitly marked this month. Money: INR recorded receipts and expenses; no currency conversion is assumed.</p><p>Lead conversion = won leads / total leads. Task and project completion = completed / total records in their permitted scope. Cash profit = recorded receipts minus expenses.</p><nav className="flex flex-wrap gap-3"><a className="underline" href="/leads">Source leads</a><a className="underline" href="/projects">Source projects</a><a className="underline" href="/tasks">Source tasks</a><a className="underline" href="/finance">Source INR ledger</a></nav></section>
+      <details className="rounded-xl border p-4"><summary className="cursor-pointer font-medium">Numeric source breakdown</summary><table className="mt-3 w-full text-left text-sm"><thead><tr><th>Metric</th><th>State / source</th><th>Records</th></tr></thead><tbody>{([['Lead status',data.sales.byStatus],['Project status',data.projects.byStatus],['Task status',data.tasks.byStatus]] as const).flatMap(([group,values])=>Object.entries(values).map(([label,count])=><tr key={group+label}><td>{group}</td><td>{label.replaceAll('_',' ')}</td><td>{count}</td></tr>))}</tbody></table></details>
       {/* 1. FINANCIAL SUMMARY HIGHLIGHTS */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">

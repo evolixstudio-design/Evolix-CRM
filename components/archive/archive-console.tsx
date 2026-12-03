@@ -62,7 +62,7 @@ export function ArchiveConsole() {
       setToast({
         type: "success",
         title: "Record Restored",
-        message: `${restoreTarget.title} restored to active modules.`,
+        message: `${restoreTarget.title} restored to active modules. No related campaign was launched.`,
       });
       setRestoreTarget(null);
       setRestoreReason("");
@@ -216,7 +216,7 @@ export function ArchiveConsole() {
             onSubmit={handleRestoreConfirm}
             className="w-full max-w-md rounded-2xl bg-white dark:bg-stone-900 border border-[#ede8df] dark:border-stone-800 p-5 space-y-3 text-xs"
           >
-            <h3 className="text-sm font-bold">Restore Record: {restoreTarget.title}</h3>
+            <h3 className="text-sm font-bold">Restore Record: {restoreTarget.title}</h3><p className="mt-2 text-sm">Exact record: {restoreTarget.entityType} / {restoreTarget.entityId}. Restoring makes this record visible again; it does not automatically restore related archived records, send messages or launch a campaign. Conflicts must be resolved before retrying.</p>
             <p className="text-stone-500">
               Restoring re-activates this {restoreTarget.entityType.toLowerCase()} record in active operational views with an audit log entry.
             </p>

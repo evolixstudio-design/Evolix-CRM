@@ -85,7 +85,7 @@ export const credentialCreateSchema = z.object({
     .array(
       z.object({
         userId: z.string().uuid(),
-        role: z.string().default("VIEWER"),
+        role: z.enum(['VIEWER','OPERATOR']).default("VIEWER"),
         notes: z.string().optional().nullable().refine((value) => !containsRawSecret(value), "Access notes cannot contain secrets."),
       })
     )
@@ -112,6 +112,6 @@ export const credentialQuerySchema = z.object({
 export const credentialGrantAccessSchema = z.object({
   expiresAt:z.string().datetime().nullable().optional().refine(value=>!value||new Date(value)>new Date(),'Choose a future expiry.'),
   userId: z.string().uuid("Invalid user ID"),
-  role: z.string().default("VIEWER"),
+  role: z.enum(['VIEWER','OPERATOR']).default("VIEWER"),
   notes: z.string().optional().nullable().refine((value) => !containsRawSecret(value), "Access notes cannot contain secrets."),
 });

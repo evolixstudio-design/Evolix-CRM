@@ -44,6 +44,7 @@ export function TaskDetailsModal({
   onAddComment,
   onRefreshTask,
 }: TaskDetailsModalProps) {
+  const [actionError,setActionError]=React.useState('');
   const [commentText, setCommentText] = React.useState("");
   const [isPostingComment, setIsPostingComment] = React.useState(false);
   const [isDeclineModalOpen, setIsDeclineModalOpen] = React.useState(false);
@@ -55,25 +56,27 @@ export function TaskDetailsModal({
 
   const handleToggleSubtask = async (subtaskId: string, isCompleted: boolean) => {
     try {
-      await fetch(`/api/tasks/subtasks/${subtaskId}`, {
+      const response=await fetch(`/api/tasks/subtasks/${subtaskId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isCompleted }),
       });
+      if(!response.ok){const result=await response.json();throw new Error(result.error?.message||'Could not save subtask. Retry.');}setActionError('');
       if (onRefreshTask) onRefreshTask();
     } catch (e) {
-      console.error("Failed to toggle subtask", e);
+      setActionError(e instanceof Error?e.message:'Could not update subtask. Retry.');
     }
   };
 
   const handleDeleteSubtask = async (subtaskId: string) => {
     try {
-      await fetch(`/api/tasks/subtasks/${subtaskId}`, {
+      const response=await fetch(`/api/tasks/subtasks/${subtaskId}`, {
         method: "DELETE",
       });
+      if(!response.ok){const result=await response.json();throw new Error(result.error?.message||'Could not save subtask. Retry.');}setActionError('');
       if (onRefreshTask) onRefreshTask();
     } catch (e) {
-      console.error("Failed to delete subtask", e);
+      setActionError(e instanceof Error?e.message:'Could not delete subtask. Retry.');
     }
   };
 
@@ -82,15 +85,16 @@ export function TaskDetailsModal({
     if (!newSubtaskTitle.trim()) return;
     setIsAddingSubtask(true);
     try {
-      await fetch(`/api/tasks/${task.id}/subtasks`, {
+      const response=await fetch(`/api/tasks/${task.id}/subtasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: newSubtaskTitle.trim() }),
       });
+      if(!response.ok){const result=await response.json();throw new Error(result.error?.message||'Could not save subtask. Retry.');}setActionError('');
       setNewSubtaskTitle("");
       if (onRefreshTask) onRefreshTask();
     } catch (e) {
-      console.error("Failed to add subtask", e);
+      setActionError(e instanceof Error?e.message:'Could not add subtask. Retry.');
     } finally {
       setIsAddingSubtask(false);
     }
@@ -125,10 +129,15 @@ export function TaskDetailsModal({
     e.preventDefault();
     if (!commentText.trim()) return;
 
+    const submittedForm=e.currentTarget;
     setIsPostingComment(true);
     try {
       await onAddComment(task.id, commentText);
       setCommentText("");
+      submittedForm.dispatchEvent(new Event("evolix:form-saved",{bubbles:true}));
+      setActionError('');
+    } catch(error) {
+      setActionError(error instanceof Error?error.message:'Could not post the comment. Your draft is retained.');
     } finally {
       setIsPostingComment(false);
     }
@@ -223,6 +232,8 @@ export function TaskDetailsModal({
               </div>
             )}
 
+            {actionError&&<p role="alert" className="text-sm text-red-700">{actionError}</p>}
+            <p className="text-xs text-stone-600">Submit for review sends completed work to the internal reviewer; it does not record client approval. After accepting, mark Blocked and explain a handback in comments if reassignment is needed.</p>
             {/* Workflow Status Progression */}
             <div className="flex flex-wrap items-center gap-1.5 bg-[#faf8f5] p-2 rounded-2xl border border-[#ede8df] text-xs">
               <span className="text-[11px] font-bold text-stone-500 mr-2 uppercase tracking-wider">
@@ -254,7 +265,7 @@ export function TaskDetailsModal({
                 disabled={userRole !== "CO_FOUNDER" && !["ACCEPTED", "IN_PROGRESS", "BLOCKED", "WAITING_CLIENT"].includes(task.status)}
                 className="h-7 text-xs rounded-lg"
               >
-                Submitted
+                Submit for internal review
               </Button>
               {userRole === "CO_FOUNDER" && <Button
                 variant={task.status === "COMPLETED" ? "primary" : "ghost"}

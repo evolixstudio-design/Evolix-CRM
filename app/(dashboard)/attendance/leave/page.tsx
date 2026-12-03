@@ -27,7 +27,7 @@ export default function LeavePage() {
   const [form, setForm] = React.useState(emptyForm);
   const [data, setData] = React.useState<LeaveRequestList>({ records: [], total: 0, page: 1, totalPages: 1 });
   const [page, setPage] = React.useState(1);
-  const [status, setStatus] = React.useState("");
+  const [status, setStatus] = React.useState("PENDING");
   const [refresh, setRefresh] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
@@ -122,7 +122,7 @@ export default function LeavePage() {
     </section>
     {selected && <section aria-labelledby="leave-review-heading" className="rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:p-6">
       <h2 id="leave-review-heading" ref={reviewHeading} tabIndex={-1} className="text-lg font-semibold text-stone-900 focus:outline-none">{mode === "CANCEL_APPROVAL" ? "Cancel approved leave" : "Review leave request"}</h2>
-      <p className="mt-1 text-sm text-stone-700">{selected.user.name}: {formatDate(selected.startDate)} – {formatDate(selected.endDate)} · {selected.days} {selected.days === 1 ? "day" : "days"}</p>
+      <p className="mt-1 text-sm text-stone-700"><span className="block whitespace-pre-wrap">Private reason: {selected.reason||"No reason recorded"}</span>{selected.user.name}: {formatDate(selected.startDate)} – {formatDate(selected.endDate)} · {selected.days} {selected.days === 1 ? "day" : "days"}</p>
       <form onSubmit={submitReview} className="mt-4 space-y-4">
         <fieldset disabled={busy} className="space-y-4">
           <legend className="sr-only">Founder review</legend>
@@ -139,7 +139,7 @@ export default function LeavePage() {
       {loading ? <p role="status" className="text-sm text-stone-600">Loading leave requests…</p> : !data.records.length ? <p className="rounded-xl border border-dashed border-stone-300 p-6 text-sm text-stone-600">No requests match this view.</p> : <div className="space-y-3">{data.records.map(request => <article key={request.id} aria-label={`Leave request ${request.startDate}`} className="min-w-0 space-y-3 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-stone-900">{request.user.name}</h3><p className="text-sm text-stone-600">{formatDate(request.startDate)} – {formatDate(request.endDate)}</p></div><Badge variant={request.status === "APPROVED" ? "success" : request.status === "PENDING" ? "warning" : request.status === "REJECTED" ? "destructive" : "default"}>{request.status.charAt(0) + request.status.slice(1).toLowerCase()}</Badge></div>
         <p className="text-sm text-stone-700">{request.days} {request.days === 1 ? "day" : "days"} · {categories.find(category => category.value === request.type)?.label}</p>
-        <p className="whitespace-pre-wrap break-words text-sm text-stone-700">{request.reason || "No reason recorded."}</p>
+        <p className="text-xs text-stone-500">{request.reviewedAt?"Reviewed by "+(request.reviewedBy?.name||"a founder")+" · "+new Date(request.reviewedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"Awaiting founder review"}. Private reasons appear only in the review.</p>
         {request.reviewNotes && <div className="rounded-lg bg-stone-50 p-3"><h4 className="text-xs font-semibold text-stone-600">Review history</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm text-stone-700">{request.reviewNotes}</p></div>}
         <div className="flex flex-wrap gap-3">
           {request.userId === user?.id && request.status === "PENDING" && <Button type="button" variant="outline" disabled={busy} onClick={() => void mutate(request, {action:"CANCEL"})} className="min-h-[44px]">Cancel request</Button>}

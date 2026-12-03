@@ -55,7 +55,7 @@ export async function founderReportSummary():Promise<CoFounderReportsData>{
  'financials',jsonb_build_object(
    'revenue',(SELECT COALESCE(SUM(amount),0)::text FROM receipts),
    'expenses',(SELECT COALESCE(SUM(amount),0)::text FROM expenses WHERE NOT "isArchived" AND NOT "isReversed"),
-   'pendingPayments',(SELECT COALESCE(SUM(GREATEST(0,i."totalAmount"-COALESCE((SELECT SUM(amount) FROM receipts r WHERE r."invoiceId"=i.id),0))),0)::text FROM invoices i WHERE NOT i."isArchived" AND NOT i."isReversed" AND status IN ('SENT','OVERDUE','PARTIALLY_PAID')))
+   'pendingPayments',(SELECT COALESCE(SUM(GREATEST(0,i."totalAmount"-COALESCE((SELECT SUM(amount) FROM receipts r WHERE r."invoiceId"=i.id),0))),0)::text FROM invoices i WHERE i.currency='INR' AND NOT i."isArchived" AND NOT i."isReversed" AND status IN ('SENT','OVERDUE','PARTIALLY_PAID')))
  ) AS snapshot`;
  const revenue=new Prisma.Decimal(s.financials.revenue),expenses=new Prisma.Decimal(s.financials.expenses),profit=revenue.minus(expenses);
  return {

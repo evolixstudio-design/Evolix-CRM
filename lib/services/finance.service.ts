@@ -1,3 +1,4 @@
+import {readExpenseEvidence,expenseEvidenceNotes} from '@/lib/workflows/expense-evidence';
 import { prisma } from "@/lib/db/prisma";
 import {evidenceHash} from '@/lib/workflows/work-calendar';
 import {workflowActor,lockProjectWorkflow} from './project-workflow.service';
@@ -71,7 +72,7 @@ function formatExpense(expense: any): ExpenseItem {
     expenseDate: expense.expenseDate.toISOString(),
     vendor: expense.vendor,
     paymentMethod: expense.paymentMethod,
-    notes: expense.notes,
+    notes: readExpenseEvidence(expense.notes).notes,payerName:readExpenseEvidence(expense.notes).payerName,reimbursementStatus:readExpenseEvidence(expense.notes).reimbursementStatus,
     projectId: expense.projectId,
     project: expense.project
       ? {
@@ -213,6 +214,7 @@ export async function getPayments(
   const skip = (page - 1) * limit;
 
   const where: Prisma.PaymentWhereInput = { isArchived: false };
+  if(options.dateFrom||options.dateTo){if(options.dateFrom&&options.dateTo&&options.dateFrom>options.dateTo)throw AppError.badRequest('Start date must be before end date.');where.paymentDate={...(options.dateFrom?{gte:new Date(options.dateFrom+'T00:00:00+05:30')}:{}),...(options.dateTo?{lte:new Date(options.dateTo+'T23:59:59.999+05:30')}:{})};}
 
   if (options.search) {
     const q = options.search.trim();
@@ -477,6 +479,7 @@ export async function getExpenses(
   const skip = (page - 1) * limit;
 
   const where: Prisma.ExpenseWhereInput = { isArchived: false };
+  if(options.dateFrom||options.dateTo){if(options.dateFrom&&options.dateTo&&options.dateFrom>options.dateTo)throw AppError.badRequest('Start date must be before end date.');where.expenseDate={...(options.dateFrom?{gte:new Date(options.dateFrom+'T00:00:00+05:30')}:{}),...(options.dateTo?{lte:new Date(options.dateTo+'T23:59:59.999+05:30')}:{})};}
 
   if (options.search) {
     const q = options.search.trim();
@@ -581,17 +584,19 @@ async function expenseContext(tx:Prisma.TransactionClient,projectId:string|null|
  return {projectId:projectId||null,clientId:clientId||null};
 }
 export async function createExpense(user:AuthUser,data:unknown){
- const input=expenseCreateSchema.parse(data);
+ const input=expenseCreateSchema.parse(data);const {payerName,reimbursementStatus,requestKey,...stored}=input;
  const id=await prisma.$transaction(async tx=>{
-  await workflowActor(tx,user.id,true);const context=await expenseContext(tx,input.projectId,input.clientId);
-  const expense=await tx.expense.create({data:{...input,...context,amount:new Prisma.Decimal(input.amount),expenseDate:new Date(input.expenseDate),recordedById:user.id},select:{id:true}});
-  await tx.activityLog.create({data:{userId:user.id,action:ActivityAction.EXPENSE_CREATED,entityType:EntityType.EXPENSE,entityId:expense.id,metadata:{description:input.description,amount:input.amount}}});
+  await workflowActor(tx,user.id,true);
+  if(requestKey){await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'expense_'+user.id+'_'+requestKey}))`;const prior=await tx.activityLog.findFirst({where:{userId:user.id,entityType:'EXPENSE',metadata:{path:['requestKey'],equals:requestKey}},select:{entityId:true,metadata:true}});if(prior){if((prior.metadata as {requestHash?:string}).requestHash!==evidenceHash({...stored,payerName:payerName??'',reimbursementStatus:reimbursementStatus??'NOT_RECORDED'}))throw AppError.conflict('This expense retry has different details. Review the saved record.');return prior.entityId!;}}
+  const context=await expenseContext(tx,input.projectId,input.clientId);
+  const expense=await tx.expense.create({data:{...stored,...context,notes:expenseEvidenceNotes({notes:input.notes,payerName,reimbursementStatus}),amount:new Prisma.Decimal(input.amount),expenseDate:new Date(input.expenseDate),recordedById:user.id},select:{id:true}});
+  await tx.activityLog.create({data:{userId:user.id,action:ActivityAction.EXPENSE_CREATED,entityType:EntityType.EXPENSE,entityId:expense.id,metadata:{description:input.description,amount:input.amount,...(requestKey?{requestKey,requestHash:evidenceHash({...stored,payerName:payerName??'',reimbursementStatus:reimbursementStatus??'NOT_RECORDED'})}:{})}}});
   return expense.id;
  },{maxWait:10000,timeout:30000});
  return getExpenseById(user,id);
 }
 export async function updateExpense(user:AuthUser,expenseId:string,data:unknown){
- z.string().uuid().parse(expenseId);const input=expenseUpdateSchema.parse(data);
+ z.string().uuid().parse(expenseId);const input=expenseUpdateSchema.parse(data);const {payerName,reimbursementStatus,requestKey,...stored}=input;
  await prisma.$transaction(async tx=>{
   await workflowActor(tx,user.id,true);
   await tx.$queryRaw`SELECT id FROM expenses WHERE id=${expenseId}::uuid FOR UPDATE`;
@@ -600,7 +605,7 @@ export async function updateExpense(user:AuthUser,expenseId:string,data:unknown)
   if(existing.payrollPayslipId)throw AppError.conflict('Payroll expenses follow the locked payslip. Use an audited payroll adjustment.');
   if(existing.isArchived||existing.isReversed)throw AppError.conflict('Preserve archived and reversed expense history.');
   const context=await expenseContext(tx,input.projectId===undefined?existing.projectId:input.projectId,input.clientId===undefined?existing.clientId:input.clientId);
-  await tx.expense.update({where:{id:expenseId},data:{...input,...context,amount:input.amount===undefined?undefined:new Prisma.Decimal(input.amount),expenseDate:input.expenseDate===undefined?undefined:new Date(input.expenseDate)}});
+  await tx.expense.update({where:{id:expenseId},data:{...stored,...context,notes:expenseEvidenceNotes({notes:input.notes,payerName,reimbursementStatus},existing.notes),amount:input.amount===undefined?undefined:new Prisma.Decimal(input.amount),expenseDate:input.expenseDate===undefined?undefined:new Date(input.expenseDate)}});
   await tx.activityLog.create({data:{userId:user.id,action:ActivityAction.EXPENSE_UPDATED,entityType:EntityType.EXPENSE,entityId:expenseId,metadata:{changes:Object.keys(input)}}});
  },{maxWait:10000,timeout:30000});
  return getExpenseById(user,expenseId);

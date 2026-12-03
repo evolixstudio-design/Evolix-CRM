@@ -33,13 +33,13 @@ export function CredentialAccessModal({
 
   // Filter out interns (strict RBAC rule: Interns cannot access credentials)
   const eligibleMembers = React.useMemo(() => {
-    return teamMembers.filter((m) => m.role === "EMPLOYEE" || m.role === "CO_FOUNDER");
+    return teamMembers.filter((m) => m.role === "EMPLOYEE");
   }, [teamMembers]);
 
   const existingGrants = credential?.authorizedUsers || [];
 
   const handleGrant = async (e: React.FormEvent) => {
-    e.preventDefault();
+    e.preventDefault();const form=e.currentTarget;
     if (!selectedUserId) {
       setError("Please select a team member");
       return;
@@ -47,13 +47,15 @@ export function CredentialAccessModal({
 
     try {
       setError(null);
+      const target=eligibleMembers.find(member=>member.id===selectedUserId);
+      if(!window.confirm(`Account: ${credential.accountTitle}\nPerson: ${target?.name}\nAccess: ${role==='OPERATOR'?'Reveal/copy after password verification':'Metadata only; no secret reveal'}\nExpiry: ${expiresAt||'No expiry'}\nProject links do not grant access.`))return;
       await onGrantAccess(credential.id, {
         userId: selectedUserId,
         role,
         notes: notes.trim() || undefined,
         expiresAt:expiresAt?new Date(expiresAt).toISOString():null,
       });
-      setSelectedUserId("");
+      form.dispatchEvent(new Event('evolix:form-saved',{bubbles:true}));setSelectedUserId('');
       setNotes("");
     } catch (err: any) {
       setError(err?.message || "Failed to grant access");
@@ -165,7 +167,7 @@ export function CredentialAccessModal({
                 onChange={(e) => setRole(e.target.value)}
                 options={[
                   { value: "VIEWER", label: "Viewer (Read Vault Metadata)" },
-                  { value: "OPERATOR", label: "Operator (Deployment / Support)" },
+                  { value: "OPERATOR", label: "Operator (Reveal / Copy with password verification)" },
                 ]}
               />
             </div>

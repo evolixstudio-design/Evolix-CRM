@@ -100,6 +100,9 @@ export async function getQuotations(
   if (options.status) where.status = options.status;
   if (options.leadId) where.leadId = options.leadId;
   if (options.clientId) where.clientId = options.clientId;
+  if (options.view === 'DRAFT') where.status = 'DRAFT';
+  if (options.view === 'AWAITING_REPLY') where.status = {in: ['SENT','VIEWED']};
+  if (options.view === 'EXPIRING') {where.status={in:['SENT','VIEWED']};where.validUntil={gte:new Date(),lte:new Date(Date.now()+7*86400000)};}
 
   const [total, rawQuotations] = await Promise.all([
     prisma.quotation.count({ where }),

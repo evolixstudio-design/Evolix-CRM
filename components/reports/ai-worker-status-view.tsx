@@ -113,7 +113,7 @@ export function AiWorkerStatusView() {
               )}
             </div>
             <p className="text-xs text-stone-500 mt-0.5">
-              The local worker processes CRM jobs. Results require human review.
+              The local worker processes CRM jobs. Results require human review. Owner: a founder managing the local worker. If activity is missing, check that worker and its latest failure below before requesting another job.
             </p>
           </div>
         </div>

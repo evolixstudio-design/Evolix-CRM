@@ -20,7 +20,7 @@ export default function PublicHomePage() {
           </Link>
           <Link href="/login">
             <Button variant="outline" size="sm" className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white">
-              Evolix OS Login
+              Staff sign-in
             </Button>
           </Link>
         </nav>
@@ -68,6 +68,7 @@ export default function PublicHomePage() {
       </main>
 
       <footer className="border-t border-slate-800 py-8 text-center text-xs text-slate-500">
+        <p>Clients: open the private quotation, onboarding or delivery link supplied by your agency contact.</p>
         © {new Date().getFullYear()} Evolix. All rights reserved. | Public Website
       </footer>
     </div>

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
+import {workflowActor} from './project-workflow.service';
 import { AppError } from "@/lib/errors";
-import { requireCoFounder } from "@/lib/permissions";
 import { AuthUser } from "@/types";
 import {
   ActivityLogItem,
@@ -68,8 +68,10 @@ export async function getGlobalActivityLogs(
   user: AuthUser,
   options: ActivityLogFilterOptions
 ): Promise<PaginatedActivityLogsResponse> {
-  await requireCoFounder(user);
-
+  await workflowActor(prisma,user.id,true);
+  return queryActivityLogs(options);
+}
+async function queryActivityLogs(options:ActivityLogFilterOptions):Promise<PaginatedActivityLogsResponse>{
   const page = options.page || 1;
   const limit = options.limit || 25;
   const skip = (page - 1) * limit;
@@ -84,11 +86,10 @@ export async function getGlobalActivityLogs(
   if (options.startDate || options.endDate) {
     where.createdAt = {};
     if (options.startDate) {
-      where.createdAt.gte = new Date(options.startDate);
+      where.createdAt.gte = new Date(options.startDate+"T00:00:00+05:30");
     }
     if (options.endDate) {
-      const end = new Date(options.endDate);
-      end.setHours(23, 59, 59, 999);
+      const end = new Date(options.endDate+"T23:59:59.999+05:30");
       where.createdAt.lte = end;
     }
   }
@@ -134,15 +135,12 @@ export async function getUserActivityLogs(
   targetUserId: string,
   options: ActivityLogFilterOptions
 ): Promise<PaginatedActivityLogsResponse> {
-  // Interns can access ONLY their own logs
-  if (user.role === "INTERN" && targetUserId !== user.id) {
-    throw AppError.forbidden("Access restricted. Interns can view only their own activity logs.");
+  const current=await workflowActor(prisma,user.id);
+  if (current.role !== "CO_FOUNDER" && targetUserId !== current.id) {
+    throw AppError.forbidden("Staff can view only their own activity logs.");
   }
 
-  return getGlobalActivityLogs(
-    user.role === "CO_FOUNDER" ? user : { ...user, role: "CO_FOUNDER" },
-    { ...options, userId: targetUserId }
-  );
+  return queryActivityLogs({...options,userId:targetUserId});
 }
 
 export const getActivityLogs = getGlobalActivityLogs;

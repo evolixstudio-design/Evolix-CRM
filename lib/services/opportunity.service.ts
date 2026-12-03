@@ -1,3 +1,4 @@
+import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import {workflowActor,activateQuotation,lockProjectWorkflow,freezeQuotation} from "./project-workflow.service";
 import {z} from "zod";
 import {opportunityCreateSchema,opportunityClassificationSchema} from '@/lib/validation/opportunity';
@@ -503,6 +504,7 @@ export async function convertOpportunity(
     if (opp.classification === OpportunityClassification.RECURRING_SERVICE) {
       const accepted=await tx.quotation.findFirst({where:{opportunityId,status:'ACCEPTED',isArchived:false},orderBy:{revisionNumber:'desc'}});
       if(!accepted)throw AppError.conflict('Accept the retainer quotation before activating recurring work.');
+      await lockQuotationRevision(tx,accepted);await assertCurrentQuotationRevision(tx,accepted);
       if (!opp.clientId) {
         throw new Error("Convert the parent lead to a Client before creating an active recurring contract.");
       }

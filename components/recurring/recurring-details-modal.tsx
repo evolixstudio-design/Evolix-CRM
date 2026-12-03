@@ -21,6 +21,7 @@ export function RecurringDetailsModal({
   contract,
   onRefresh,
 }: RecurringDetailsModalProps) {
+  const [error,setError]=React.useState('');
   const [isGenerating, setIsGenerating] = React.useState(false);
 
   if (!contract) return null;
@@ -32,11 +33,12 @@ export function RecurringDetailsModal({
         method: "POST",
       });
       const json = await res.json();
+      if(!res.ok||!json.success)throw Error(json.error?.message||'Could not prepare invoice drafts. Retry safely.');
       if (res.ok && json.success) {
         await onRefresh();
       }
     } catch (err) {
-      console.error(err);
+      setError(err instanceof Error?err.message:'Could not prepare invoices. Retry.');
     } finally {
       setIsGenerating(false);
     }
@@ -57,7 +59,7 @@ export function RecurringDetailsModal({
 
   const getPeriodStatusBadge = (status: string, invoiceNumber?: string | null) => {
     if (invoiceNumber || status === "INVOICED" || status === "PAID") {
-      return <Badge variant="success">Invoiced #{invoiceNumber || "Generated"}</Badge>;
+      return <Badge variant="success">Invoice linked #{invoiceNumber || "Recorded"}</Badge>;
     }
     if (status === "OVERDUE") {
       return <Badge variant="destructive">Overdue</Badge>;
@@ -67,7 +69,7 @@ export function RecurringDetailsModal({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} className="max-w-4xl">
-      <div className="space-y-5">
+      <div className="space-y-5">{error&&<p role="alert" className="text-sm text-red-700">{error}</p>}<p className="rounded border bg-amber-50 p-3 text-sm">A scheduled billing period prepares an invoice draft. Draft creation, issuing and confirmed payment are separate actions.</p>
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-3">
           <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import {readDomainEvidence,saveDomainEvidence} from '@/lib/workflows/site-evidence';
 import * as React from "react";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
@@ -25,13 +26,16 @@ export function DomainFormModal({
   isLoading = false,
 }: DomainFormModalProps) {
   const isEditing = Boolean(initialData);
+  const [saveError,setSaveError]=React.useState(""),[saving,setSaving]=React.useState(false);
+  React.useEffect(()=>{if(!isOpen)setSaveError("")},[isOpen]);
 
   const [domainName, setDomainName] = React.useState("");
   const [registrar, setRegistrar] = React.useState("");
   const [dnsProvider, setDnsProvider] = React.useState("");
   const [renewalResponsibility, setRenewalResponsibility] =
     React.useState<RenewalResponsibility>(RenewalResponsibility.EVOLIX_AGENCY);
-  const [autoRenew, setAutoRenew] = React.useState(true);
+  const [autoRenew, setAutoRenew] = React.useState('UNKNOWN');
+  const [sslExpiresAt,setSslExpiresAt]=React.useState(''),[renewalOwner,setRenewalOwner]=React.useState(''),[source,setSource]=React.useState(''),[verifiedAt,setVerifiedAt]=React.useState('');
   const [sslStatus, setSslStatus] = React.useState<SslStatus>(SslStatus.UNVERIFIED);
   const [expiresAt, setExpiresAt] = React.useState("");
   const [selectedSiteIds, setSelectedSiteIds] = React.useState<string[]>([]);
@@ -45,7 +49,7 @@ export function DomainFormModal({
       setRenewalResponsibility(
         initialData.renewalResponsibility || RenewalResponsibility.EVOLIX_AGENCY
       );
-      setAutoRenew(Boolean(initialData.autoRenew));
+      const evidence=readDomainEvidence(initialData.notes);setAutoRenew(evidence.autoRenew);setRenewalOwner(evidence.renewalOwner);setSource(evidence.source);setVerifiedAt(evidence.verifiedAt);setSslExpiresAt(initialData.sslExpiresAt?.slice(0,10)||'');
       setSslStatus(initialData.sslStatus || SslStatus.UNVERIFIED);
       setExpiresAt(
         initialData.expiresAt ? initialData.expiresAt.substring(0, 10) : ""
@@ -53,13 +57,13 @@ export function DomainFormModal({
       setSelectedSiteIds(
         initialData.siteLinks?.map((s: any) => s.siteId) || []
       );
-      setNotes(initialData.notes || "");
+      setNotes(readDomainEvidence(initialData.notes).notes);
     } else {
       setDomainName("");
       setRegistrar("");
       setDnsProvider("");
       setRenewalResponsibility(RenewalResponsibility.EVOLIX_AGENCY);
-      setAutoRenew(true);
+      setAutoRenew('UNKNOWN');setRenewalOwner('');setSource('');setVerifiedAt('');setSslExpiresAt('');
       setSslStatus(SslStatus.UNVERIFIED);
       setExpiresAt("");
       setSelectedSiteIds([]);
@@ -75,14 +79,16 @@ export function DomainFormModal({
       registrar: registrar.trim(),
       dnsProvider: dnsProvider.trim(),
       renewalResponsibility,
-      autoRenew,
+      autoRenew:autoRenew==='ENABLED',
+      sslExpiresAt:sslExpiresAt?new Date(sslExpiresAt+'T00:00:00Z').toISOString():null,
       sslStatus,
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-      notes: notes.trim() || null,
+      notes:saveDomainEvidence({kind:'EVOLIX_DOMAIN_EVIDENCE_V1',notes:notes.trim(),autoRenew:autoRenew as 'UNKNOWN'|'ENABLED'|'DISABLED',renewalOwner,source,verifiedAt}),
       siteIds: selectedSiteIds,
     };
 
-    await onSubmit(payload);
+    setSaveError("");setSaving(true);
+    try {await onSubmit(payload);} catch(error) {setSaveError(error instanceof Error?error.message:"The save was not confirmed. Your input is retained; retry this form.")} finally {setSaving(false)}
   };
 
   const toggleSite = (siteId: string) => {
@@ -102,6 +108,7 @@ export function DomainFormModal({
       className="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        {saveError&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError} Your input is retained. Review the fields and retry Save.</p>}
         <div>
           <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
             Domain Name *
@@ -181,7 +188,7 @@ export function DomainFormModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-              Expiration Date
+              Domain expiry
             </label>
             <Input
               type="date"
@@ -190,18 +197,9 @@ export function DomainFormModal({
             />
           </div>
 
-          <div className="flex items-center pt-6">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-stone-700 dark:text-stone-300">
-              <input
-                type="checkbox"
-                checked={autoRenew}
-                onChange={(e) => setAutoRenew(e.target.checked)}
-                className="rounded text-[#ea580c] focus:ring-[#ea580c]"
-              />
-              <span>Auto-Renew Enabled at Registrar</span>
-            </label>
-          </div>
+          <label className="text-xs font-medium">Recorded auto-renew setting<select aria-label="Recorded auto-renew setting" className="block w-full rounded border p-2" value={autoRenew} onChange={e=>setAutoRenew(e.target.value)}><option value="UNKNOWN">Unknown — not checked</option><option value="ENABLED">Recorded enabled</option><option value="DISABLED">Recorded disabled</option></select></label>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-medium">SSL certificate expiry<Input aria-label="SSL certificate expiry" type="date" value={sslExpiresAt} onChange={e=>setSslExpiresAt(e.target.value)}/></label><label className="text-xs font-medium">Renewal owner<Input value={renewalOwner} onChange={e=>setRenewalOwner(e.target.value)} maxLength={200}/></label><label className="text-xs font-medium">Verification source<Input value={source} onChange={e=>setSource(e.target.value)} maxLength={1000}/></label><label className="text-xs font-medium">Last registrar verification<Input type="date" value={verifiedAt} onChange={e=>setVerifiedAt(e.target.value)}/></label></div><p className="text-xs text-stone-600">A recorded renewal date or enabled setting is not confirmation that renewal was paid. Keep source and review date with the record.</p>
 
         {/* Link to Sites */}
         {sites.length > 0 && (
@@ -242,13 +240,13 @@ export function DomainFormModal({
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading||saving}>
             Cancel
           </Button>
           <Button
             type="submit"
             className="bg-[#ea580c] hover:bg-[#c2410c] text-white"
-            disabled={isLoading}
+            disabled={isLoading||saving}
           >
             {isLoading ? "Saving..." : isEditing ? "Update Domain" : "Register Domain"}
           </Button>

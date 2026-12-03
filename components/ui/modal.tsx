@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useFormExit} from './use-form-exit';
 import {useDialogFocus} from "./use-dialog-focus";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,8 @@ export function Modal({
   children,
   className,
 }: ModalProps) {
-  const dialog=useDialogFocus(isOpen,onClose);
+  const exit=useFormExit(isOpen,onClose);
+  const dialog=useDialogFocus(isOpen,exit.requestClose);
   const titleId=React.useId(),descriptionId=React.useId();
 
   if (!isOpen) return null;
@@ -30,11 +32,12 @@ export function Modal({
   return (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) exit.requestClose();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-sm p-4 overflow-y-auto"
     >
       <div
+        onChangeCapture={exit.track}
         ref={dialog}
         role="dialog"
         aria-modal="true"
@@ -57,7 +60,7 @@ export function Modal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={exit.requestClose}
             className="w-11 h-11 rounded-full flex items-center justify-center text-stone-400 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
             title="Close"
           >
@@ -69,6 +72,7 @@ export function Modal({
         {/* Scrollable Modal Content */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6">{children}</div>
       </div>
+      {exit.dialog}
     </div>
   );
 }

@@ -1,8 +1,10 @@
+import {workflowActor} from './project-workflow.service';
 import { prisma } from "@/lib/db/prisma";
 import { AuthUser } from "@/types";
 import { NotificationType, EntityType } from "@prisma/client";
 
 export interface NotificationItem {
+  ownerName?:string|null;dueAt?:string|null;
   id: string;
   userId: string;
   type: NotificationType;
@@ -24,6 +26,7 @@ export interface UserNotificationsResponse {
   * Fetch user notifications sorted by newest first
   */
 export async function getUserNotifications(user: AuthUser): Promise<UserNotificationsResponse> {
+  const actor=await prisma.$transaction(tx=>workflowActor(tx,user.id));
   const [unreadCount, rawNotifications] = await Promise.all([
     prisma.notification.count({
       where: { userId: user.id, isRead: false },
@@ -35,8 +38,9 @@ export async function getUserNotifications(user: AuthUser): Promise<UserNotifica
     }),
   ]);
 
+  const tasks=await prisma.task.findMany({where:{id:{in:rawNotifications.filter(item=>item.entityType==='TASK'&&item.entityId).map(item=>item.entityId!)},isArchived:false,...(actor.role==='CO_FOUNDER'?{}:{OR:[{assignedToId:actor.id},{assignedInternId:actor.id},{createdById:actor.id}]})},select:{id:true,dueDate:true,assignedTo:{select:{name:true}}}});
   const notifications: NotificationItem[] = rawNotifications.map((n) => ({
-    id: n.id,
+    id: n.id,ownerName:tasks.find(task=>task.id===n.entityId)?.assignedTo?.name||null,dueAt:tasks.find(task=>task.id===n.entityId)?.dueDate?.toISOString()||null,
     userId: n.userId,
     type: n.type,
     title: n.title,

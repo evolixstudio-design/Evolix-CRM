@@ -1,7 +1,7 @@
 import { patchSchema } from "./patch";
 import { z } from "zod";
 
-export const recurringContractCreateSchema = z.object({
+const recurringContractFieldsSchema = z.object({
   title: z.string().min(1, "Contract title is required"),
   clientId: z.string().uuid("Valid Client ID is required"),
   projectId: z.string().uuid().optional().nullable(),
@@ -14,7 +14,8 @@ export const recurringContractCreateSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
-export const recurringContractUpdateSchema = patchSchema(recurringContractCreateSchema.extend({
+export const recurringContractCreateSchema=z.object({quotationId:z.string().uuid('Select the accepted recurring quotation.'),clientId:z.string().uuid()}).strict();
+export const recurringContractUpdateSchema = patchSchema(recurringContractFieldsSchema.extend({
   status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]).optional(),
 }));
 

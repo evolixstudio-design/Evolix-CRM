@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useFormExit} from './use-form-exit';
 import {useDialogFocus} from "./use-dialog-focus";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,13 +25,15 @@ export function Drawer({
   side = "right",
   className,
 }: DrawerProps) {
-  const dialog=useDialogFocus(isOpen,onClose);
+  const exit=useFormExit(isOpen,onClose);
+  const dialog=useDialogFocus(isOpen,exit.requestClose);
   const titleId=React.useId(),descriptionId=React.useId();
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-stone-950/40 backdrop-blur-sm">
       <div
+        onChangeCapture={exit.track}
         ref={dialog} role="dialog" aria-modal="true" aria-labelledby={title?titleId:undefined} aria-label={title?undefined:"Details"} aria-describedby={description?descriptionId:undefined} tabIndex={-1}
         className={cn(
           "fixed inset-y-0 flex max-w-full bg-white dark:bg-[#171412] shadow-2xl border-[#ede8df] dark:border-stone-800 transition-transform duration-300 ease-in-out",
@@ -47,7 +50,7 @@ export function Drawer({
                 {description && <p id={descriptionId} className="text-xs text-stone-500 dark:text-stone-400 font-medium">{description}</p>}
               </div>
               <button
-                onClick={onClose}
+                onClick={exit.requestClose}
                 type="button"
                 className="w-11 h-11 rounded-full flex items-center justify-center text-stone-400 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
                 aria-label="Close Drawer"
@@ -61,6 +64,7 @@ export function Drawer({
           </div>
         </div>
       </div>
+      {exit.dialog}
     </div>
   );
 }

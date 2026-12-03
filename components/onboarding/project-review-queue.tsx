@@ -1,0 +1,8 @@
+'use client';
+import * as React from 'react';
+import Link from 'next/link';
+export function ProjectReviewQueue(){
+ const [rows,setRows]=React.useState<{id:string;name:string;owner:string|null;received:boolean;verified:number;required:number}[]>([]),[error,setError]=React.useState(''),[retry,setRetry]=React.useState(0);
+ React.useEffect(()=>{const controller=new AbortController();fetch('/api/onboarding/project-reviews',{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error?.message||'Could not load project onboarding review.');setRows(result.data);setError('')}).catch(error=>{if(!controller.signal.aborted)setError(error.message)});return()=>controller.abort()},[retry]);
+ return <section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-semibold">Project submissions and owner verification</h2><p className="text-sm text-stone-600">A received brief is separate from verified essentials. Review each project before starting delivery. Latest 50 active projects.</p>{error&&<p role="alert">{error} <button className="underline" onClick={()=>setRetry(value=>value+1)}>Retry</button></p>}<ul className="space-y-2">{rows.map(row=><li key={row.id} className="rounded border p-3 text-sm"><Link className="font-medium underline" href={'/projects?projectId='+row.id}>{row.name}</Link><p>{row.received?'Submission received':'Awaiting client submission'} · Verified essentials: {row.verified}/{row.required} · Owner: {row.owner||'Assign owner'}</p><p>{row.verified<row.required?'Owner review remains open.':'Required information verified; advance and delivery gates are checked separately.'}</p></li>)}</ul></section>;
+}

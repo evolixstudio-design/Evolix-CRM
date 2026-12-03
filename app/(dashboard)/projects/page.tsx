@@ -40,6 +40,7 @@ export default function ProjectsPage() {
   const [selectedProjectDetails, setSelectedProjectDetails] = React.useState<ProjectItem | null>(null);
 
   // Filters state
+  const [atRisk,setAtRisk]=React.useState(false);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
   const [priorityFilter, setPriorityFilter] = React.useState("");
@@ -52,7 +53,8 @@ export default function ProjectsPage() {
       const params = new URLSearchParams();
       params.set("page", String(page));
       params.set("limit", "10");
-      if (search) params.set("search", search);
+      if (search) params.set('search', search);
+      if(atRisk)params.set('atRisk','true');
       if (statusFilter) params.set("status", statusFilter);
       if (priorityFilter) params.set("priority", priorityFilter);
       if (serviceTypeFilter) params.set("serviceType", serviceTypeFilter);
@@ -74,7 +76,7 @@ export default function ProjectsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, search, statusFilter, priorityFilter, serviceTypeFilter]);
+  }, [page, search, statusFilter, priorityFilter, serviceTypeFilter,atRisk]);
 
 
 
@@ -112,9 +114,17 @@ export default function ProjectsPage() {
     setIsFormOpen(true);
   };
 
-  const handleEditOpen = (project: ProjectItem) => {
-    setEditingProject(project);
-    setIsFormOpen(true);
+  const handleEditOpen = async (project: ProjectItem) => {
+    setIsLoading(true);
+    try {
+      const response=await fetch(`/api/projects/${project.id}`,{cache:'no-store'});
+      const result=await response.json();
+      if(!response.ok||!result.success)throw new Error(result.error?.message||'Could not load this project for editing. Retry from the project row.');
+      setEditingProject(result.data);
+      setIsFormOpen(true);
+    } catch(error) {
+      setToast({type:'error',title:'Project not loaded',message:error instanceof Error?error.message:'Retry loading the project before editing.'});
+    } finally {setIsLoading(false);}
   };
 
   const handleViewDetails = async (project: ProjectItem) => {
@@ -259,6 +269,7 @@ export default function ProjectsPage() {
       </div>
 
       {/* Filters Bar */}
+      <Button size="sm" variant={atRisk?"primary":"outline"} aria-pressed={atRisk} onClick={()=>{setAtRisk(value=>!value);setPage(1)}}>At risk: overdue, delayed or missing owner</Button>
       <ProjectFilterBar
         search={search}
         onSearchChange={setSearch}

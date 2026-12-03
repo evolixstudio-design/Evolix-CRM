@@ -78,7 +78,7 @@ export function ProjectListTable({
                 </button>
                 <p className="text-xs text-stone-500 font-medium flex items-center mt-0.5">
                   <Building className="h-3 w-3 mr-1 text-stone-400" />
-                  {project.client.name}
+                  {project.client.name}</p><p className="mt-1 text-xs text-amber-900">{project.blocker||'No recorded onboarding blocker'} · Owner: {project.owner?.name||'Unassigned'}{project.nextDeadline&&' · Next deadline: '+new Date(project.nextDeadline).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})}
                 </p>
               </div>
             </TableCell>

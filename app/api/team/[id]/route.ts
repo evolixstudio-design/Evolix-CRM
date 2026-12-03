@@ -1,3 +1,5 @@
+import {assertSameOrigin} from '@/lib/http/same-origin';
+import {readBoundedJson} from '@/lib/http/read-bounded-json';
 import { NextResponse } from "next/server";
 import { requireCoFounder } from "@/lib/permissions";
 import { getTeamMemberById, updateTeamMemberInfo } from "@/lib/services/team.service";
@@ -29,7 +31,7 @@ export async function PATCH(
 ) {
   try {
     const user = await requireCoFounder();
-    const body = await req.json();
+    assertSameOrigin(req);const body = await readBoundedJson(req,10000);
     const validation = teamMemberUpdateSchema.safeParse(body);
 
     if (!validation.success) {

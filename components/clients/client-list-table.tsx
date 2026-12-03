@@ -69,6 +69,7 @@ export function ClientListTable({
                 >
                   {client.name}
                 </button>
+                {userRole==='CO_FOUNDER'&&<button className="block text-xs text-stone-600 underline" onClick={()=>onViewProfile(client)}>{client.openRequestCount??0} open requests · review business</button>}
                 {client.companyName && (
                   <p className="text-xs text-stone-500 font-medium flex items-center mt-0.5">
                     <Building className="h-3 w-3 mr-1 text-stone-400" />

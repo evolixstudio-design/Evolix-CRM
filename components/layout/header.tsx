@@ -24,6 +24,7 @@ import {notificationHref} from '@/lib/navigation/record-links';
 import {toggleTheme as toggleApplicationTheme} from '@/lib/utils/theme';
 
 export interface NotificationData {
+  ownerName?:string|null;dueAt?:string|null;
   id: string;
   type: string;
   title: string;
@@ -52,8 +53,10 @@ export function Header({
 }: HeaderProps) {
   const router = useRouter();
   const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
+  const [notificationFilter,setNotificationFilter]=React.useState('ALL');
   const [isNotificationsOpen, setIsNotificationsOpen] = React.useState(false);
   const [notifications, setNotifications] = React.useState<NotificationData[]>([]);
+  const visibleNotifications=notifications.filter(n=>notificationFilter==='ALL'||notificationFilter==='ASSIGNED'&&['TASK_ASSIGNED','TASK_DUE','TASK_OVERDUE','CLIENT_ASSIGNED','PROJECT_ASSIGNED'].includes(n.type)||notificationFilter==='APPROVAL'&&['TASK_SUBMITTED','TASK_DECLINED','CHANGE_REQUEST_CREATED'].includes(n.type)||notificationFilter==='SYSTEM'&&!['TASK_ASSIGNED','TASK_DUE','TASK_OVERDUE','CLIENT_ASSIGNED','PROJECT_ASSIGNED','TASK_SUBMITTED','TASK_DECLINED','CHANGE_REQUEST_CREATED'].includes(n.type));
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
   const [isLoadingNotifications, setIsLoadingNotifications] = React.useState(false);
   const [notificationError,setNotificationError]=React.useState<string|null>(null);
@@ -360,9 +363,10 @@ export function Header({
                 </div>
               </div>
 
+              <nav aria-label="Notification categories" className="my-2 flex flex-wrap gap-1">{[['ALL','All'],['ASSIGNED','Assigned to me'],['APPROVAL','Approvals'],['SYSTEM','System notices']].map(([value,label])=><button key={value} type="button" aria-pressed={notificationFilter===value} onClick={()=>setNotificationFilter(value)} className={'rounded-lg border px-2 py-1 text-xs '+(notificationFilter===value?'bg-stone-100 text-stone-900':'text-stone-600')}>{label}</button>)}</nav>
               {notificationError&&<p role="alert" className="text-sm text-red-700">{notificationError} <button type="button" className="min-h-11 underline" onClick={()=>fetchNotifications(true)}>Retry notifications</button></p>}
               <div className="mt-2 max-h-80 overflow-y-auto space-y-1.5 pr-1">
-                {isLoadingNotifications && notifications.length === 0 ? (
+                {isLoadingNotifications && visibleNotifications.length === 0 ? (
                   <p className="py-6 text-center text-xs text-stone-400">Loading notifications...</p>
                 ) : notifications.length === 0 ? (
                   <div className="py-8 text-center">
@@ -375,7 +379,7 @@ export function Header({
                     </p>
                   </div>
                 ) : (
-                  notifications.map((n) => (
+                  visibleNotifications.map((n) => (
                     <button
                       type="button"
                       key={n.id}
@@ -403,6 +407,7 @@ export function Header({
                         <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5 leading-snug line-clamp-2">
                           {n.message}
                         </p>
+                        <p className="mt-1 text-[10px] text-stone-500">{n.isRead?'Read':'Unread'}{n.ownerName?' · Owner: '+n.ownerName:''}{n.dueAt?' · Due '+new Date(n.dueAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}</p>
                         {n.entityType === "ATTENDANCE" && n.entityId && (
                           <span className="inline-block text-[10px] font-bold text-[#c2410c] dark:text-orange-400 mt-1">
                             Open Audit Trail →

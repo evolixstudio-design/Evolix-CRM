@@ -407,6 +407,7 @@ export function CreateLeadModal({
             </div>
           </div>
 
+          <p className="text-xs text-stone-600">Enter a valid email address or phone number. The lead owner handles sales follow-up; project ownership is assigned separately after conversion.</p>
           <label className="block font-semibold text-stone-700 dark:text-stone-300">Email address
             <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 bg-white p-2 text-sm dark:border-stone-700 dark:bg-stone-900" />
           </label>
@@ -464,7 +465,7 @@ export function CreateLeadModal({
             </div>
 
             <div>
-              <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">Assigned Owner</label>
+              <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">Lead owner</label>
               <select
                 value={assignedToId}
                 onChange={(e) => setAssignedToId(e.target.value)}

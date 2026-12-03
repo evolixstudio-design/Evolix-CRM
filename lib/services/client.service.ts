@@ -1,3 +1,6 @@
+import {workflowActor} from './project-workflow.service';
+import {clientCreateSchema} from '@/lib/validation/client';
+import {normalizePhone} from '@/lib/utils/phone';
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { requireClientAccess } from "@/lib/permissions";
@@ -48,6 +51,7 @@ export async function getClients(user:AuthUser,options:ClientFilterOptions):Prom
  SELECT (SELECT COUNT(*)::integer FROM filtered) total,
  (SELECT COALESCE(jsonb_agg(item ORDER BY "createdAt" DESC,id),'[]'::jsonb) FROM (
    SELECT c.id,c."createdAt",jsonb_build_object(
+     'openRequestCount',CASE WHEN ${founder} THEN (SELECT COUNT(*) FROM opportunities req WHERE req."clientId"=c.id AND NOT req."isArchived" AND req.status::text IN ('NEW','REQUIREMENTS','QUOTATION_REQUIRED','QUOTATION_SENT','NEGOTIATION','APPROVED')) ELSE NULL END,
      'id',c.id,'name',c.name,'companyName',c."companyName",'email',c.email,'phone',c.phone,'whatsapp',c.whatsapp,
      'address',c.address,'website',c.website,'industry',c.industry,'status',c.status,'source',c.source,
      'assignedToId',c."assignedToId",'assignedInternId',c."assignedInternId",'convertedFromLeadId',c."convertedFromLeadId",'notes',c.notes,
@@ -218,14 +222,22 @@ export async function getClientById(user: AuthUser, clientId: string): Promise<C
 /**
  * Create a new Client and automatically initialize associated Onboarding record
  */
+async function resolveBusinessContact(tx:Prisma.TransactionClient,data:{contactId?:string|null;newContactName?:string;email?:string|null;phone?:string|null}){
+ if(data.contactId){const contact=await tx.contact.findUnique({where:{id:data.contactId},select:{id:true}});if(!contact)throw AppError.notFound('Selected contact is unavailable.');return contact.id;}
+ if(!data.newContactName)return null;
+ const contact=await tx.contact.create({data:{name:data.newContactName,email:data.email||null,normalizedEmail:data.email?.trim().toLowerCase()||null,phone:data.phone||null,normalizedPhone:data.phone?normalizePhone(data.phone).e164:null}});return contact.id;
+}
+
 export async function createClient(user: AuthUser, data: any) {
+  data=clientCreateSchema.parse(data);
   if (user.role !== "CO_FOUNDER") {
     throw AppError.forbidden("Only Co-Founders can create new client accounts.");
   }
 
-  const client = await prisma.client.create({
+  const client=await prisma.$transaction(async tx=>{await workflowActor(tx,user.id,true);const contactId=await resolveBusinessContact(tx,data);
+  const client = await tx.client.create({
     data: {
-      name: data.name,
+      name: data.name,...(contactId?{contactLinks:{create:{contactId,isPrimary:true}}}:{}),
       companyName: data.companyName || null,
       email: data.email || null,
       phone: data.phone || null,
@@ -248,7 +260,7 @@ export async function createClient(user: AuthUser, data: any) {
     select: { id: true },
   });
 
-  await prisma.activityLog.create({
+  await tx.activityLog.create({
     data: {
       userId: user.id,
       action: ActivityAction.CLIENT_CREATED,
@@ -257,6 +269,8 @@ export async function createClient(user: AuthUser, data: any) {
       metadata: { name: data.name, companyName: data.companyName },
     },
   });
+
+ return client;});
 
   return getClientById(user, client.id);
 }
@@ -296,9 +310,16 @@ export async function updateClient(user: AuthUser, clientId: string, data: any) 
       : { disconnect: true };
   }
 
-  await prisma.client.update({
+  await prisma.$transaction(async tx=>{
+   await workflowActor(tx,user.id);
+   if(data.contactId||data.newContactName)await workflowActor(tx,user.id,true);
+  await tx.client.update({
     where: { id: clientId },
     data: updatePayload,
+  });
+
+   const contactId=await resolveBusinessContact(tx,data);
+   if(contactId){await tx.clientBusinessContact.updateMany({where:{clientId},data:{isPrimary:false}});await tx.clientBusinessContact.upsert({where:{clientId_contactId:{clientId,contactId}},create:{clientId,contactId,isPrimary:true},update:{isPrimary:true}});}
   });
 
   return getClientById(user, clientId);

@@ -80,7 +80,7 @@ function AttendanceDashboardInner() {
   const [checkOutNotes, setCheckOutNotes] = React.useState("");
 
   // Filters
-  const [selectedUserFilter, setSelectedUserFilter] = React.useState("");
+  const [selectedUserFilter, setSelectedUserFilter] = React.useState(searchParams.get('userId')||'');
   const [statusFilter, setStatusFilter] = React.useState("");
   const [startDateFilter, setStartDateFilter] = React.useState("");
   const [endDateFilter, setEndDateFilter] = React.useState("");

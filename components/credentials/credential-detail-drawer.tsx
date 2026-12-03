@@ -39,13 +39,13 @@ export function CredentialDetailDrawer({
   onManageAccess,
   isCoFounder = true,
 }: CredentialDetailDrawerProps) {
-  const [copied, setCopied] = React.useState(false);
+  const [copied, setCopied] = React.useState(false),[copyError,setCopyError]=React.useState('');
 
   if (!credential) return null;
 
-  const handleCopyUsername = () => {
+  const handleCopyUsername = async () => {
     if (credential.loginUsernameOrEmail) {
-      navigator.clipboard.writeText(credential.loginUsernameOrEmail);
+      try{await navigator.clipboard.writeText(credential.loginUsernameOrEmail);setCopyError('');}catch{setCopyError('Clipboard unavailable. Select the login identity and copy it manually.');return;}
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -61,6 +61,7 @@ export function CredentialDetailDrawer({
     >
       <div className="p-6 space-y-6 overflow-y-auto">
         <p className="text-sm text-stone-500">Use the account details below. Secret access requires your password and an explicit grant.</p>
+        {copyError&&<p role="alert" className="text-sm text-red-700">{copyError}</p>}
         {/* Core Credentials Bento */}
         <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs">
           <div>

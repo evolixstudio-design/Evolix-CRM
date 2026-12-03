@@ -78,6 +78,7 @@ function formatProject(project: any, userRole: string): ProjectItem {
   }
 
   return {
+    acceptedQuotation: userRole === "CO_FOUNDER" ? project.onboardingWorkflow?.quotation || null : undefined,
     id: project.id,
     clientId: project.clientId,
     client: {
@@ -185,6 +186,7 @@ export async function getProjects(
     ] }];
   }
 
+  if(options.atRisk)where.AND=[...(Array.isArray(where.AND)?where.AND:[]),{status:{notIn:['COMPLETED','CANCELLED']},OR:[{deadline:{lt:new Date()}},{ownerId:null},{onboardingWorkflow:{delayReason:{not:null}}}]}];
   if (options.status) where.status = options.status;
   if (options.priority) where.priority = options.priority;
   if (options.serviceType) where.serviceType = options.serviceType;
@@ -301,6 +303,7 @@ export async function getProjectById(user: AuthUser, projectId: string): Promise
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     select: {
+      ...(user.role === "CO_FOUNDER" ? {onboardingWorkflow:{select:{quotation:{select:{id:true,quotationNumber:true,revisionNumber:true}}}}} : {}),
       id: true,
       clientId: true,
       name: true,
@@ -505,6 +508,16 @@ export async function updateProject(user: AuthUser, projectId: string, data: any
   await prisma.$transaction(async tx => {
     const fresh = await workflowActor(tx, user.id);
     if (fresh.role !== user.role) throw AppError.forbidden("Your permissions changed. Refresh and retry.");
+    await tx.$queryRaw`SELECT id FROM projects WHERE id=${projectId}::uuid FOR UPDATE`;
+    if(data.memberIds!==undefined){
+      if(fresh.role!=='CO_FOUNDER')throw AppError.forbidden('Only founders can change the project team.');
+      const ids=Array.from(new Set(data.memberIds as string[]));
+      const existing=await tx.projectMember.findMany({where:{projectId},select:{userId:true}});
+      const additions=ids.filter(id=>!existing.some(member=>member.userId===id));
+      if(await tx.user.count({where:{id:{in:additions},isActive:true}})!==additions.length)throw AppError.badRequest('Select active team members. Existing inactive memberships are retained until explicitly removed.');
+      await tx.projectMember.deleteMany({where:{projectId,userId:{notIn:ids},role:{not:'OWNER'}}});
+      await tx.projectMember.createMany({data:additions.map(userId=>({projectId,userId,role:ProjectMemberRole.MEMBER})),skipDuplicates:true});
+    }
     if (data.status !== undefined) await assertWorkflowTransition(tx, user.id, projectId, data.status);
     const workflow=await tx.projectOnboarding.findUnique({where:{projectId}});
     if(workflow?.quotationId && (data.contractValue !== undefined || data.currency !== undefined || data.serviceType !== undefined)) throw AppError.conflict("Accepted scope is preserved. Create a supplementary quotation for commercial changes.");

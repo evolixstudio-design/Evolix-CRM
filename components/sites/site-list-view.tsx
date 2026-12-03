@@ -195,7 +195,7 @@ export function SiteListView({
                   </div>
 
                   <div className="flex flex-col items-end gap-1">
-                    {getHealthBadge(site.healthStatus)}
+                    {getHealthBadge(site.lastCheckedAt?site.healthStatus:'UNKNOWN')}
                     {site.isInternalProduct && (
                       <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 dark:bg-orange-950 text-[#c2410c] dark:text-orange-400">
                         INTERNAL
@@ -217,6 +217,7 @@ export function SiteListView({
                 </a>
               </div>
 
+              <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">Technical owner: {site.project?.owner?.name||'Review service owners'} · {site.components?.filter((c:any)=>!c.linkedCredentialId).length||0} missing account links</p>
               {/* Status & Environments */}
               <div className="space-y-2 pt-2 border-t border-stone-100 dark:border-stone-800/80 text-xs">
                 <div className="flex items-center justify-between text-[11px] text-stone-500">

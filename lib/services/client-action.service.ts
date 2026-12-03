@@ -1,3 +1,4 @@
+import {checklistSchema} from '@/lib/workflows/project-readiness';
 import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import { createHash,randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -42,6 +43,12 @@ async function findLink(tx:Prisma.TransactionClient,token:string){
  if(!link||link.revokedAt||link.expiresAt.getTime()<=Date.now())throw AppError.notFound('This private link has expired or was revoked. Ask your agency contact for a new link.');
  await workflowActor(tx,link.createdById,true);return link;
 }
+function deliveryReceipt(value:Prisma.JsonValue|null,version:string|null){
+ const reviews=value&&typeof value==='object'&&!Array.isArray(value)?value.deliveryReviews:null;
+ if(!Array.isArray(reviews))return null;
+ const receipt=reviews.findLast(item=>item&&typeof item==='object'&&!Array.isArray(item)&&item.version===version);
+ return receipt&&typeof receipt==='object'&&!Array.isArray(receipt)?{decision:String(receipt.decision),submittedAt:String(receipt.submittedAt)}:null;
+}
 export async function readClientLink(token:string){
  return prisma.$transaction(async tx=>{
   const link=await findLink(tx,token);
@@ -52,19 +59,20 @@ export async function readClientLink(token:string){
    const completed=Boolean(link.consumedAt||q.scopeSnapshot.acceptedAt||['ACCEPTED','CONVERTED'].includes(q.status));
    if(!completed){await assertCurrentQuotationRevision(tx,q);if(q.validUntil&&q.validUntil<new Date())throw AppError.conflict('Quotation validity has ended. Request a current revision.');}
    const scope=z.object({quotationNumber:z.string(),contactName:z.string(),companyName:z.string().nullable(),currency:z.string(),terms:z.string().nullable(),totalAmount:z.string(),discountAmount:z.string(),items:z.array(z.object({description:z.string(),quantity:z.number(),unitRate:z.string(),amount:z.string()}))}).parse(q.scopeSnapshot.scope);
-   return {kind:link.kind,completed,expiresAt:link.expiresAt,title:q.quotationNumber,scope:{...scope,revisionNumber:q.revisionNumber,validUntil:q.validUntil,acceptedAt:q.scopeSnapshot.acceptedAt},checklist:[]};
+   return {kind:link.kind,version:link.scopeHash,decision:null,completed,expiresAt:link.expiresAt,title:q.quotationNumber,scope:{...scope,revisionNumber:q.revisionNumber,validUntil:q.validUntil,acceptedAt:q.scopeSnapshot.acceptedAt},checklist:[]};
   }
   const project=await tx.project.findFirst({where:{id:link.projectId!,isArchived:false},include:{onboardingWorkflow:true}});
   if(!project?.onboardingWorkflow||project.status==='CANCELLED')throw AppError.notFound('Project unavailable.');
   if(link.kind==='DELIVERY_APPROVAL'&&link.scopeHash!==await deliveryScopeHash(tx,project.id))throw AppError.conflict('Project deliverables changed. Ask your agency contact for a new approval link.');
-  return {kind:link.kind,completed:Boolean(link.consumedAt),expiresAt:link.expiresAt,title:project.name,scope:null,checklist:link.kind==='ONBOARDING'?project.onboardingWorkflow.checklist:[]};
+  const receipt=link.kind==='DELIVERY_APPROVAL'?deliveryReceipt(project.onboardingWorkflow.clientSubmission,link.scopeHash):null;
+  return {kind:link.kind,version:link.scopeHash,decision:receipt?.decision||null,completed:Boolean(link.consumedAt||receipt),expiresAt:link.expiresAt,title:project.name,scope:null,checklist:link.kind==='ONBOARDING'?project.onboardingWorkflow.checklist:[]};
  },{timeout:20000});
 }
-export const clientSubmissionSchema=z.object({confirmed:z.literal(true),name:z.string().trim().min(2).max(200),notes:z.string().trim().max(10000).default('')}).strict();
+export const clientSubmissionSchema=z.object({confirmed:z.literal(true),name:z.string().trim().min(2).max(200),notes:z.string().trim().max(10000).default(''),answers:z.array(z.object({id:z.string().min(1).max(80),value:z.string().trim().max(1000)}).strict()).max(40).optional(),decision:z.enum(['APPROVE','CHANGES_REQUESTED']).default('APPROVE')}).strict();
 export async function submitClientLink(token:string,raw:unknown){
  const input=clientSubmissionSchema.parse(raw);return prisma.$transaction(async tx=>{
   await tx.$queryRaw`SELECT id FROM client_action_links WHERE "tokenHash"=${hash(token)} FOR UPDATE`;
-  const link=await findLink(tx,token);if(link.consumedAt)return {completed:true};
+  const link=await findLink(tx,token);if(input.decision==='CHANGES_REQUESTED'&&link.kind!=='DELIVERY_APPROVAL')throw AppError.badRequest('Use changes requested only for delivery review.');if(link.consumedAt)return {completed:true};
   if(link.kind==='QUOTATION_ACCEPTANCE'){
    await tx.$queryRaw`SELECT id FROM quotations WHERE id=${link.quotationId}::uuid FOR UPDATE`;
    const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true,items:{orderBy:{order:'asc'}}}});
@@ -76,10 +84,24 @@ export async function submitClientLink(token:string,raw:unknown){
    const p=await tx.project.findFirst({where:{id:link.projectId!,isArchived:false},include:{onboardingWorkflow:true}});
    if(!p?.onboardingWorkflow||['COMPLETED','CANCELLED'].includes(p.status))throw AppError.conflict('Project no longer accepts submissions.');
    if(link.kind==='DELIVERY_APPROVAL'&&link.scopeHash!==await deliveryScopeHash(tx,p.id))throw AppError.conflict('Project deliverables changed. Ask your agency contact for a new approval link.');
-   await tx.projectOnboarding.update({where:{projectId:p.id},data:link.kind==='ONBOARDING'?{clientSubmission:{...input,submittedAt:new Date().toISOString()}}:{deliveryApprovedAt:new Date(),deliveryApprovedById:null}});
+   const existing=p.onboardingWorkflow.clientSubmission&&typeof p.onboardingWorkflow.clientSubmission==='object'&&!Array.isArray(p.onboardingWorkflow.clientSubmission)?p.onboardingWorkflow.clientSubmission:{};
+   if(link.kind==='ONBOARDING'){
+    if(input.answers){
+      const checklist=checklistSchema.parse(p.onboardingWorkflow.checklist);
+      if(new Set(input.answers.map(answer=>answer.id)).size!==input.answers.length||input.answers.some(answer=>!checklist.some(item=>item.id===answer.id)))throw AppError.badRequest('The required information changed. Reopen this link and review its fields.');
+      const missing=checklist.filter(item=>item.required&&!input.answers?.some(answer=>answer.id===item.id&&answer.value.length>=10));
+      if(missing.length)throw AppError.badRequest('Complete the required information: '+missing.map(item=>item.title).join(', '));
+    }else if(input.notes.length<10)throw AppError.badRequest('Provide the requested brief and asset locations.');
+    await tx.projectOnboarding.update({where:{projectId:p.id},data:{clientSubmission:{...existing,...input,submittedAt:new Date().toISOString()}}});
+   }else{
+    if(deliveryReceipt(p.onboardingWorkflow.clientSubmission,link.scopeHash))return {completed:true};
+    if(input.decision==='CHANGES_REQUESTED'&&input.notes.length<10)throw AppError.badRequest('Explain the requested changes in at least 10 characters.');
+    const reviews=Array.isArray(existing.deliveryReviews)?existing.deliveryReviews:[];
+    await tx.projectOnboarding.update({where:{projectId:p.id},data:{clientSubmission:{...existing,deliveryReviews:[...reviews.slice(-49),{version:link.scopeHash,linkId:link.id,name:input.name,notes:input.notes,decision:input.decision,submittedAt:new Date().toISOString()}]},deliveryApprovedAt:input.decision==='APPROVE'?new Date():null,deliveryApprovedById:null}});
+   }
   }
   await tx.clientActionLink.update({where:{id:link.id},data:{consumedAt:new Date()}});
-  await tx.activityLog.create({data:{userId:link.createdById,action:'PROJECT_UPDATED',entityType:link.projectId?'PROJECT':'QUOTATION',entityId:link.projectId||link.quotationId!,metadata:{operation:'CLIENT_'+link.kind,linkId:link.id,submittedBy:input.name}}});
+  await tx.activityLog.create({data:{userId:link.createdById,action:'PROJECT_UPDATED',entityType:link.projectId?'PROJECT':'QUOTATION',entityId:link.projectId||link.quotationId!,metadata:{operation:'CLIENT_'+link.kind,linkId:link.id,submittedBy:input.name,decision:input.decision,version:link.scopeHash}}});
   return {completed:true};
  },{timeout:20000});
 }

@@ -2,6 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
+import {ProjectReviewQueue} from '@/components/onboarding/project-review-queue';
 import * as React from "react";
 import { Handshake, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -102,7 +103,7 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6"><ProjectReviewQueue/>
       {toast && (
         <div className="fixed bottom-4 right-4 z-50">
           <Toast

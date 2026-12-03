@@ -139,6 +139,7 @@ export async function getTasks(
     where.AND = [searchFilter];
   }
 
+  if(options.myTasksOnly&&!options.status)where.status={notIn:['COMPLETED','CANCELLED','DECLINED']};
   if (options.status) where.status = options.status;
   if (options.priority) where.priority = options.priority;
   if (options.projectId) where.projectId = options.projectId;
@@ -151,7 +152,7 @@ export async function getTasks(
       where,
       skip,
       take: limit,
-      orderBy: { updatedAt: "desc" },
+      orderBy: options.myTasksOnly?[{dueDate:{sort:'asc',nulls:'last'}},{id:'asc'}]:{updatedAt:'desc'},
       select: {
         id: true,
         projectId: true,
@@ -572,7 +573,7 @@ export async function getWorkboardData(user: AuthUser): Promise<{
   await requireCoFounder(user);
 
   const rawTasks = await prisma.task.findMany({
-    orderBy: { updatedAt: "desc" },
+    orderBy: {updatedAt: 'desc'},
     select: {
       id: true,
       projectId: true,

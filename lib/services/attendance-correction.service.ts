@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import {attendancePaidPreview} from '@/lib/workflows/attendance-preview';
 import { z } from 'zod';
 import { prisma } from '@/lib/db/prisma';
 import { AppError } from '@/lib/errors';
@@ -13,7 +14,7 @@ export const timelineCorrectionSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('REMOVE_PAUSE'), expectedUpdatedAt: z.string().datetime(), reason, intervalId: z.string().uuid() }).strict()
 ]);
 /** Rebuild regular work around corrected pauses; preserve each original interval in the audit snapshot. */
-export async function correctAttendanceTimeline(actorId: string, attendanceId: string, raw: unknown) {
+export async function correctAttendanceTimeline(actorId: string, attendanceId: string, raw: unknown,previewOnly=false) {
     z.string().uuid().parse(attendanceId);
     const input = timelineCorrectionSchema.parse(raw);
     return prisma.$transaction(async (tx) => {
@@ -87,6 +88,7 @@ export async function correctAttendanceTimeline(actorId: string, attendanceId: s
             throw AppError.badRequest('An open lunch/break must be the last interval.');
         if (!openPause && (cursor < bound || !checkout && now < cutoff))
             add('REGULAR_WORK', cursor, checkout || now >= cutoff ? bound : null);
+        if(previewOnly){const original=attendancePaidPreview(before,now),proposed=attendancePaidPreview({...before,checkOut:checkout,regularMinutes:regular,lunchMinutes:lunch,breakMinutes:breaks,intervals:rebuilt},now);return {previewOnly:true,timezone:'Asia/Kolkata',original,proposed,paidMinutesDelta:proposed.paidMinutes-original.paidMinutes,lockedPayroll:false};}
         await tx.attendanceInterval.deleteMany({ where: { attendanceId } });
         await tx.attendanceInterval.createMany({ data: rebuilt });
         const updated = await tx.attendance.update({ where: { id: attendanceId }, data: { checkOut: checkout, currentState: checkout ? 'CHECKED_OUT' : openPause ? openPause.type === 'LUNCH' ? 'ON_LUNCH' : 'ON_BREAK' : now >= cutoff ? 'REGULAR_SHIFT_CLOSED' : 'WORKING', isCutoffProcessed: now >= cutoff, regularMinutes: regular, lunchMinutes: lunch, breakMinutes: breaks, lunchOverageMinutes: Math.max(0, lunch - ATTENDANCE_POLICY.lunchDailyAllowanceMinutes), breakOverageMinutes: Math.max(0, breaks - ATTENDANCE_POLICY.breakDailyAllowanceMinutes), durationMinutes: checkout ? Math.max(0, Math.floor((checkout.getTime() - before.checkIn.getTime()) / 60000)) : null, notes: [before.notes, `[OWNER_${input.action}: ${input.reason}]`].filter(Boolean).join(' | ') }, include: { user: { select: { id: true, name: true, email: true, role: true } }, intervals: { orderBy: { startTime: 'asc' } }, nfcScanLogs: { where: { status: 'SUCCESS' }, select: { tagId: true, status: true } } } });

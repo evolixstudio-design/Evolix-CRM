@@ -44,6 +44,7 @@ export default function QuotationsPage() {
   // Filters & Search
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [view,setView]=React.useState('');
   const [page, setPage] = React.useState(1);
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalCount, setTotalCount] = React.useState(0);
@@ -64,6 +65,7 @@ export default function QuotationsPage() {
       params.set("limit", "10");
       if (search) params.set("search", search);
       if (statusFilter) params.set("status", statusFilter);
+      if (view) params.set('view',view);
 
       const res = await fetch(`/api/quotations?${params.toString()}`);
       const json = await res.json();
@@ -82,7 +84,7 @@ export default function QuotationsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, search, statusFilter]);
+  }, [page, search, statusFilter,view]);
 
   const fetchLeads = async () => {
     try {
@@ -228,7 +230,7 @@ export default function QuotationsPage() {
 
   // Metrics
   const acceptedQuotationsVal = quotations
-    .filter((q) => q.status === QuotationStatus.ACCEPTED || q.status === QuotationStatus.CONVERTED)
+    .filter((q) => q.currency==='INR'&&(q.status === QuotationStatus.ACCEPTED || q.status === QuotationStatus.CONVERTED))
     .reduce((acc, q) => acc + q.totalAmount, 0);
 
   const draftCount = quotations.filter((q) => q.status === QuotationStatus.DRAFT).length;
@@ -254,7 +256,7 @@ export default function QuotationsPage() {
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">Quotations & Proposals</h1>
           </div>
           <p className="text-xs text-stone-500 mt-1 font-medium">
-            Manage custom client proposals with line items, auto-numbering (`QUO-2026-XXXX`), INR ₹ currency, and project conversion.
+            Review saved revisions, client replies and expiry before accepting or creating linked work.
           </p>
         </div>
 
@@ -288,24 +290,25 @@ export default function QuotationsPage() {
         </div>
 
         <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-1 shadow-xs">
-          <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Accepted Value</span>
+          <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Shown accepted value (INR)</span>
           <span className="text-2xl font-black text-emerald-950 block">₹{acceptedQuotationsVal.toLocaleString("en-IN")}</span>
-          <span className="text-[11px] text-emerald-700 block">Signed & Converted deals</span>
+          <span className="text-[11px] text-emerald-700 block">Accepted / converted offers on this page</span>
         </div>
 
         <div className="p-4 bg-[#fff7ed] border border-[#fed7aa] rounded-2xl space-y-1 shadow-xs">
-          <span className="text-xs font-bold text-[#c2410c] uppercase tracking-wider block">Pending Sent / Viewed</span>
+          <span className="text-xs font-bold text-[#c2410c] uppercase tracking-wider block">Shown awaiting reply</span>
           <span className="text-2xl font-black text-stone-900 block">{sentCount}</span>
           <span className="text-[11px] text-[#c2410c] block">Under client evaluation</span>
         </div>
 
         <div className="p-4 bg-[#faf8f5] border border-[#ede8df] rounded-2xl space-y-1 shadow-xs">
-          <span className="text-xs font-bold text-stone-500 uppercase tracking-wider block">Draft Proposals</span>
+          <span className="text-xs font-bold text-stone-500 uppercase tracking-wider block">Shown drafts</span>
           <span className="text-2xl font-black text-stone-900 block">{draftCount}</span>
           <span className="text-[11px] text-stone-500 block">Awaiting review / dispatch</span>
         </div>
       </div>
 
+      <nav aria-label="Quotation views" className="flex flex-wrap gap-2">{[['','All'],['DRAFT','Drafts'],['AWAITING_REPLY','Awaiting reply'],['EXPIRING','Expiring in 7 days']].map(([value,label])=><Button key={value} variant={view===value?'primary':'outline'} size="sm" aria-pressed={view===value} onClick={()=>{setView(value);setStatusFilter('');setPage(1)}}>{label}</Button>)}</nav>
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-[#ede8df] bg-white shadow-xs">
         <div className="relative flex-1">
@@ -325,7 +328,7 @@ export default function QuotationsPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             options={[
               { label: "Draft", value: QuotationStatus.DRAFT },
-              { label: "Sent", value: QuotationStatus.SENT },
+              { label: "Published (not emailed)", value: QuotationStatus.SENT },
               { label: "Viewed", value: QuotationStatus.VIEWED },
               { label: "Accepted", value: QuotationStatus.ACCEPTED },
               { label: "Rejected", value: QuotationStatus.REJECTED },
@@ -365,7 +368,7 @@ export default function QuotationsPage() {
           </Button>
         </div>
       ) : (
-        <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-hidden">
+        <div className="rounded-3xl border border-[#ede8df] bg-white shadow-xs overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-[#ede8df] bg-[#faf8f5] text-stone-600 font-semibold">
