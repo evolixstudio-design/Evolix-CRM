@@ -3,6 +3,7 @@
   "branch": "codex/crm-v1-implementation-packet",
   "files": [
     ".gitignore",
+    ".vercelignore",
     "app/(auth)/login/page.tsx",
     "app/(dashboard)/activity/page.tsx",
     "app/(dashboard)/attendance/leave/page.tsx",
@@ -10,6 +11,7 @@
     "app/(dashboard)/email/page.tsx",
     "app/(dashboard)/finance/page.tsx",
     "app/(dashboard)/invoices/page.tsx",
+    "app/(dashboard)/layout.tsx",
     "app/(dashboard)/leads/page.tsx",
     "app/(dashboard)/onboarding/page.tsx",
     "app/(dashboard)/payroll/page.tsx",
@@ -117,6 +119,7 @@
     "components/ui/user-avatar.tsx",
     "docs/codex/CRM_V1_CHANGED_FILES.json",
     "docs/codex/CRM_V1_IMPLEMENTATION.md",
+    "docs/codex/CRM_V1_PRODUCTION_RELEASE.md",
     "docs/codex/CRM_V1_PROFILE_AND_LOGIN.md",
     "docs/codex/CRM_V1_REGISTER_DETAILS.md",
     "docs/codex/CRM_V1_SCREEN_MAP.json",
