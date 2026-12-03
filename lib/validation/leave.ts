@@ -7,6 +7,8 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a calendar date.").ref
 const category = z.enum(["PAID", "UNPAID", "CASUAL", "SICK"]);
 const note = z.string().trim().min(5, "Give a reason of at least 5 characters.").max(2000);
 
+export const leavePreviewSchema=z.object({startDate:date,endDate:date,duration:z.enum(['FULL_DAY','HALF_DAY']).default('FULL_DAY'),userId:z.string().uuid().optional(),excludeRequestId:z.string().uuid().optional()}).strict();
+
 export const leaveCreateSchema = z.object({
   startDate: date, endDate: date, type: category, reason: note,
   duration: z.enum(["FULL_DAY", "HALF_DAY"]).default("FULL_DAY"),

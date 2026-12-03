@@ -6,9 +6,10 @@ import {createOutreachCampaign,previewCampaign,approveCampaign,changeCampaign,ge
 import {sendEmailMessage} from '../lib/services/email/email.service';
 import {processSendcorexWebhook} from '../lib/services/email/webhook.service';
 import type {AuthUser} from '../types';
+import {assertLocalPacketDatabase} from './crm-v1-local-test-guard';
 
 async function main(){
- assert.equal(process.env.APP_ENV,'staging');assert.equal(process.env.EVOLIX_TEST_BRANCH_ID,'br-noisy-wildflower-azosc1ga');assert.equal(new URL(process.env.DATABASE_URL!).searchParams.get('options'),'endpoint=ep-crimson-smoke-azv4sypr');assert.match(process.env.SENDCOREX_API_KEY!,/^synthetic-provider-/);
+ await assertLocalPacketDatabase();assert.match(process.env.SENDCOREX_API_KEY!,/^synthetic-provider-/);assert.match(process.env.SENDCOREX_WEBHOOK_SECRET!,/^synthetic-webhook-/);assert.equal(process.env.SENDCOREX_SEND_ENABLED,'false');
  const founder=randomUUID(),staff=randomUUID();const actor:AuthUser={id:founder,email:`email-${founder}@example.invalid`,name:'Synthetic email workflow founder',role:'CO_FOUNDER',isActive:true,avatarUrl:null};const employee:AuthUser={...actor,id:staff,email:`email-${staff}@example.invalid`,role:'EMPLOYEE'};
  const prefix=randomUUID().slice(0,8),emails=[`a-${prefix}@example.invalid`,`b-${prefix}@example.invalid`,`c-${prefix}@example.invalid`];const fetchOriginal=globalThis.fetch;const envOriginal={APP_ENV:process.env.APP_ENV,SENDCOREX_SEND_ENABLED:process.env.SENDCOREX_SEND_ENABLED,SENDCOREX_TRANSACTIONAL_ENABLED:process.env.SENDCOREX_TRANSACTIONAL_ENABLED};const accepted=new Map<string,string>();let failOnce=true;let providerQuotaOnce=false;let network=0;
  try{

@@ -222,8 +222,8 @@ export async function checkEmailSuppression(email: string): Promise<{
   notes?: string | null;
 }> {
   const normalized = email.trim().toLowerCase();
-  const suppression = await prisma.emailSuppression.findUnique({
-    where: { email: normalized },
+  const suppression = await prisma.emailSuppression.findFirst({
+    where: { email: { equals: normalized, mode: 'insensitive' } },
   });
 
   if (suppression) {

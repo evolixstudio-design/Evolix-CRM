@@ -5,7 +5,8 @@ import { prisma } from "@/lib/db/prisma";
 import { withSequenceRetry } from "@/lib/db/sequence";
 import { AppError } from "@/lib/errors";
 import { getISTDateString, getISTStartOfDay } from "@/lib/services/attendance.service";
-import { leaveCreateSchema, leaveDecisionSchema, leaveListSchema } from "@/lib/validation/leave";
+import { leaveCreateSchema, leaveDecisionSchema, leaveListSchema,leavePreviewSchema } from "@/lib/validation/leave";
+import {salaryPolicyTimeline} from './payroll-calculation.service';
 import type { AuthUser } from "@/types";
 import type { LeaveRequestItem } from "@/types/leave";
 
@@ -56,6 +57,29 @@ export async function getLeaveRequests(actor: AuthUser, input: unknown = {}) {
     prisma.leaveRequest.count({ where }),
   ]);
   return { records: records.map(dto), total, page: filter.page, totalPages: Math.max(1, Math.ceil(total / filter.limit)) };
+}
+
+/** Read-only evidence; approval still validates current conflicts and locked periods under its existing locks. */
+export async function previewLeaveRequest(actor:AuthUser,raw:unknown){
+ const current=await currentActor(prisma,actor),input=parse(leavePreviewSchema,raw);
+ parse(leaveCreateSchema,{startDate:input.startDate,endDate:input.endDate,duration:input.duration,type:'PAID',reason:'Read-only leave preview'});
+ const userId=input.userId||current.id;
+ if(current.role!=='CO_FOUNDER'&&userId!==current.id)throw AppError.forbidden('You can preview only your own leave.');
+ if(input.excludeRequestId&&(await prisma.leaveRequest.findUnique({where:{id:input.excludeRequestId},select:{userId:true}}))?.userId!==userId)throw AppError.notFound('Leave request not found.');
+ const start=getISTStartOfDay(input.startDate),end=getISTStartOfDay(input.endDate),last=new Date(end.getTime()+86400000-1);
+ const [person,setting,conflicts,attendance,lockedPeriods]=await Promise.all([
+  prisma.user.findUnique({where:{id:userId},select:{id:true,isActive:true}}),
+  prisma.employeeSalarySetting.findUnique({where:{userId},include:{revisions:{orderBy:[{effectiveDate:'asc'},{createdAt:'asc'},{id:'asc'}]}}}),
+  prisma.leaveRequest.findMany({where:{userId,...(input.excludeRequestId?{id:{not:input.excludeRequestId}}:{}),status:{in:['PENDING','APPROVED']},...range(start,end)},take:30,orderBy:{startDate:'asc'},select:{id:true,status:true,startDate:true,endDate:true}}),
+  input.duration==='FULL_DAY'?prisma.attendance.findMany({where:{userId,date:{gte:start,lte:last},checkIn:{not:null}},take:30,orderBy:{date:'asc'},select:{id:true,date:true}}):Promise.resolve([]),
+  prisma.payrollRun.findMany({where:{periodStart:{lte:last},periodEnd:{gte:start},status:{in:['LOCKED','PAID']}},take:36,orderBy:[{year:'asc'},{month:'asc'}],select:{month:true,year:true,status:true}}),
+ ]);
+ if(!person)throw AppError.notFound('Staff account not found.');
+ const policies=setting?salaryPolicyTimeline(setting,setting.revisions).filter(item=>item.policy.effectiveDate<=input.startDate).sort((a,b)=>a.policy.effectiveDate.localeCompare(b.policy.effectiveDate)):[];
+ const effective=policies[policies.length-1];
+ return {userId,active:person.isActive,requestedDays:input.duration==='HALF_DAY'?0.5:(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000+1,
+  allowance:effective?{monthlyQuota:effective.policy.paidLeaveMonthlyQuota,effectiveDate:effective.policy.effectiveDate,sourceId:effective.id}:null,
+  conflicts:conflicts.map(item=>({...item,startDate:getISTDateString(item.startDate),endDate:getISTDateString(item.endDate)})),attendance:attendance.map(item=>({...item,date:getISTDateString(item.date)})),lockedPeriods,canManage:current.role==='CO_FOUNDER'};
 }
 
 export async function createLeaveRequest(actor: AuthUser, input: unknown) {

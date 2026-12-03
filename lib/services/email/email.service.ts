@@ -113,7 +113,7 @@ export async function sendEmailMessage(user: AuthUser, input: SendEmailInput, ap
           existing.contactId !== (validated.contactId || null)||existing.isMarketing!==validated.isColdOutreach||existing.campaignId!==(validated.campaignId||null)||existing.inReplyTo!==inReplyTo) throw AppError.badRequest("Idempotency key belongs to a different request.");
       if(existing.status!=='DRAFT'||!live)return { record: existing, dispatch: false };
     }
-    if (await tx.emailSuppression.findUnique({ where: { email: normalizedTo } })) throw AppError.forbidden("Recipient is suppressed.");
+    if (await tx.emailSuppression.findFirst({ where: { email: { equals: normalizedTo, mode: 'insensitive' } } })) throw AppError.forbidden("Recipient is suppressed.");
     if (live) {
       if (!sendcorexClient.isConfigured()) throw AppError.badRequest("Sendcorex API key is not configured.");
       const quota=await sendingAllowance(tx);

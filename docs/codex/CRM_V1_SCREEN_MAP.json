@@ -895,6 +895,7 @@
       "components": [
         "components/attendance/attendance-audit-modals.tsx",
         "components/attendance/attendance-review-panel.tsx",
+        "components/attendance/leave-request-preview.tsx",
         "components/attendance/nfc-tag-management-modal.tsx",
         "components/attendance/overtime-review-modal.tsx",
         "components/attendance/timeline-correction-form.tsx"
@@ -922,15 +923,17 @@
         "app/api/attendance/route.ts",
         "app/api/attendance/today/route.ts",
         "app/api/leave/[id]/route.ts",
+        "app/api/leave/preview/route.ts",
         "app/api/leave/route.ts"
       ],
       "services": [
         "lib/services/attendance-correction.service.ts",
-        "lib/services/project-workflow.service.ts",
         "lib/services/attendance.service.ts",
         "lib/services/leave.service.ts",
-        "lib/services/overtime.service.ts",
         "lib/services/nfc-attendance.service.ts",
+        "lib/services/overtime.service.ts",
+        "lib/services/payroll-calculation.service.ts",
+        "lib/services/project-workflow.service.ts",
         "lib/services/work-calendar.service.ts"
       ],
       "models": [
@@ -1985,7 +1988,7 @@
         "types/commercial-document.ts"
       ],
       "implementedBehavior": "Approved gold/charcoal/cream documents use the existing logo and saved seller, recipient, revision, amounts, receipts and balance; missing identity/reconciliation blocks print.",
-      "testEvidence": "Current built runtime: four PDF exports; short A4 1 page each, long quote 10 pages/invoice 8 pages; text bounds, final item, 390px and unauthenticated denial.",
+      "testEvidence": "Current built runtime: four PDF exports; short A4 1 page each, long quote 10 pages/invoice 8 pages; text bounds, final item, 390px and unauthenticated denial. Final print review keeps the closing callout with its footer, including a long invoice title; A4 output is checked for orphan footer pages.",
       "remainingWork": "Real seller/legal/tax/bank configuration and deployed output remain unverified. TEST documents are not for issue."
     },
     {
@@ -2990,12 +2993,18 @@
       "title": "Import outreach prospects",
       "module": "Email Studio",
       "requirement": "Change: Make the upload/map/review step match the live state. Preview row errors, exclusions and suppressed addresses; keep prospects separate from Leads. PAGE 8 EVOLIX STUDIO / INTERNAL IMPLEMENTATION BRIEF 8",
-      "status": "RETAINED_OR_PENDING_REGISTER_ACCEPTANCE",
+      "status": "CHANGED_WITH_TARGETED_LOCAL_EVIDENCE",
       "mappingRef": "modules.Email Studio",
-      "changedPrimaryFiles": [],
-      "implementedBehavior": "Existing implementation retained; no claim of complete register implementation for this screen.",
-      "testEvidence": "Module/source mapping and applicable native regressions only; see detailed test logs.",
-      "remainingWork": "Outreach CSV/list import was not fully remapped or accepted in this continuation; review mapping/live-step/errors/exclusions against the register."
+      "changedPrimaryFiles": [
+        "components/communications/outreach-studio.tsx",
+        "lib/services/email/outreach.service.ts",
+        "app/api/email/outreach/route.ts",
+        "scripts/test-crm-v1-register-details.ts",
+        "scripts/test-connected-email.ts"
+      ],
+      "implementedBehavior": "Explicit upload/map/review, retained mappings and row errors on failure, actual insert/duplicate/invalid counts including concurrent confirmations, visible suppressed-address subset and reasons. Imported prospects stay in lists; explicit promotion preserves identity/history.",
+      "testEvidence": "Guarded local register suite and intercepted connected-email execution pass. Built browser mapped CSV preview, blocked address, 503 recovery, saved=2/skipped=1/invalid=1 and refresh membership pass.",
+      "remainingWork": "Real provider acceptance, production schema verification and every CSV encoding/size/browser variant remain untested. Suppressed metadata never implies sending permission."
     },
     {
       "id": "EM-07",
@@ -3084,12 +3093,19 @@
       "title": "Outreach lists",
       "module": "Email Studio",
       "requirement": "Retain and verify: Keep list membership, suppression and campaign counts; expose changes in audience and avoid silently promoting a prospect to a lead.",
-      "status": "RETAINED_OR_PENDING_REGISTER_ACCEPTANCE",
+      "status": "CHANGED_WITH_TARGETED_LOCAL_EVIDENCE",
       "mappingRef": "modules.Email Studio",
-      "changedPrimaryFiles": [],
-      "implementedBehavior": "Existing implementation retained; no claim of complete register implementation for this screen.",
-      "testEvidence": "Module/source mapping and applicable native regressions only; see detailed test logs.",
-      "remainingWork": "Prospect list separation is retained; full membership/suppression/promotion browser acceptance remains open."
+      "changedPrimaryFiles": [
+        "components/communications/outreach-studio.tsx",
+        "app/api/email/outreach/route.ts",
+        "lib/services/email/outreach.service.ts",
+        "lib/services/email/campaign.service.ts",
+        "lib/services/email/email.service.ts",
+        "lib/services/email/deliverability.service.ts"
+      ],
+      "implementedBehavior": "Saved membership and live suppression reasons are visible after refresh. Case-insensitive suppression and deduplication apply to frozen audiences and dispatch. Explicit lead promotion is idempotent; audience approval remains separate from launch.",
+      "testEvidence": "Local integration verifies persistence, simultaneous import/promotion, suppression retention and audience exclusions; mocked provider execution covers partial failure, quota, schedule/pause/cancel and webhook replay. Built list refresh shows two unpromoted members and blocked reason.",
+      "remainingWork": "Real inbox/provider delivery and all paginated list/promotion browser variants remain unverified; provider transport evidence is mocked, not a live send."
     },
     {
       "id": "EM-12",
@@ -3225,12 +3241,19 @@
       "title": "Request leave",
       "module": "Attendance",
       "requirement": "Change: Show duration and current allowance from source, date overlap and a pending review state. Replace copy specific to attendance corrections.",
-      "status": "RETAINED_OR_PENDING_REGISTER_ACCEPTANCE",
+      "status": "CHANGED_WITH_TARGETED_LOCAL_EVIDENCE",
       "mappingRef": "modules.Attendance",
-      "changedPrimaryFiles": [],
-      "implementedBehavior": "Existing implementation retained; no claim of complete register implementation for this screen.",
-      "testEvidence": "Module/source mapping and applicable native regressions only; see detailed test logs.",
-      "remainingWork": "Duration/allowance source and overlap preview need completion; requests remain pending founder review."
+      "changedPrimaryFiles": [
+        "app/(dashboard)/attendance/leave/page.tsx",
+        "components/attendance/leave-request-preview.tsx",
+        "app/api/leave/preview/route.ts",
+        "lib/services/leave.service.ts",
+        "lib/validation/leave.ts",
+        "lib/services/payroll-calculation.service.ts"
+      ],
+      "implementedBehavior": "Read-only calendar/half-day duration, recorded effective monthly allowance/source, overlapping requests, recorded attendance and locked-payroll periods. Missing configuration is explicit; preview is retryable and does not enforce a new quota or deduction. Saved requests remain pending founder review.",
+      "testEvidence": "Local historical-policy/privacy/role/conflict tests and full-month payroll regression pass. Built founder and employee phone preview, error recovery, half-day change and no-overflow checks pass.",
+      "remainingWork": "Allowance is the recorded monthly policy as of the start date, not a calculated remaining balance. Live policy records and every cross-month/role/device combination require acceptance."
     },
     {
       "id": "AT-05",
@@ -3328,12 +3351,17 @@
       "title": "Review a leave request",
       "module": "Attendance",
       "requirement": "Priority: Show allowance source, conflicts and impact before approve or reject; keep confirmation reachable in the modal at smaller viewports.",
-      "status": "RETAINED_OR_PENDING_REGISTER_ACCEPTANCE",
+      "status": "CHANGED_WITH_TARGETED_LOCAL_EVIDENCE",
       "mappingRef": "modules.Attendance",
-      "changedPrimaryFiles": [],
-      "implementedBehavior": "Existing implementation retained; no claim of complete register implementation for this screen.",
-      "testEvidence": "Module/source mapping and applicable native regressions only; see detailed test logs.",
-      "remainingWork": "Source-backed allowance/conflict preview before decision is still open; current guarded founder decisions remain."
+      "changedPrimaryFiles": [
+        "app/(dashboard)/attendance/leave/page.tsx",
+        "components/attendance/leave-request-preview.tsx",
+        "app/api/leave/preview/route.ts",
+        "lib/services/leave.service.ts"
+      ],
+      "implementedBehavior": "Founder review shows effective allowance source, attendance/locked-period evidence and overlaps before its existing guarded decision. The selected request excludes itself. Responsive in-page review keeps confirmation reachable; no automatic deduction is introduced.",
+      "testEvidence": "Local exclusion/ownership/locked-period/active-account tests pass; built desktop/phone review shows actual attendance and locked period without self-overlap. Existing native month verifies salary-review/locking boundaries.",
+      "remainingWork": "Real employment-policy agreement and every decision/history/mobile variant are not accepted. Preview is bounded evidence and save-time checks remain authoritative."
     },
     {
       "id": "AT-12",
@@ -3646,7 +3674,7 @@
         "types/commercial-document.ts"
       ],
       "implementedBehavior": "Approved gold/charcoal/cream documents use the existing logo and saved seller, recipient, revision, amounts, receipts and balance; missing identity/reconciliation blocks print.",
-      "testEvidence": "Current built runtime: four PDF exports; short A4 1 page each, long quote 10 pages/invoice 8 pages; text bounds, final item, 390px and unauthenticated denial.",
+      "testEvidence": "Current built runtime: four PDF exports; short A4 1 page each, long quote 10 pages/invoice 8 pages; text bounds, final item, 390px and unauthenticated denial. Final print review keeps the closing callout with its footer, including a long invoice title; A4 output is checked for orphan footer pages.",
       "remainingWork": "Real seller/legal/tax/bank configuration and deployed output remain unverified. TEST documents are not for issue."
     },
     {
@@ -4074,12 +4102,16 @@
       "title": "Search the workspace",
       "module": "Global navigation",
       "requirement": "Change: Keep typed entity results; group or filter by type, provide keyboard navigation and verify search shows only permitted records.",
-      "status": "RETAINED_OR_PENDING_REGISTER_ACCEPTANCE",
+      "status": "CHANGED_WITH_TARGETED_LOCAL_EVIDENCE",
       "mappingRef": "modules.Global navigation",
-      "changedPrimaryFiles": [],
-      "implementedBehavior": "Existing implementation retained; no claim of complete register implementation for this screen.",
-      "testEvidence": "Module/source mapping and applicable native regressions only; see detailed test logs.",
-      "remainingWork": "Typed permission-scoped search and keyboard navigation are retained; explicit grouping/filtering by entity type still requires UI acceptance."
+      "changedPrimaryFiles": [
+        "components/layout/command-palette.tsx",
+        "lib/services/search.service.ts",
+        "app/api/search/route.ts"
+      ],
+      "implementedBehavior": "Actual entity labels and record-type filters for Tasks/Projects and founder-only Businesses/Leads. Existing permission-scoped typed search, debounced cancellation, error retry, result navigation and Escape remain. Focused filters use native Enter activation.",
+      "testEvidence": "Native record scope and final employee API regressions pass. Built founder keyboard/type filtering and employee phone private-filter exclusion pass without page errors.",
+      "remainingWork": "Large-data result completeness, cold-start timings and all keyboard/screen-reader combinations are not measured. Search remains intentionally bounded."
     },
     {
       "id": "GL-02",

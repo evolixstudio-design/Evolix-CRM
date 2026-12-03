@@ -1,4 +1,4 @@
-import {EmployeeSalarySetting,Prisma} from '@prisma/client';
+import {EmployeeSalarySetting,SalaryRevisionHistory,Prisma} from '@prisma/client';
 import {z} from 'zod';
 import {AppError} from '@/lib/errors';
 import {istKey,storedDayKey} from '@/lib/workflows/work-calendar';
@@ -8,6 +8,12 @@ export const money=(value:Prisma.Decimal.Value)=>new Prisma.Decimal(value).toDec
 const amount=z.string().regex(/^\d+(?:\.\d+)?$/);
 const policySchema=z.object({version:z.literal(1),effectiveDate:z.string(),baseSalary:amount,hra:amount,specialAllowance:amount,otherAllowances:amount,calculationBasis:z.enum(['CALENDAR_DAYS','FIXED_26_DAYS','WORKING_DAYS']),scheduledDaysBasis:z.number(),paidLeaveMonthlyQuota:amount,pfDeduction:z.boolean(),pfEmployeeRate:amount,ptDeduction:z.boolean(),ptMonthlyAmount:amount,tdsMonthlyAmount:amount,employmentStartDate:z.string().nullable(),employmentEndDate:z.string().nullable(),salaryProration:z.string(),deductionProration:z.string()});
 export function salaryPolicySnapshot(s:EmployeeSalarySetting){return {version:1 as const,effectiveDate:istKey(s.effectiveDate),baseSalary:s.baseSalary.toFixed(2),hra:s.hra.toFixed(2),specialAllowance:s.specialAllowance.toFixed(2),otherAllowances:s.otherAllowances.toFixed(2),calculationBasis:s.calculationBasis,scheduledDaysBasis:s.scheduledDaysBasis,paidLeaveMonthlyQuota:s.paidLeaveMonthlyQuota.toString(),pfDeduction:s.pfDeduction,pfEmployeeRate:s.pfEmployeeRate.toString(),ptDeduction:s.ptDeduction,ptMonthlyAmount:s.ptMonthlyAmount.toFixed(2),tdsMonthlyAmount:s.tdsMonthlyAmount.toFixed(2),employmentStartDate:s.employmentStartDate?storedDayKey(s.employmentStartDate):null,employmentEndDate:s.employmentEndDate?storedDayKey(s.employmentEndDate):null,salaryProration:s.salaryProration,deductionProration:s.deductionProration}}
+export function salaryPolicyTimeline(setting:EmployeeSalarySetting,histories:Pick<SalaryRevisionHistory,'id'|'previousPolicy'|'newPolicy'>[]){
+ const policies:{id:string;policy:z.infer<typeof policySchema>}[]=[];
+ for(const h of histories)for(const [kind,raw] of [['previous',h.previousPolicy],['new',h.newPolicy]] as const){const parsed=policySchema.safeParse(raw);if(parsed.success)policies.push({id:h.id+':'+kind,policy:parsed.data})}
+ policies.push({id:'current:'+setting.id,policy:salaryPolicySnapshot(setting)});
+ return policies;
+}
 export async function calculateConnectedPayroll(db:Prisma.TransactionClient,month:number,year:number){
  const reconciliation=await monthAttendanceEvidence(month,year,db);
  const users=await db.user.findMany({where:{salarySetting:{isNot:null}},include:{salarySetting:true}});
@@ -26,9 +32,7 @@ export async function calculateConnectedPayroll(db:Prisma.TransactionClient,mont
   if(setting.employmentStartDate&&storedDayKey(setting.employmentStartDate)>istKey(reconciliation.periodEnd)||setting.employmentEndDate&&storedDayKey(setting.employmentEndDate)<istKey(reconciliation.periodStart))continue;
   if(!setting.employmentStartDate)throw AppError.conflict(`Configure the employment start date for ${user.name}.`);
   if(!recon.workingDaysInMonth)throw AppError.conflict('Configure the agency work calendar before generating payroll.');
-  const policies:{id:string;policy:z.infer<typeof policySchema>}[]=[];
-  for(const h of histories.filter(h=>h.userId===user.id))for(const [kind,raw] of [['previous',h.previousPolicy],['new',h.newPolicy]] as const){const parsed=policySchema.safeParse(raw);if(parsed.success)policies.push({id:h.id+':'+kind,policy:parsed.data})}
-  policies.push({id:'current:'+setting.id,policy:salaryPolicySnapshot(setting)});
+  const policies=salaryPolicyTimeline(setting,histories.filter(h=>h.userId===user.id));
   const policyAt=(date:string)=>{const eligible=policies.filter(p=>p.policy.effectiveDate<=date).sort((a,b)=>a.policy.effectiveDate.localeCompare(b.policy.effectiveDate));const found=eligible[eligible.length-1];if(!found)throw AppError.conflict(`Salary history on ${date} for ${user.name} has no complete component snapshot. Review the historical policy before generating this period.`);return found};
   const components={baseSalary:new Prisma.Decimal(0),hra:new Prisma.Decimal(0),specialAllowance:new Prisma.Decimal(0),otherAllowances:new Prisma.Decimal(0)};
   let unpaid=new Prisma.Decimal(0),pf=new Prisma.Decimal(0),pt=new Prisma.Decimal(0),tds=new Prisma.Decimal(0);const daily:{date:string;policyId:string;policy:z.infer<typeof policySchema>;gross:string;absenceDeduction:string;reviewId:string|null;attendanceId:string|null;sourceHash:string}[]=[];

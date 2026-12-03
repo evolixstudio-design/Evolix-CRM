@@ -38,6 +38,7 @@ export interface CommandItem {
   action?: () => void;
   icon: React.ComponentType<{ className?: string }>;
   roles?: UserRole[];
+  recordKind?: RecordSearchResult['kind'];
 }
 
 export interface CommandPaletteProps {
@@ -60,6 +61,7 @@ export function CommandPalette({
   const [recordResults, setRecordResults] = React.useState<CommandItem[]>([]);
   const [searchError, setSearchError] = React.useState<string | null>(null);
   const [searchAttempt, setSearchAttempt] = React.useState(0);
+  const [recordFilter, setRecordFilter] = React.useState<'' | RecordSearchResult['kind']>('');
   const inputRef = React.useRef<HTMLInputElement>(null);
   const dialog = useDialogFocus(isOpen, onClose);
 
@@ -69,6 +71,7 @@ export function CommandPalette({
       setQuery("");
       setSelectedIndex(0);
       setRecordResults([]);
+      setRecordFilter('');
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
@@ -275,7 +278,7 @@ export function CommandPalette({
         const json = await response.json();
         if (!response.ok || !json.success) throw new Error(json.error?.message || 'Could not search records.');
         const icons = { TASK: CheckSquare, PROJECT: FolderKanban, CLIENT: Users, LEAD: Target };
-        if (!controller.signal.aborted) setRecordResults((json.data as RecordSearchResult[]).map(record => ({ id: record.kind + '-' + record.id, name: record.name, category: 'Record', description: record.kind + ' · ' + record.description, href: record.href, icon: icons[record.kind] })));
+        if (!controller.signal.aborted) setRecordResults((json.data as RecordSearchResult[]).map(record => ({ id: record.kind + '-' + record.id, name: record.name, category: 'Record', recordKind: record.kind, description: record.description, href: record.href, icon: icons[record.kind] })));
       } catch (error) {
         if (!controller.signal.aborted) setSearchError(error instanceof Error ? error.message : 'Could not search records.');
       } finally { if (!controller.signal.aborted) setIsSearchingRecords(false); }
@@ -296,8 +299,8 @@ export function CommandPalette({
   }, [query, navigationItems, quickActions]);
 
   const allVisibleItems = React.useMemo(() => {
-    return [...filteredStaticItems, ...recordResults];
-  }, [filteredStaticItems, recordResults]);
+    return [...filteredStaticItems, ...recordResults.filter(item => !recordFilter || item.recordKind === recordFilter)];
+  }, [filteredStaticItems, recordResults, recordFilter]);
 
   // Execute selected item
   const handleSelect = React.useCallback(
@@ -317,6 +320,7 @@ export function CommandPalette({
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.target as HTMLElement).closest('button:not([data-command-result])')) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((prev) =>
@@ -379,6 +383,9 @@ export function CommandPalette({
         </div>
 
         {searchError && <div role="alert" className="px-4 py-3 text-sm text-red-700">{searchError} <button type="button" onClick={() => setSearchAttempt(value => value + 1)} className="min-h-11 underline">Retry record search</button></div>}
+        {query.trim().length >= 2 && <div role="group" aria-label="Record type" className="flex flex-wrap gap-1 border-b border-stone-200 px-3 py-2 dark:border-stone-800">
+          {([['', 'All records'], ['TASK', 'Tasks'], ['PROJECT', 'Projects'], ...(user?.role === 'CO_FOUNDER' ? [['CLIENT', 'Businesses'], ['LEAD', 'Leads']] : [])] as [typeof recordFilter, string][]).map(([kind, label]) => <button key={kind} type="button" data-search-type-filter={kind || 'ALL'} aria-pressed={recordFilter === kind} onClick={() => { setRecordFilter(kind); setSelectedIndex(0); }} className={cn('min-h-11 rounded-lg px-3 text-xs font-medium', recordFilter === kind ? 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200' : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800')}>{label}</button>)}
+        </div>}
         {/* Results List */}
         <div className="max-h-96 overflow-y-auto p-2 space-y-1">
           {allVisibleItems.length === 0 ? (
@@ -393,6 +400,7 @@ export function CommandPalette({
               return (
                 <button
                   type="button"
+                  data-command-result
                   key={item.id}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(index)}
@@ -420,7 +428,7 @@ export function CommandPalette({
                         <span>{item.name}</span>
                         {item.category === "Record" && (
                           <span className="text-[10px] bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 px-1.5 py-0.2 rounded-full font-medium">
-                            Live CRM
+                            CRM record
                           </span>
                         )}
                       </div>
@@ -434,7 +442,7 @@ export function CommandPalette({
 
                   <div className="flex items-center space-x-2 shrink-0 ml-2">
                     <span className="text-[10px] text-stone-400 uppercase font-mono">
-                      {item.category}
+                      {item.recordKind ? { TASK: 'Task', PROJECT: 'Project', CLIENT: 'Business', LEAD: 'Lead' }[item.recordKind] : item.category}
                     </span>
                     {isSelected && (
                       <ArrowRight className="w-3.5 h-3.5 text-[#c2410c] dark:text-orange-400" />

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { LeaveRequestPreview } from "@/components/attendance/leave-request-preview";
 import type { LeaveCategory, LeaveRequestItem, LeaveRequestList } from "@/types/leave";
 import type { AuthUser } from "@/types";
 
@@ -116,6 +117,7 @@ export default function LeavePage() {
           <Select label="Duration" options={[{ value: "FULL_DAY", label: "Full days" }, { value: "HALF_DAY", label: "One half day" }]} value={form.duration} onChange={event => setForm({ ...form, duration: event.target.value })} className="min-h-[44px]" />
           <div className="space-y-1.5 sm:col-span-2"><label htmlFor="leave-reason" className="text-xs font-medium text-stone-700">Reason</label><textarea id="leave-reason" required minLength={5} maxLength={2000} rows={3} value={form.reason} onChange={event => setForm({ ...form, reason: event.target.value })} className="w-full rounded-lg border border-stone-300 p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700" /></div>
         </fieldset>
+        <LeaveRequestPreview startDate={form.startDate} endDate={form.endDate} duration={form.duration} />
         {form.duration === "HALF_DAY" && <p className="text-sm text-stone-600">Use the same first and last date. Half-day leave needs reviewed half-day attendance before payroll can be finalized.</p>}
         <Button type="submit" variant="primary" disabled={busy} className="min-h-[44px]">{busy ? "Saving…" : "Submit leave request"}</Button>
       </form>
@@ -123,6 +125,7 @@ export default function LeavePage() {
     {selected && <section aria-labelledby="leave-review-heading" className="rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:p-6">
       <h2 id="leave-review-heading" ref={reviewHeading} tabIndex={-1} className="text-lg font-semibold text-stone-900 focus:outline-none">{mode === "CANCEL_APPROVAL" ? "Cancel approved leave" : "Review leave request"}</h2>
       <p className="mt-1 text-sm text-stone-700"><span className="block whitespace-pre-wrap">Private reason: {selected.reason||"No reason recorded"}</span>{selected.user.name}: {formatDate(selected.startDate)} – {formatDate(selected.endDate)} · {selected.days} {selected.days === 1 ? "day" : "days"}</p>
+      <LeaveRequestPreview startDate={selected.startDate} endDate={selected.endDate} duration={selected.days === 0.5 ? 'HALF_DAY' : 'FULL_DAY'} userId={selected.userId} excludeRequestId={selected.id} />
       <form onSubmit={submitReview} className="mt-4 space-y-4">
         <fieldset disabled={busy} className="space-y-4">
           <legend className="sr-only">Founder review</legend>

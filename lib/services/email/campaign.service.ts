@@ -20,8 +20,8 @@ async function campaignSnapshot(tx:Prisma.TransactionClient,id:string){
  if(c.status!=='DRAFT'||c.approvedAt)throw AppError.conflict('Approved content is frozen. Duplicate it into a new draft to make changes.');
  const audience=z.object({listIds:z.array(z.string().uuid()).min(1).max(20),exclude:z.array(z.string().email()).max(1000)}).parse(c.audienceFilter);
  const members=await tx.outreachListMember.findMany({where:{listId:{in:audience.listIds}},orderBy:{email:'asc'},take:10001});if(members.length>10000)throw AppError.badRequest('Use audiences of at most 10,000 list memberships.');
- const suppressed=new Set((await tx.emailSuppression.findMany({where:{email:{in:members.map(x=>x.email)}},select:{email:true}})).map(x=>x.email));const excluded=new Set(audience.exclude);const seen=new Set<string>();
- const recipients:Frozen['recipients']=[];for(const member of members){if(suppressed.has(member.email)||excluded.has(member.email)||seen.has(member.email))continue;seen.add(member.email);recipients.push({email:member.email,name:member.name||'',company:member.company||''})}
+ const suppressed=new Set((await tx.emailSuppression.findMany({where:{email:{in:members.map(x=>x.email),mode:'insensitive'}},select:{email:true}})).map(x=>x.email.toLowerCase()));const excluded=new Set(audience.exclude.map(email=>email.toLowerCase()));const seen=new Set<string>();
+ const recipients:Frozen['recipients']=[];for(const member of members){const email=member.email.toLowerCase();if(suppressed.has(email)||excluded.has(email)||seen.has(email))continue;seen.add(email);recipients.push({email,name:member.name||'',company:member.company||''})}
  const snapshot:Frozen={subject:c.subject,textBody:c.textContent||'',dailyCap:c.dailyCap,scheduledAt:c.scheduledAt?.toISOString()||null,recipients};
  return {campaign:c,snapshot,hash:digest(snapshot),excluded:members.length-recipients.length};
 }
@@ -81,7 +81,7 @@ export async function dispatchCampaign(id:string,limit=5,deadline=Date.now()+450
  const recipients=await prisma.emailCampaignRecipient.findMany({where:{campaignId:id,state:{in:['PENDING','WAITING_QUOTA']},OR:[{scheduledFor:null},{scheduledFor:{lte:new Date()}}]},orderBy:{email:'asc'},take});let processed=0;
  for(const r of recipients){
   if(Date.now()>deadline-6000)break;
-  if(await prisma.emailSuppression.findUnique({where:{email:r.email}})){await prisma.emailCampaignRecipient.update({where:{id:r.id},data:{state:'SUPPRESSED'}});continue}
+  if(await prisma.emailSuppression.findFirst({where:{email:{equals:r.email,mode:'insensitive'}}})){await prisma.emailCampaignRecipient.update({where:{id:r.id},data:{state:'SUPPRESSED'}});continue}
   const interpolate=(text:string)=>text.replace(/{{\s*(name|company|email)\s*}}/g,(_,key:'name'|'company'|'email')=>r[key]||'');
   try{await sendEmailMessage(owner as AuthUser,{to:r.email,toName:r.name||undefined,subject:interpolate(frozen.subject),text:interpolate(frozen.textBody),isColdOutreach:true,isTest:false,saveDraft:false,campaignId:id,idempotencyKey:`campaign:${campaign.approvedHash}:${r.id}:${r.attempt}`,...(frozen.scheduledAt&&new Date(frozen.scheduledAt)>new Date()?{scheduledAt:frozen.scheduledAt}:{})},r.id);processed++}
   catch(error){const message=error instanceof Error?error.message:'Submission failed.';if(message.startsWith('Waiting for provider quota'))break;if(message.startsWith('Waiting for quota')){const quota=await prisma.$transaction(tx=>sendingAllowance(tx));await prisma.emailCampaignRecipient.updateMany({where:{id:r.id,state:{in:['PENDING','WAITING_QUOTA']}},data:{state:'WAITING_QUOTA',scheduledFor:quota.nextAllowanceAt,lastError:message}});break}await prisma.emailCampaignRecipient.updateMany({where:{id:r.id,state:{in:['PENDING','WAITING_QUOTA']}},data:{lastError:message.slice(0,500)}})}
