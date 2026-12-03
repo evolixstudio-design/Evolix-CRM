@@ -84,6 +84,7 @@ export function QuotationDetailsModal({
         className="max-w-4xl"
       >
         <div className="space-y-6 text-slate-800 dark:text-slate-200">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Revision {quotation.revisionNumber} · {quotation.quotationNumber}</p><p>Valid until: {quotation.validUntil?formatDate(quotation.validUntil):'Not set'}</p>{quotation.acceptedAt&&<p>Accepted: {formatDate(quotation.acceptedAt)}. Conversion uses this saved revision.</p>}<p className="mt-1 text-xs text-stone-600">Creating a private link does not send it. Status records and provider delivery are separate.</p></div>
           {/* Header & Status Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 gap-3">
             <div className="flex items-center space-x-3">

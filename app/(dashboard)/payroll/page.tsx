@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {payrollReviewBlockers} from "@/lib/workflows/payroll-review";
 import {useWorkspaceUser} from "@/components/layout/workspace-user";
 import {PayrollHome} from "@/components/payroll/payroll-home";
 import {useRecordLink} from '@/components/ui/use-record-link';
@@ -104,6 +105,7 @@ export default function PayrollPage() {
   const [activeTab, setActiveTab] = React.useState<"HOME" | "RUNS" | "SETTINGS" | "RECONCILIATION" | "MY_PAYSLIPS">("HOME");
   const [runs, setRuns] = React.useState<PayrollRun[]>([]);
   const [selectedRun, setSelectedRun] = React.useState<PayrollRun | null>(null);
+  const reviewBlockers=selectedRun?payrollReviewBlockers(selectedRun):[];
   const [salarySettings, setSalarySettings] = React.useState<SalarySetting[]>([]);
   const [myPayslips, setMyPayslips] = React.useState<Payslip[]>([]);
   const [teamUsers, setTeamUsers] = React.useState<any[]>([]);
@@ -572,6 +574,7 @@ export default function PayrollPage() {
                         </p>
                       </div>
 
+                      {reviewBlockers.length>0&&<div role="alert" className="max-w-md rounded border border-amber-200 bg-amber-50 p-3 text-xs"><p className="font-semibold">Required reviews before approval or lock</p><ul className="mt-1 list-inside list-disc">{reviewBlockers.map(reason=><li key={reason}>{reason}</li>)}</ul><button onClick={()=>{setSelectedMonth(selectedRun.month);setSelectedYear(selectedRun.year);setActiveTab('RECONCILIATION')}} className="mt-2 underline">Review this period’s attendance</button></div>}
                       <div className="flex items-center space-x-2">
                         <Button
                           variant="outline"
@@ -595,6 +598,7 @@ export default function PayrollPage() {
                         {selectedRun.status === "UNDER_REVIEW" && (
                           <Button
                             size="sm"
+                            disabled={reviewBlockers.length>0}
                             onClick={() => handleUpdateStatus(selectedRun.id, "APPROVED")}
                             className="text-xs rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
                           >
@@ -615,6 +619,7 @@ export default function PayrollPage() {
                         {selectedRun.status === "APPROVED" && (
                           <Button
                             size="sm"
+                            disabled={reviewBlockers.length>0}
                             onClick={() => handleUpdateStatus(selectedRun.id, "LOCKED")}
                             className="text-xs rounded-xl font-bold bg-stone-900 hover:bg-stone-800 text-white"
                           >

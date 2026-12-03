@@ -72,7 +72,7 @@ export function FinanceStatCards({ summary }: FinanceStatCardsProps) {
       <div className="rounded-3xl border border-[#ede8df] bg-[#faf8f5] p-5 shadow-xs">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
-            Pending Invoices
+            Issued invoices · INR
           </span>
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-stone-700 shadow-xs">
             <Clock className="h-5 w-5" />

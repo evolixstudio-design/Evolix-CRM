@@ -33,8 +33,6 @@ export default function InvoicesPage() {
   const userRole=useWorkspaceUser()?.role||'INTERN';
   const [isForbidden, setIsForbidden] = React.useState(false);
   const [invoices, setInvoices] = React.useState<InvoiceItem[]>([]);
-  const [projects, setProjects] = React.useState<any[]>([]);
-  const [clients, setClients] = React.useState<any[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; title: string; message: string } | null>(null);
@@ -54,6 +52,7 @@ export default function InvoicesPage() {
   } | null>(null);
 
   // Modals
+  const [isSavingInvoice,setIsSavingInvoice]=React.useState(false);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [selectedInvoice, setSelectedInvoice] = React.useState<InvoiceItem | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
@@ -104,11 +103,13 @@ export default function InvoicesPage() {
   }, [fetchInvoices, isForbidden]);
 
   const handleCreateInvoice = async (formData: any) => {
+    if(isSavingInvoice)return;setIsSavingInvoice(true);
     try {
-      const res = await fetch("/api/invoices", {
-        method: "POST",
+      const editing=selectedInvoice?.status==='DRAFT'?selectedInvoice.id:null;
+      const res = await fetch(editing?`/api/invoices/${editing}`:"/api/invoices", {
+        method: editing?"PATCH":"POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({...formData,status:InvoiceStatus.DRAFT,...(editing?{action:"SAVE_DRAFT"}:{})}),
       });
       const json = await res.json();
 
@@ -117,12 +118,12 @@ export default function InvoicesPage() {
         return;
       }
 
-      setToast({ type: "success", title: "Invoice Created", message: `Invoice #${json.data.invoiceNumber} created successfully.` });
+      setToast({ type: "success", title: "Invoice draft saved", message: `Invoice #${json.data.invoiceNumber} saved. It has not been issued or emailed.` });
       setIsFormOpen(false);
-      fetchInvoices();
+      setSelectedInvoice(json.data);fetchInvoices();
     } catch {
-      setToast({ type: "error", title: "Error", message: "Network error creating invoice." });
-    }
+      setToast({ type: "error", title: "Save not confirmed", message: "Refresh invoices to check whether the draft was saved before creating another. Your input is kept." });
+    } finally {setIsSavingInvoice(false)}
   };
 
   const handleStatusChange = async (id: string, newStatus: InvoiceStatus) => {
@@ -251,7 +252,7 @@ export default function InvoicesPage() {
         </div>
 
         <div className="p-4 bg-[#fff7ed] border border-[#fed7aa] rounded-2xl space-y-1 shadow-xs">
-          <span className="text-xs font-bold text-[#c2410c] uppercase tracking-wider block">Pending Amount (₹)</span>
+          <span className="text-xs font-bold text-[#c2410c] uppercase tracking-wider block">Issued balance due (INR)</span>
           <span className="text-2xl font-black text-stone-900 block">
             ₹{pendingVal.toLocaleString("en-IN")}
           </span>
@@ -393,7 +394,7 @@ export default function InvoicesPage() {
                   </td>
 
                   <td className="p-3.5 text-right font-black text-stone-900">
-                    ₹{inv.totalAmount.toLocaleString("en-IN")}
+                    {inv.currency} {inv.totalAmount.toLocaleString("en-IN")}
                   </td>
 
                   <td className="p-3.5 text-stone-500 font-medium">
@@ -401,7 +402,7 @@ export default function InvoicesPage() {
                   </td>
 
                   <td className="p-3.5 text-right">
-                    <div className="flex items-center justify-end space-x-1">
+                    <div className="flex items-center justify-end space-x-1">{inv.status===InvoiceStatus.DRAFT&&<Button size="sm" variant="outline" onClick={()=>{setSelectedInvoice(inv);setIsDetailsOpen(false);setIsFormOpen(true)}}>Edit draft</Button>}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -479,11 +480,11 @@ export default function InvoicesPage() {
 
       {/* Form Drawer & Details Modals */}
       {(isFormOpen) && <InvoiceFormModal
+        isLoading={isSavingInvoice}
+        invoice={selectedInvoice?.status===InvoiceStatus.DRAFT?selectedInvoice:null}
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSubmit={handleCreateInvoice}
-        projects={projects}
-        clients={clients}
       />}
 
       {(isDetailsOpen) && <InvoiceDetailsModal

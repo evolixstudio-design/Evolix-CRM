@@ -1,3 +1,5 @@
+import {evidenceHash} from '@/lib/workflows/work-calendar';
+import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import { createHash } from 'node:crypto';
 import { Prisma, ProjectServiceType, ProjectStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -29,16 +31,29 @@ export async function invalidateDeliveryApproval(tx:Prisma.TransactionClient,pro
  await tx.projectOnboarding.updateMany({where:{projectId,deliveryApprovedAt:{not:null}},data:{deliveryApprovedAt:null,deliveryApprovedById:null}});
 }
 
-export function quotationScope(quotation: {quotationNumber:string;contactName:string;companyName:string|null;currency:string;terms:string|null;notes?:string|null;totalAmount:Prisma.Decimal;discountAmount:Prisma.Decimal;items:{description:string;quantity:number;unitRate:Prisma.Decimal;amount:Prisma.Decimal}[]}) {
-  const scope={quotationNumber:quotation.quotationNumber,contactName:quotation.contactName,companyName:quotation.companyName,currency:quotation.currency,terms:quotation.terms,commercialMetadata:quotation.notes||null,totalAmount:quotation.totalAmount.toFixed(2),discountAmount:quotation.discountAmount.toFixed(2),items:quotation.items.map(item=>({description:item.description,quantity:item.quantity,unitRate:item.unitRate.toFixed(2),amount:item.amount.toFixed(2)}))};
+export function quotationScope(quotation: {id?:string;revisionNumber?:number;clientId?:string|null;leadId?:string|null;email?:string|null;phone?:string|null;validUntil?:Date|null;subtotal?:Prisma.Decimal;taxRate?:Prisma.Decimal;quotationNumber:string;contactName:string;companyName:string|null;currency:string;terms:string|null;notes?:string|null;totalAmount:Prisma.Decimal;discountAmount:Prisma.Decimal;items:{description:string;quantity:number;unitRate:Prisma.Decimal;amount:Prisma.Decimal}[]}, versioned=false) {
+  // Conversion may resolve a client ID; the frozen offer protects the recipient and commercial details.
+  const scope={...(versioned?{schemaVersion:2,quotationId:quotation.id,revisionNumber:quotation.revisionNumber,email:quotation.email,phone:quotation.phone,validUntil:quotation.validUntil?.toISOString()||null,subtotal:quotation.subtotal?.toFixed(2),taxRate:quotation.taxRate?.toFixed(2)}:{}),quotationNumber:quotation.quotationNumber,contactName:quotation.contactName,companyName:quotation.companyName,currency:quotation.currency,terms:quotation.terms,commercialMetadata:quotation.notes||null,totalAmount:quotation.totalAmount.toFixed(2),discountAmount:quotation.discountAmount.toFixed(2),items:quotation.items.map(item=>({description:item.description,quantity:item.quantity,unitRate:item.unitRate.toFixed(2),amount:item.amount.toFixed(2)}))};
   return {scope,scopeHash:createHash('sha256').update(JSON.stringify(scope)).digest('hex')};
+}
+
+/** Keep the original digest compatible while checking the expanded revision evidence on new snapshots. */
+export function quotationSnapshotMatches(quotation:Parameters<typeof quotationScope>[0],snapshot:{scope:Prisma.JsonValue;scopeHash:string}){
+  if(!snapshot.scope||typeof snapshot.scope!=='object'||Array.isArray(snapshot.scope))return false;
+  const scope=snapshot.scope as {schemaVersion?:number;revisionHash?:string};
+  const legacy=quotationScope(quotation),revision=quotationScope(quotation,true);
+  const {revisionHash,...stored}=scope;
+  if(revisionHash)return snapshot.scopeHash===legacy.scopeHash&&revisionHash===revision.scopeHash&&evidenceHash(stored)===evidenceHash(revision.scope);
+  const expected=scope.schemaVersion===2?revision:legacy;
+  return snapshot.scopeHash===expected.scopeHash&&evidenceHash(stored)===evidenceHash(expected.scope);
 }
 
 export async function freezeQuotation(tx:Prisma.TransactionClient,quotationId:string,accepted=false){
   const quotation=await tx.quotation.findUniqueOrThrow({where:{id:quotationId},include:{items:{orderBy:{order:'asc'}}}});
-  const frozen=quotationScope(quotation);const existing=await tx.quotationScopeSnapshot.findUnique({where:{quotationId}});
-  if(existing&&existing.scopeHash!==frozen.scopeHash) throw AppError.conflict('Published quotation scope changed. Create a new revision.');
-  return tx.quotationScopeSnapshot.upsert({where:{quotationId},create:{quotationId,...frozen,acceptedAt:accepted?new Date():null},update:accepted?{acceptedAt:existing?.acceptedAt||new Date()}:{}});
+  const existing=await tx.quotationScopeSnapshot.findUnique({where:{quotationId}});
+  if(existing&&!quotationSnapshotMatches(quotation,existing))throw AppError.conflict('Published quotation scope changed. Create a new revision.');
+  const legacy=quotationScope(quotation),revision=quotationScope(quotation,true);
+  return tx.quotationScopeSnapshot.upsert({where:{quotationId},create:{quotationId,scope:{...revision.scope,revisionHash:revision.scopeHash},scopeHash:legacy.scopeHash,acceptedAt:accepted?new Date():null},update:accepted?{acceptedAt:existing?.acceptedAt||new Date()}:{}});
 }
 
 async function createDeliveryPlan(tx:Prisma.TransactionClient,project:{id:string;clientId:string;ownerId:string|null;serviceType:ProjectServiceType},actorId:string){
@@ -64,8 +79,10 @@ export async function activateQuotation(actorId:string,quotationId:string,input:
     if(!quote||quote.isArchived) throw AppError.notFound('Quotation not found.');
     if(quote.status!=='ACCEPTED'&&!quote.convertedProjectId) throw AppError.conflict('Accept the quotation before creating its project.');
     if(quote.status==='CONVERTED'&&!quote.convertedProjectId) throw AppError.conflict('Reconcile the legacy conversion before trying again.');
+    if(input.clientId&&quote.clientId&&input.clientId!==quote.clientId)throw AppError.conflict('Use the client linked to this quotation.');
     let project=quote.convertedProject;
     if(!project){
+      await lockQuotationRevision(tx,quote);await assertCurrentQuotationRevision(tx,quote);
       if(quote.clientId&&input.clientId&&quote.clientId!==input.clientId) throw AppError.conflict('Use the business already linked to this quotation.');
       let clientId=quote.clientId||input.clientId;
       if(clientId){const client=await tx.client.findFirst({where:{id:clientId,isArchived:false}});if(!client)throw AppError.notFound('Selected client is unavailable.');}

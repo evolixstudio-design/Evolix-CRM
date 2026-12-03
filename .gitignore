@@ -30,3 +30,7 @@ graphify-out/
 .next-email-integration/
 .next-connected/
 .next-connected-dev/
+
+.next-packet/
+
+.playwright-cli/

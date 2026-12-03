@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import {LookupSelect} from "@/components/ui/lookup-select";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { InvoiceItem, InvoiceItemData, InvoiceStatus } from "@/types/invoice";
@@ -13,8 +14,6 @@ export interface InvoiceFormModalProps {
   onClose: () => void;
   onSubmit: (formData: any) => Promise<void>;
   invoice?: InvoiceItem | null;
-  projects: { id: string; name: string; clientId: string }[];
-  clients: { id: string; name: string; companyName?: string | null }[];
   isLoading?: boolean;
 }
 
@@ -23,8 +22,6 @@ export function InvoiceFormModal({
   onClose,
   onSubmit,
   invoice,
-  projects = [],
-  clients = [],
   isLoading = false,
 }: InvoiceFormModalProps) {
   const isEditing = Boolean(invoice);
@@ -36,12 +33,12 @@ export function InvoiceFormModal({
   const [dueDate, setDueDate] = React.useState("");
   const [currency, setCurrency] = React.useState("INR");
   const [discountAmount, setDiscountAmount] = React.useState("0");
-  const [taxRate, setTaxRate] = React.useState("18");
-  const [terms, setTerms] = React.useState("Payment due within 14 days of invoice issue date. Bank transfer or UPI accepted.");
+  const [taxRate, setTaxRate] = React.useState("0");
+  const [terms, setTerms] = React.useState("");
   const [notes, setNotes] = React.useState("");
 
   const [items, setItems] = React.useState<InvoiceItemData[]>([
-    { description: "Software Development Services — Phase Deliverable", quantity: 1, unitRate: 50000 },
+    { description: "", quantity: 1, unitRate: 0 },
   ]);
 
   React.useEffect(() => {
@@ -68,22 +65,12 @@ export function InvoiceFormModal({
       setDueDate(defaultDue.toISOString().split("T")[0]);
       setCurrency("INR");
       setDiscountAmount("0");
-      setTaxRate("18");
-      setTerms("Payment due within 14 days of invoice issue date. Bank transfer or UPI accepted.");
+      setTaxRate("0");
+      setTerms("");
       setNotes("");
-      setItems([{ description: "Software Development Services — Phase Deliverable", quantity: 1, unitRate: 50000 }]);
+      setItems([{ description: "", quantity: 1, unitRate: 0 }]);
     }
   }, [invoice, isOpen]);
-
-  const handleProjectSelect = (selectedProjId: string) => {
-    setProjectId(selectedProjId);
-    if (selectedProjId) {
-      const proj = projects.find((p) => p.id === selectedProjId);
-      if (proj && proj.clientId) {
-        setClientId(proj.clientId);
-      }
-    }
-  };
 
   const handleAddItem = () => {
     setItems((prev) => [...prev, { description: "", quantity: 1, unitRate: 0 }]);
@@ -114,7 +101,7 @@ export function InvoiceFormModal({
     const payload = {
       projectId: projectId || null,
       clientId,
-      status,
+      status:InvoiceStatus.DRAFT,
       issueDate: issueDate ? new Date(issueDate).toISOString() : new Date().toISOString(),
       dueDate: dueDate ? new Date(dueDate).toISOString() : null,
       currency,
@@ -139,30 +126,13 @@ export function InvoiceFormModal({
       title={isEditing ? `Edit Invoice ${invoice?.invoiceNumber}` : "Generate New Invoice"}
       description="Create client invoice originating from a Project or Client with line items, default INR ₹ currency, and tax %."
     >
-      <form onSubmit={handleSubmit} className="space-y-4 pb-6">
+      <form onSubmit={handleSubmit} className="space-y-4 pb-6">{invoice?.isWorkflowLinked&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">The accepted project controls the recipient, currency and amount. Edit dates and terms here; change pricing through the commercial agreement.</p>}
         {/* Project & Client Selection */}
         <div className="p-3 bg-sky-50/50 border border-sky-100 rounded-xl space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Select
-              label="Select Project (Optional)"
-              value={projectId}
-              onChange={(e) => handleProjectSelect(e.target.value)}
-              options={[
-                { label: "None / Direct Client Billing", value: "" },
-                ...projects.map((p) => ({ label: p.name, value: p.id })),
-              ]}
-            />
+            <LookupSelect kind="clients" label="Client" optional={false} value={clientId} initialLabel={invoice?.client.companyName||invoice?.client.name} onChange={id=>{if(id!==clientId)setProjectId('');setClientId(id)}}/>
+            <LookupSelect kind="projects" label="Project (optional)" value={projectId} clientId={clientId||undefined} initialLabel={invoice?.project?.name} onChange={(id,item)=>{setProjectId(id);if(item?.clientId)setClientId(item.clientId)}}/>
 
-            <Select
-              label="Select Client *"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              required
-              options={[
-                { label: "-- Select Client --", value: "" },
-                ...clients.map((c) => ({ label: `${c.name} (${c.companyName || "No Company"})`, value: c.id })),
-              ]}
-            />
           </div>
         </div>
 
@@ -183,8 +153,8 @@ export function InvoiceFormModal({
             required
           />
           <Select
-            label="Invoice Status"
-            value={status}
+            label="Saved state (issuing is separate)"
+            disabled value={InvoiceStatus.DRAFT}
             onChange={(e) => setStatus(e.target.value as InvoiceStatus)}
             options={[
               { label: "Draft", value: InvoiceStatus.DRAFT },
@@ -313,7 +283,7 @@ export function InvoiceFormModal({
             Cancel
           </Button>
           <Button variant="primary" size="sm" type="submit" disabled={isLoading}>
-            {isLoading ? "Saving..." : isEditing ? "Save Changes" : "Generate Invoice"}
+            {isLoading ? "Saving..." : isEditing ? "Save draft changes" : "Save invoice draft"}
           </Button>
         </div>
       </form>

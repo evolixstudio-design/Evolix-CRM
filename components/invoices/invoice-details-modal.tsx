@@ -88,7 +88,7 @@ export function InvoiceDetailsModal({
                 options={[
                   ...(invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.PARTIALLY_PAID ? [{ label: invoice.status === InvoiceStatus.PAID ? "Paid (from payments)" : "Partially paid (from payments)", value: invoice.status }] : []),
                   { label: "Draft", value: InvoiceStatus.DRAFT },
-                  { label: "Sent", value: InvoiceStatus.SENT },
+                  { label: "Issued (not emailed)", value: InvoiceStatus.SENT },
                   { label: "Overdue", value: InvoiceStatus.OVERDUE },
                   { label: "Cancelled", value: InvoiceStatus.CANCELLED },
                 ]}

@@ -430,6 +430,7 @@ export function LeadProfileDrawer({
               </button>
             </div>
 
+            {lead&&<section aria-label="Lead next action" className="rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs"><p className="font-semibold">Next action</p><p className="mt-1">{lead.nextAction||'No next action recorded'}</p><p className="mt-1 text-stone-600">Lead owner: {lead.assignedTo?.name||'Unassigned'} · {lead.nextFollowUpAt||'No follow-up scheduled'}</p><div className="mt-2 flex flex-wrap gap-2"><a href={`/leads?view=today_followups${lead.followUps?.find((task:any)=>!task.isCompleted&&task.taskStatus==='OPEN')?'&followUpId='+lead.followUps.find((task:any)=>!task.isCompleted&&task.taskStatus==='OPEN').id:''}`} className="rounded border border-orange-200 bg-white px-3 py-2">Open follow-ups / record outcome</a>{lead.quotations?.find((q:any)=>['ACCEPTED','CONVERTED'].includes(q.status))&&<a className="rounded bg-orange-700 px-3 py-2 text-white" href={`/quotations?quotationId=${lead.quotations.find((q:any)=>['ACCEPTED','CONVERTED'].includes(q.status)).id}`}>View accepted quotation</a>}</div></section>}
             {contactOpen && <form aria-label="Edit contact" className="space-y-2 rounded-lg border border-stone-200 p-3 dark:border-stone-700" onSubmit={async event => {
               event.preventDefault(); if (!lead || contactBusy) return;
               const savedLeadId=lead.id;const controller=new AbortController();contactRequest.current=controller;

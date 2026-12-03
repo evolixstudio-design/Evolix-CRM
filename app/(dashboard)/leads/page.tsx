@@ -4,6 +4,7 @@ import nextDynamic from "next/dynamic";
 export const dynamic = "force-dynamic";
 
 import * as React from "react";
+import {useWorkspaceUser} from "@/components/layout/workspace-user";
 import { useSearchParams } from "next/navigation";
 import {
   Plus,
@@ -67,6 +68,8 @@ const NAV_TABS: { id: CrmNavTab; label: string; icon: React.ComponentType<{ clas
 
 function CrmV2LeadsInner() {
   const searchParams = useSearchParams();
+  const currentUser=useWorkspaceUser();
+  const [leadView,setLeadView]=React.useState<"all"|"mine"|"unassigned"|"due">("all");
   const [activeTab, setActiveTab] = React.useState<CrmNavTab>("all");
   const [pipelineViewMode, setPipelineViewMode] = React.useState<"table" | "kanban">("kanban");
 
@@ -145,7 +148,10 @@ function CrmV2LeadsInner() {
       if (viewMap[activeTab]) params.set("view", viewMap[activeTab]!);
       if (filters.search) params.set("search", filters.search);
       if (filters.campaignId) params.set("campaignId", filters.campaignId);
-      if (filters.ownerId) params.set("ownerId", filters.ownerId);
+      if(activeTab==='all'&&leadView==='mine'&&currentUser)params.set('ownerId',currentUser.id);
+      else if(activeTab==='all'&&leadView==='unassigned')params.set('ownerId','UNASSIGNED');
+      else if (filters.ownerId) params.set("ownerId", filters.ownerId);
+      if(activeTab==='all'&&leadView==='due')params.set('followUpDue','true');
       if (filters.contactType) params.set("contactType", filters.contactType);
       if (filters.salesStage) params.set("salesStage", filters.salesStage);
       if (filters.priority) params.set("priority", filters.priority);
@@ -164,7 +170,7 @@ function CrmV2LeadsInner() {
     } finally {
       setIsLoadingLeads(false);
     }
-  }, [activeTab, filters,page]);
+  }, [activeTab, filters,page,leadView,currentUser]);
 
   const fetchAnalytics = React.useCallback(async () => {
     try {
@@ -178,7 +184,7 @@ function CrmV2LeadsInner() {
     fetchOverviewAndMeta();
   }, [fetchOverviewAndMeta]);
 
-  React.useEffect(()=>setPage(1),[activeTab,filters]);
+  React.useEffect(()=>setPage(1),[activeTab,filters,leadView]);
   React.useEffect(() => {
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
     if (["all", "pipeline", "b2b_partners", "vendors", "closed"].includes(activeTab)) {
@@ -327,6 +333,7 @@ function CrmV2LeadsInner() {
           <div className="flex justify-between items-center text-xs text-stone-500">
             <span>Showing {leads.length} of {totalLeads} unique CRM contacts</span>
           </div>
+          <div aria-label="Lead queues" className="flex flex-wrap gap-2">{([['all','All leads'],['mine','My leads'],['unassigned','Unassigned'],['due','Follow-up due']] as const).map(([key,label])=><button key={key} aria-pressed={leadView===key} disabled={key==='mine'&&!currentUser} onClick={()=>setLeadView(key)} className={leadView===key?'rounded-lg bg-orange-700 px-3 py-2 text-xs text-white':'rounded-lg border border-stone-200 px-3 py-2 text-xs'}>{label}</button>)}</div>
           <CrmLeadsTable
             leads={leads}
             isLoading={isLoadingLeads}

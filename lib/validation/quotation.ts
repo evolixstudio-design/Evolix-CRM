@@ -16,7 +16,7 @@ export const quotationCreateSchema = z.object({
   email: z.string().email("Invalid email").optional().nullable().or(z.literal("")),
   phone: z.string().optional().nullable(),
   status: z.nativeEnum(QuotationStatus).refine((status) => status !== QuotationStatus.CONVERTED, "Use quotation conversion to create a linked project.").default(QuotationStatus.DRAFT),
-  currency: z.string().default("INR"),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency code.").default("INR"),
   discountAmount: z.number().min(0).max(9999999999.99).multipleOf(0.01).default(0),
   taxRate: z.number().min(0).max(100).default(0),
   validUntil: z.string().datetime().optional().nullable(),

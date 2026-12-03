@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {useSearchParams} from "next/navigation";
 import {
   Clock,
   Phone,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {useDialogFocus} from "@/components/ui/use-dialog-focus";
 import { Badge } from "@/components/ui/badge";
 import { FollowUpOutcome } from "@/lib/services/crm-followup.service";
 import { ALL_SALES_STAGES, SALES_STAGE_LABELS } from "@/lib/crm/constants";
@@ -44,6 +46,7 @@ export function TodayFollowUpsView({
   onSelectLead,
   onRefreshNeeded,
 }: TodayFollowUpsViewProps) {
+  const selectedFollowUp=useSearchParams().get("followUpId");
   const [ownerId, setOwnerId] = React.useState("ALL");
   const [data, setData] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -51,9 +54,14 @@ export function TodayFollowUpsView({
 
   // Outcome completion modal
   const [activeTask, setActiveTask] = React.useState<any | null>(null);
+  const outcomeDialog=useDialogFocus(Boolean(activeTask),()=>setActiveTask(null));
   const [outcome, setOutcome] = React.useState<FollowUpOutcome>("HOT_LEAD");
   const [outcomeNotes, setOutcomeNotes] = React.useState("");
   const [customNextDate, setCustomNextDate] = React.useState("");
+  const [noFollowUpNeeded,setNoFollowUpNeeded]=React.useState(false);
+  const [actionError,setActionError]=React.useState('');
+  const [loadError,setLoadError]=React.useState('');
+  React.useEffect(()=>{setNoFollowUpNeeded(false);setCustomNextDate('');setOutcomeNotes('');setActionError('')},[activeTask?.id]);
 
   // Reschedule modal
   const [rescheduleTask, setRescheduleTask] = React.useState<any | null>(null);
@@ -67,14 +75,15 @@ export function TodayFollowUpsView({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const fetchData = React.useCallback(async () => {
-    setIsLoading(true);
+    setIsLoading(true);setLoadError('');
     try {
       const qs = ownerId && ownerId !== "ALL" ? `?ownerId=${ownerId}` : "";
       const res = await fetch(`/api/crm/follow-ups${qs}`);
       const json = await res.json();
-      if (json.success) setData(json.data);
+      if(!res.ok||!json.success)throw new Error(json.error?.message||'Could not load follow-ups. Retry.');
+      setData(json.data);
     } catch (err) {
-      console.error(err);
+      setLoadError(err instanceof Error?err.message:'Could not load follow-ups. Retry.');
     } finally {
       setIsLoading(false);
     }
@@ -83,6 +92,12 @@ export function TodayFollowUpsView({
   React.useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  React.useEffect(()=>{
+    if(!selectedFollowUp||!data)return;
+    const open=Object.values(data).filter(Array.isArray).flat().find((item:any)=>item.id===selectedFollowUp);
+    if(open)setActiveTask(open);
+  },[selectedFollowUp,data]);
 
   const handleRunDigestNow = async () => {
     setDigestStatus("Generating 09:00 AM IST briefing...");
@@ -109,6 +124,7 @@ export function TodayFollowUpsView({
     e.preventDefault();
     if (!activeTask) return;
     setIsSubmitting(true);
+    setActionError('');
     try {
       const res = await fetch("/api/crm/follow-ups", {
         method: "POST",
@@ -119,16 +135,20 @@ export function TodayFollowUpsView({
           outcome,
           notes: outcomeNotes,
           customNextDate: customNextDate || null,
+          noFollowUpNeeded,
         }),
       });
+      const result=await res.json();
+      if(!res.ok||!result.success)throw new Error(result.error?.message||'Could not save. Your input has been kept; retry.');
       if (res.ok) {
         setActiveTask(null);
         setOutcomeNotes("");
         setCustomNextDate("");
+        setNoFollowUpNeeded(false);
         await fetchData();
         onRefreshNeeded();
       }
-    } finally {
+    } catch(error){setActionError(error instanceof Error?error.message:'Connection failed. Your input has been kept; retry.')} finally {
       setIsSubmitting(false);
     }
   };
@@ -137,6 +157,7 @@ export function TodayFollowUpsView({
     e.preventDefault();
     if (!rescheduleTask || !rescheduleDate) return;
     setIsSubmitting(true);
+    setActionError('');
     try {
       const res = await fetch("/api/crm/follow-ups", {
         method: "POST",
@@ -148,6 +169,8 @@ export function TodayFollowUpsView({
           notes: rescheduleNote || null,
         }),
       });
+      const result=await res.json();
+      if(!res.ok||!result.success)throw new Error(result.error?.message||'Could not save. Your input has been kept; retry.');
       if (res.ok) {
         setRescheduleTask(null);
         setRescheduleDate("");
@@ -155,7 +178,7 @@ export function TodayFollowUpsView({
         await fetchData();
         onRefreshNeeded();
       }
-    } finally {
+    } catch(error){setActionError(error instanceof Error?error.message:'Connection failed. Your input has been kept; retry.')} finally {
       setIsSubmitting(false);
     }
   };
@@ -164,19 +187,22 @@ export function TodayFollowUpsView({
     e.preventDefault();
     if (!noteLead || !quickNote.trim()) return;
     setIsSubmitting(true);
+    setActionError('');
     try {
       const res = await fetch(`/api/crm/leads/${noteLead.id}/activities`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "NOTE", content: quickNote.trim() }),
       });
+      const result=await res.json();
+      if(!res.ok||!result.success)throw new Error(result.error?.message||'Could not save. Your input has been kept; retry.');
       if (res.ok) {
         setNoteLead(null);
         setQuickNote("");
         await fetchData();
         onRefreshNeeded();
       }
-    } finally {
+    } catch(error){setActionError(error instanceof Error?error.message:'Connection failed. Your input has been kept; retry.')} finally {
       setIsSubmitting(false);
     }
   };
@@ -196,10 +222,12 @@ export function TodayFollowUpsView({
   if (isLoading) {
     return (
       <div className="p-10 text-center text-xs text-stone-500 bg-white dark:bg-[#171412] rounded-2xl border border-[#ede8df] dark:border-stone-800">
-        Loading 09:00 AM IST follow-up queue...
+        Loading follow-ups…
       </div>
     );
   }
+
+  if(loadError)return <div role="alert" className="rounded-xl border border-rose-200 bg-white p-4 text-sm"><p>{loadError}</p><Button onClick={fetchData}>Retry follow-ups</Button></div>;
 
   const {
     internalComplianceReviews = [],
@@ -211,6 +239,7 @@ export function TodayFollowUpsView({
 
   return (
     <div className="space-y-5">
+      {actionError&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>}
       {/* Header Bar */}
       <div className="p-4 rounded-2xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -219,7 +248,7 @@ export function TodayFollowUpsView({
           </div>
           <div>
             <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-              09:00 AM IST Automated Follow-Up Command Center
+              Follow-ups
             </h3>
             <p className="text-xs text-stone-500 dark:text-stone-400">
               {clientOutreachDueToday.length} due today •{" "}
@@ -258,50 +287,6 @@ export function TodayFollowUpsView({
       {digestStatus && (
         <div className="p-3 rounded-xl bg-[#fff7ed] dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/40 text-xs text-stone-800 dark:text-orange-200">
           {digestStatus}
-        </div>
-      )}
-
-      {/* Isolated Compliance Reviews */}
-      {internalComplianceReviews.length > 0 && (
-        <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            INTERNAL COMPLIANCE REVIEWS ({internalComplianceReviews.length}) — AUTOMATED CLIENT OUTREACH BLOCKED
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {internalComplianceReviews.map((task: any) => (
-              <div
-                key={task.id}
-                className="p-4 rounded-2xl bg-white dark:bg-[#171412] border border-amber-300 dark:border-amber-800/50 space-y-2 text-xs"
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="font-mono text-[10px] text-amber-700">{task.importTaskId || "COMPLIANCE"}</span>
-                    <h4
-                      onClick={() => onSelectLead(task.lead.id)}
-                      className="font-bold text-stone-900 dark:text-white cursor-pointer hover:text-[#c2410c]"
-                    >
-                      {task.lead.externalId ? `${task.lead.externalId} — ` : ""}
-                      {task.lead.name}
-                    </h4>
-                  </div>
-                  <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-700">
-                    Internal Only • Due {task.dueDate}
-                  </Badge>
-                </div>
-                <p className="text-stone-700 dark:text-stone-300">{task.action}</p>
-                <div className="flex justify-between items-center pt-2 border-t border-stone-100 dark:border-stone-800">
-                  <Button size="sm" variant="ghost" onClick={() => onSelectLead(task.lead.id)} className="h-7 text-xs">
-                    Open Lead Profile
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setActiveTask(task)} className="h-7 text-xs">
-                    Record Internal Review Outcome
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
@@ -358,6 +343,50 @@ export function TodayFollowUpsView({
           </div>
         )}
       </div>
+
+      {/* Isolated Compliance Reviews */}
+      {internalComplianceReviews.length > 0 && (
+        <div className="space-y-3">
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            INTERNAL COMPLIANCE REVIEWS ({internalComplianceReviews.length}) — AUTOMATED CLIENT OUTREACH BLOCKED
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {internalComplianceReviews.map((task: any) => (
+              <div
+                key={task.id}
+                className="p-4 rounded-2xl bg-white dark:bg-[#171412] border border-amber-300 dark:border-amber-800/50 space-y-2 text-xs"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="font-mono text-[10px] text-amber-700">{task.importTaskId || "COMPLIANCE"}</span>
+                    <h4
+                      onClick={() => onSelectLead(task.lead.id)}
+                      className="font-bold text-stone-900 dark:text-white cursor-pointer hover:text-[#c2410c]"
+                    >
+                      {task.lead.externalId ? `${task.lead.externalId} — ` : ""}
+                      {task.lead.name}
+                    </h4>
+                  </div>
+                  <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-700">
+                    Internal Only • Due {task.dueDate}
+                  </Badge>
+                </div>
+                <p className="text-stone-700 dark:text-stone-300">{task.action}</p>
+                <div className="flex justify-between items-center pt-2 border-t border-stone-100 dark:border-stone-800">
+                  <Button size="sm" variant="ghost" onClick={() => onSelectLead(task.lead.id)} className="h-7 text-xs">
+                    Open Lead Profile
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTask(task)} className="h-7 text-xs">
+                    Record Internal Review Outcome
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Upcoming & Dormant Conditional Queue */}
       {(upcomingTasks.length > 0 || conditionalTasks.length > 0) && (
@@ -419,11 +448,11 @@ export function TodayFollowUpsView({
       {/* Modal: Record Outcome */}
       {activeTask && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-[#faf9f5] dark:bg-[#141210] border border-[#ede8df] dark:border-stone-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 text-xs">
+          <div ref={outcomeDialog} role="dialog" aria-modal="true" aria-label="Record follow-up outcome" tabIndex={-1} className="bg-[#faf9f5] dark:bg-[#141210] border border-[#ede8df] dark:border-stone-800 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
             <div>
               <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                Complete Follow-Up &amp; Recommend Next Touch
+                Record outcome and next action
               </h3>
               <p className="text-stone-500 mt-1">
                 Lead: <strong className="text-stone-900 dark:text-white">{activeTask.lead.name}</strong> (
@@ -432,6 +461,9 @@ export function TodayFollowUpsView({
             </div>
 
             <form onSubmit={handleCompleteOutcome} className="space-y-3">
+              {actionError&&<p role="alert" className="text-rose-700">{actionError}</p>}
+              <p>Previous action: {activeTask.action}. Saving records the outcome; it does not send a message.</p>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={noFollowUpNeeded} onChange={e=>setNoFollowUpNeeded(e.target.checked)}/>Do not schedule another follow-up</label>
               <div>
                 <label className="block font-semibold mb-1">Outcome *</label>
                 <select
@@ -480,7 +512,7 @@ export function TodayFollowUpsView({
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={isSubmitting}>
-                  {isSubmitting ? "Saving..." : "Complete & Schedule Next"}
+                  {isSubmitting ? "Saving..." : "Save outcome"}
                 </Button>
               </div>
             </form>

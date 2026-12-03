@@ -1,6 +1,7 @@
 export interface Payslip {
   id: string;
   payrollRunId: string;
+  notes?:string|null;
   userId: string;
   baseSalary: string | number;
   hra: string | number;

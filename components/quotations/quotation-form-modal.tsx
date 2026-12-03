@@ -55,6 +55,7 @@ export function QuotationFormModal({
   const [deliverablesSummary, setDeliverablesSummary] = React.useState("");
   const [status, setStatus] = React.useState<QuotationStatus>(QuotationStatus.DRAFT);
   const [currency, setCurrency] = React.useState("INR");
+  const [taxRate,setTaxRate]=React.useState("0");
   const [discountAmount, setDiscountAmount] = React.useState("0");
   const [validUntil, setValidUntil] = React.useState("");
   const [terms, setTerms] = React.useState("");
@@ -91,6 +92,7 @@ export function QuotationFormModal({
       setPhone(quotation.phone || "");
       setStatus(quotation.status || QuotationStatus.DRAFT);
       setCurrency(quotation.currency || "INR");
+      setTaxRate(String(quotation.taxRate||0));
       setDiscountAmount(String(quotation.discountAmount || 0));
       setValidUntil(quotation.validUntil ? quotation.validUntil.split("T")[0] : "");
       setTerms(quotation.terms || "");
@@ -133,7 +135,7 @@ export function QuotationFormModal({
       setPreparedByDesignation("Business Consultant");
       setPreparedByContact("");
       setStatus(QuotationStatus.DRAFT);
-      setCurrency("INR");
+      setCurrency("INR");setTaxRate("0");
       setDiscountAmount("0");
       const defaultValid = new Date();
       defaultValid.setDate(defaultValid.getDate() + 15);
@@ -174,7 +176,7 @@ export function QuotationFormModal({
   // Preview only; server validates and stores monetary amounts.
   const calculatedSubtotal = items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitRate) || 0), 0);
   const discountNum = parseFloat(discountAmount) || 0;
-  const calculatedTotal = Math.max(0, calculatedSubtotal - discountNum) * (1 + (quotation?.taxRate || 0) / 100);
+  const calculatedTotal = Math.max(0, calculatedSubtotal - discountNum) * (1 + (Number(taxRate)||0) / 100);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -214,7 +216,7 @@ export function QuotationFormModal({
       status,
       currency,
       discountAmount: discountNum,
-      taxRate: quotation?.taxRate||0,
+      taxRate: Number(taxRate)||0,
       validUntil: validUntil ? new Date(validUntil).toISOString() : null,
       terms: terms || null,
       notes: JSON.stringify(notesMetadata),
@@ -240,7 +242,7 @@ export function QuotationFormModal({
               {isEditing ? `Edit Quotation #${quotation?.quotationNumber}` : "Create Business Quotation"}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select a service package preset or customize deliverables, pricing, and commercials (Zero GST).
+              Select a service package preset or customize deliverables, pricing, and terms.
             </p>
           </div>
 
@@ -472,6 +474,7 @@ export function QuotationFormModal({
               ))}
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Currency<select aria-label="Quotation currency" value={currency} onChange={e=>setCurrency(e.target.value)} className="mt-1 block w-full rounded border p-2">{Array.from(new Set([currency,'INR','USD','EUR','GBP'])).map(code=><option key={code}>{code}</option>)}</select></label><label className="text-sm">Applicable tax rate (%)<input aria-label="Quotation tax rate" type="number" min="0" max="100" step="0.01" value={taxRate} onChange={e=>setTaxRate(e.target.value)} className="mt-1 block w-full rounded border p-2"/><span className="text-xs text-stone-500">Use the reviewed rate for this quotation. No tax is added by default.</span></label></div>
             {/* COMMERCIALS & TOTAL AMOUNT SUMMARY (ZERO GST) */}
             <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-4 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="space-y-1">
@@ -492,17 +495,17 @@ export function QuotationFormModal({
 
               <div className="text-right space-y-1">
                 <div className="text-xs text-slate-500">
-                  Professional Fees: <span className="font-semibold text-slate-800 dark:text-slate-200">₹{calculatedSubtotal.toLocaleString("en-IN")}</span>
+                  Professional Fees: <span className="font-semibold text-slate-800 dark:text-slate-200">{currency} {calculatedSubtotal.toLocaleString("en-IN")}</span>
                 </div>
                 {discountNum > 0 && (
                   <div className="text-xs text-rose-600 font-medium">
-                    Discount: -₹{discountNum.toLocaleString("en-IN")}
+                    Discount: -{currency} {discountNum.toLocaleString("en-IN")}
                   </div>
                 )}
                 <div className="text-base sm:text-lg font-black text-slate-900 dark:text-white border-t border-amber-500 pt-1">
-                  TOTAL: <span className="text-amber-600 dark:text-amber-400">₹{calculatedTotal.toLocaleString("en-IN")}</span>
+                  TOTAL: <span className="text-amber-600 dark:text-amber-400">{currency} {calculatedTotal.toLocaleString("en-IN")}</span>
                 </div>
-                <div className="text-[10px] text-slate-400 font-medium">Zero GST &bull; Net Commercial Amount</div>
+                <div className="text-[10px] text-slate-400 font-medium">Saved rates and totals are validated by the server</div>
               </div>
             </div>
           </div>

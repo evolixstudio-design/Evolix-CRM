@@ -53,6 +53,7 @@ export interface InvoiceItem {
   receivedAmount?: number;
   outstandingAmount?: number;
   requiresReconciliation?: boolean;
+  isWorkflowLinked?:boolean;
   terms: string | null;
   notes: string | null;
   items: InvoiceItemData[];

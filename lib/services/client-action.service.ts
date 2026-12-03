@@ -1,9 +1,10 @@
+import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import { createHash,randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { AppError } from '@/lib/errors';
-import { freezeQuotation, lockProjectWorkflow, workflowActor } from './project-workflow.service';
+import { freezeQuotation, quotationSnapshotMatches, lockProjectWorkflow, workflowActor } from './project-workflow.service';
 export const clientLinkSchema=z.object({kind:z.enum(['QUOTATION_ACCEPTANCE','ONBOARDING','DELIVERY_APPROVAL']),quotationId:z.string().uuid().optional(),projectId:z.string().uuid().optional(),expiresDays:z.number().int().min(1).max(30).default(7)}).strict();
 const tokenSchema=z.string().regex(/^[a-f0-9]{64}$/);
 const hash=(token:string)=>createHash('sha256').update(tokenSchema.parse(token)).digest('hex');
@@ -21,6 +22,8 @@ export async function issueClientLink(actorId:string,raw:unknown){
    await tx.$queryRaw`SELECT id FROM quotations WHERE id=${input.quotationId}::uuid FOR UPDATE`;
    const q=await tx.quotation.findFirst({where:{id:input.quotationId,isArchived:false}});
    if(!q||!['SENT','VIEWED'].includes(q.status))throw AppError.conflict('Publish an unaccepted quotation before sharing it.');
+   await lockQuotationRevision(tx,q);await assertCurrentQuotationRevision(tx,q);
+   if(q.validUntil&&q.validUntil<new Date())throw AppError.conflict('Quotation validity has ended. Publish a new revision.');
    scopeHash=(await freezeQuotation(tx,q.id)).scopeHash;
   }else{
    if(!input.projectId||input.quotationId)throw AppError.unprocessableEntity('Select the project to share.');
@@ -43,10 +46,13 @@ export async function readClientLink(token:string){
  return prisma.$transaction(async tx=>{
   const link=await findLink(tx,token);
   if(link.kind==='QUOTATION_ACCEPTANCE'){
-   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true}});
+   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true,items:{orderBy:{order:'asc'}}}});
    if(!q?.scopeSnapshot||q.scopeSnapshot.scopeHash!==link.scopeHash)throw AppError.conflict('This quotation version is unavailable. Request a new link.');
+   if(!quotationSnapshotMatches(q,q.scopeSnapshot))throw AppError.conflict('This quotation differs from its published revision. Ask for a reconciled copy.');
+   const completed=Boolean(link.consumedAt||q.scopeSnapshot.acceptedAt||['ACCEPTED','CONVERTED'].includes(q.status));
+   if(!completed){await assertCurrentQuotationRevision(tx,q);if(q.validUntil&&q.validUntil<new Date())throw AppError.conflict('Quotation validity has ended. Request a current revision.');}
    const scope=z.object({quotationNumber:z.string(),contactName:z.string(),companyName:z.string().nullable(),currency:z.string(),terms:z.string().nullable(),totalAmount:z.string(),discountAmount:z.string(),items:z.array(z.object({description:z.string(),quantity:z.number(),unitRate:z.string(),amount:z.string()}))}).parse(q.scopeSnapshot.scope);
-   return {kind:link.kind,completed:Boolean(link.consumedAt),expiresAt:link.expiresAt,title:q.quotationNumber,scope,checklist:[]};
+   return {kind:link.kind,completed,expiresAt:link.expiresAt,title:q.quotationNumber,scope:{...scope,revisionNumber:q.revisionNumber,validUntil:q.validUntil,acceptedAt:q.scopeSnapshot.acceptedAt},checklist:[]};
   }
   const project=await tx.project.findFirst({where:{id:link.projectId!,isArchived:false},include:{onboardingWorkflow:true}});
   if(!project?.onboardingWorkflow||project.status==='CANCELLED')throw AppError.notFound('Project unavailable.');
@@ -61,7 +67,8 @@ export async function submitClientLink(token:string,raw:unknown){
   const link=await findLink(tx,token);if(link.consumedAt)return {completed:true};
   if(link.kind==='QUOTATION_ACCEPTANCE'){
    await tx.$queryRaw`SELECT id FROM quotations WHERE id=${link.quotationId}::uuid FOR UPDATE`;
-   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true}});
+   const q=await tx.quotation.findFirst({where:{id:link.quotationId!,isArchived:false},include:{scopeSnapshot:true,items:{orderBy:{order:'asc'}}}});
+   if(q){await lockQuotationRevision(tx,q);if(q.scopeSnapshot?.acceptedAt&&['ACCEPTED','CONVERTED'].includes(q.status))return {completed:true};await assertCurrentQuotationRevision(tx,q);}
    if(!q?.scopeSnapshot||q.scopeSnapshot.scopeHash!==link.scopeHash||!['SENT','VIEWED'].includes(q.status)||q.validUntil&&q.validUntil<new Date())throw AppError.conflict('This quotation is no longer available for acceptance.');
    await tx.quotation.update({where:{id:q.id},data:{status:'ACCEPTED'}});await freezeQuotation(tx,q.id,true);
   }else{

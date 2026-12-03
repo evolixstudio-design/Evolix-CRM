@@ -47,7 +47,9 @@ export async function changeCampaign(actorId:string,id:string,action:'LAUNCH'|'P
  await prisma.$transaction(async tx=>{await requireEmailSender(tx,actorId,true);await tx.$queryRaw`SELECT id FROM email_campaigns WHERE id=${id}::uuid FOR UPDATE`;
   const c=await tx.emailCampaign.findUnique({where:{id}});if(!c?.approvedHash||!c.approvedSnapshot)throw AppError.conflict('Preview and approve the audience and content first.');
   if(c.status==='CANCELLED'||c.status==='COMPLETED')throw AppError.conflict('This campaign has ended.');
+  if(['LAUNCH','RESUME'].includes(action)&&!sendcorexClient.isConfigured())throw AppError.conflict('Connect the sending provider before launch. Approval is saved; nothing was submitted.');
   if(['LAUNCH','RESUME'].includes(action)&&(!isLiveSendingActive()||controlledEmailMode()))throw AppError.conflict('Production sending is disabled. Approval is saved; no recipients were submitted.');
+  if(['LAUNCH','RESUME'].includes(action)){const allowance=await sendingAllowance(tx);if(!allowance.totalRemaining||!allowance.marketingRemaining)throw AppError.conflict('No outreach allowance remains. Wait for the next allowance check before launching.');}
   await tx.emailCampaign.update({where:{id},data:{status:action==='PAUSE'?'PAUSED':action==='CANCEL'?'CANCELLED':c.scheduledAt&&c.scheduledAt>new Date()?'SCHEDULED':'SENDING',...(['LAUNCH','RESUME'].includes(action)?{startedAt:c.startedAt||new Date()}:{})}});
   if(action==='PAUSE'||action==='CANCEL')await tx.emailCampaignRecipient.updateMany({where:{campaignId:id,state:'SCHEDULED'},data:{state:'CANCEL_PENDING',lastError:'Provider cancellation is pending. It may still send until cancellation is confirmed.'}});
   if(action==='CANCEL')await tx.emailCampaignRecipient.updateMany({where:{campaignId:id,state:{in:['PENDING','WAITING_QUOTA']}},data:{state:'CANCELLED'}});
@@ -64,7 +66,9 @@ export async function getCampaign(actorId:string,id:string,after?:string){
   const c=await tx.emailCampaign.findUnique({where:{id},include:{recipients:{orderBy:{id:'asc'},take:101,...(after?{cursor:{id:after},skip:1}:{}),include:{message:{select:{id:true,status:true,providerMessageId:true,deliveredAt:true}}}}}});
   if(!c)throw AppError.notFound('Campaign not found.');
   const recipients=c.recipients.slice(0,100);
-  return {...c,recipients,nextRecipientCursor:c.recipients.length>100?recipients[99].id:null,quota:await sendingAllowance(tx),nextRecoveryCheck:'Daily at 09:00 IST, or use Check pending. Inbox sync runs on opening or manual refresh.'};
+  const quota=await sendingAllowance(tx);
+  const launchBlockers=[...(!c.approvedAt?['Founder approval is required.']:[]),...(!sendcorexClient.isConfigured()?['The sending provider is not configured.']:[]),...(!isLiveSendingActive()||controlledEmailMode()?['Live bulk dispatch is disabled in this environment.']:[]),...(!quota.totalRemaining||!quota.marketingRemaining?['Waiting for the next outreach allowance.']:[])];
+  return {...c,launchBlockers,recipients,nextRecipientCursor:c.recipients.length>100?recipients[99].id:null,quota,nextRecoveryCheck:'Daily at 09:00 IST, or use Check pending. Inbox sync runs on opening or manual refresh.'};
  },{timeout:20000})
 }
 export async function dispatchCampaign(id:string,limit=5,deadline=Date.now()+45000){

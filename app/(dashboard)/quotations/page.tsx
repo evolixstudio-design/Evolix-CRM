@@ -389,7 +389,7 @@ export default function QuotationsPage() {
                       }}
                       className="hover:text-[#c2410c] text-left underline decoration-stone-300 underline-offset-2"
                     >
-                      {q.quotationNumber}
+                      {q.quotationNumber}<span className="block text-xs font-normal text-stone-500">Revision {q.revisionNumber} · Valid {q.validUntil?formatDate(q.validUntil):'not set'}</span>
                     </button>
                   </td>
 
@@ -427,7 +427,7 @@ export default function QuotationsPage() {
                   </td>
 
                   <td className="p-3.5 text-right font-black text-stone-900">
-                    ₹{q.totalAmount.toLocaleString("en-IN")}
+                    {q.currency} {q.totalAmount.toLocaleString("en-IN")}
                   </td>
 
                   <td className="p-3.5 text-stone-500 font-medium">

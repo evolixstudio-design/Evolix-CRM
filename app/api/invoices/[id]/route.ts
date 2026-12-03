@@ -1,6 +1,8 @@
+import {assertSameOrigin} from '@/lib/http/same-origin';
+import {readBoundedJson} from '@/lib/http/read-bounded-json';
 import { NextResponse } from "next/server";
 import { requireCoFounder } from "@/lib/permissions";
-import { getInvoiceById, updateInvoiceStatus, deleteInvoice } from "@/lib/services/invoice.service";
+import { getInvoiceById, updateInvoiceStatus, deleteInvoice,updateInvoiceDraft } from "@/lib/services/invoice.service";
 import { invoiceStatusUpdateSchema } from "@/lib/validation/invoice";
 import { handleApiError, AppError } from "@/lib/errors";
 
@@ -11,7 +13,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
+    const user = await requireCoFounder(undefined,req);
     const invoice = await getInvoiceById(user, (await params).id);
 
     return NextResponse.json({
@@ -28,8 +30,10 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
-    const body = await req.json();
+    const user = await requireCoFounder(undefined,req);
+    assertSameOrigin(req);
+    const body = await readBoundedJson(req,220000) as Record<string,unknown>;
+    if(body.action==='SAVE_DRAFT')return NextResponse.json({success:true,data:await updateInvoiceDraft(user,(await params).id,body)});
 
     if (body.status) {
       const validation = invoiceStatusUpdateSchema.safeParse(body);
@@ -57,7 +61,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await requireCoFounder();
+    const user = await requireCoFounder(undefined,req);
+    assertSameOrigin(req);
     const result = await deleteInvoice(user, (await params).id);
 
     return NextResponse.json({

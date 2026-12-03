@@ -11,6 +11,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Toast } from '@/components/ui/toast';
+import { importCandidateSchema } from '@/lib/validation/crm-import';
 import { Badge } from "@/components/ui/badge";
 import { ALL_SALES_STAGES, CONTACT_TYPE_OPTIONS, SALES_STAGE_LABELS } from "@/lib/crm/constants";
 import { ContactType, SalesStage } from "@prisma/client";
@@ -25,7 +27,8 @@ const MAPPABLE_FIELDS = [
   { key: "externalId", label: "External Lead ID" },
   { key: "name", label: "Client / Business Name" },
   { key: "companyName", label: "Company Name" },
-  { key: "phone", label: "Phone / WhatsApp *" },
+  { key: "email", label: "Email address" },
+  { key: "phone", label: "Phone / WhatsApp (or email)" },
   { key: "alternatePhone", label: "Alternate Phone" },
   { key: "campaign", label: "Campaign" },
   { key: "contactType", label: "Contact Type" },
@@ -68,15 +71,8 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
-  // Default Owner = Qusai
-  React.useEffect(() => {
-    if (owners.length > 0 && !ownerId) {
-      const q = owners.find(
-        (o) => o.email?.toLowerCase() === "qusai@evolix.io" || o.name.toLowerCase().includes("qusai")
-      );
-      setOwnerId(q ? q.id : owners[0].id);
-    }
-  }, [owners, ownerId]);
+  const [toast,setToast]=React.useState<{type:'success'|'error'|'info';title:string;message:string}|null>(null);
+  const eligibleCount=editableRecords.filter(rec=>importCandidateSchema.safeParse(rec).success&&!rec.isDuplicateInDb&&!rec.isDuplicateInFile).length;
 
   const fetchBatches = React.useCallback(async () => {
     try {
@@ -113,6 +109,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
       setEditableRecords(json.data.records || []);
     } catch (err: any) {
       setErrorMsg(err.message);
+      setToast({type:'error',title:'Import needs attention',message:`${err.message} Your file and column mapping are kept. Correct flagged rows or retry.`});
     } finally {
       setIsLoading(false);
     }
@@ -185,12 +182,14 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
         throw new Error(json.error?.message || json.error || "Import execution failed.");
       }
       setReport(json.data);
+      setToast({type:json.data.failedCount?'info':json.data.dryRun?'info':'success',title:json.data.dryRun?'Preview checked; nothing saved':json.data.replayed?'Previously confirmed import':'Import confirmed',message:`${json.data.savedCount} saved · ${json.data.skippedCount} skipped · ${json.data.failedCount} failed. Review the row details below.`});
       if (!dryRun) {
         await fetchBatches();
         onImportComplete();
       }
     } catch (err: any) {
       setErrorMsg(err.message);
+      setToast({type:'error',title:'Import needs attention',message:`${err.message} Your file and column mapping are kept. Correct flagged rows or retry.`});
     } finally {
       setIsLoading(false);
     }
@@ -211,6 +210,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
       onImportComplete();
     } catch (err: any) {
       setErrorMsg(err.message);
+      setToast({type:'error',title:'Import needs attention',message:`${err.message} Your file and column mapping are kept. Correct flagged rows or retry.`});
     } finally {
       setIsLoading(false);
     }
@@ -218,16 +218,17 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
 
   return (
     <div className="space-y-5 text-xs">
+      {toast&&<div role="status" className="fixed right-4 bottom-4 z-[90] max-w-[calc(100vw-2rem)]"><Toast {...toast} onClose={()=>setToast(null)}/></div>}
       {/* Step 1: Campaign, Upload & Owner */}
       <div className="p-5 rounded-2xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4 text-[#c2410c]" />
-              Reusable Campaign Lead Import Wizard (.xlsx, .csv, .json)
+              Import leads
             </h3>
             <p className="text-stone-500 mt-0.5">
-              Upload Meta Ads spreadsheets or CRM JSON exports, map columns, fix phones inline, preview duplicates, and import transactionally.
+              Upload a file, map your columns and review flagged rows. Each lead needs a valid email or phone. Maximum 1,000 rows per import.
             </p>
           </div>
         </div>
@@ -270,10 +271,12 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
           <div>
             <label className="block font-semibold mb-1">2. Assign Imported Owner</label>
             <select
+              aria-label="Imported lead owner"
               value={ownerId}
               onChange={(e) => setOwnerId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-[#faf9f5] dark:bg-stone-900"
             >
+              <option value="">Choose lead owner</option>
               {owners.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -302,7 +305,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
             {fileName ? `Selected: ${fileName}` : "Click to upload Excel (.xlsx), CSV (.csv), or JSON (.json)"}
           </span>
           <span className="text-[11px] text-stone-500 mt-0.5">
-            Phone numbers are parsed strictly as strings to avoid scientific notation.
+            Email or phone is required. Duplicate contacts are preserved; separate businesses are not merged.
           </span>
           <input type="file" accept=".xlsx,.csv,.tsv,.json" onChange={handleFileChange} className="hidden" />
         </label>
@@ -325,7 +328,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
               <Badge variant="success">Valid: {preview.validCount}</Badge>
               <Badge variant="warning">Duplicates: {preview.duplicateCount}</Badge>
               {preview.invalidPhoneCount > 0 && (
-                <Badge variant="destructive">Invalid Phone: {preview.invalidPhoneCount}</Badge>
+                <Badge variant="destructive">Flagged rows: {preview.invalidPhoneCount}</Badge>
               )}
               {preview.complianceIsolateCount > 0 && (
                 <Badge variant="outline" className="border-amber-400 text-amber-700">
@@ -398,7 +401,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
                 <tr>
                   <th className="py-2 px-3">#</th>
                   <th className="py-2 px-3">Name (Editable)</th>
-                  <th className="py-2 px-3">Phone (Editable)</th>
+                  <th className="py-2 px-3">Phone (Editable)</th><th className="py-2 px-3">Email (Editable)</th>
                   <th className="py-2 px-3">Campaign</th>
                   <th className="py-2 px-3">Type</th>
                   <th className="py-2 px-3">Stage</th>
@@ -413,14 +416,14 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
                     </td>
                     <td className="py-2 px-3">
                       <input
-                        value={rec.name}
+                        aria-label={`Name for row ${rec.rowNumber}`} value={rec.name}
                         onChange={(e) => handleRecordEdit(rec.rowNumber, "name", e.target.value)}
                         className="w-full px-2 py-1 rounded border border-stone-200 dark:border-stone-700 bg-transparent"
                       />
                     </td>
                     <td className="py-2 px-3">
                       <input
-                        value={rec.phoneNormalized || rec.phoneRaw}
+                        aria-label={`Phone for row ${rec.rowNumber}`} value={rec.phoneRaw}
                         onChange={(e) => {
                           handleRecordEdit(rec.rowNumber, "phoneRaw", e.target.value);
                           handleRecordEdit(rec.rowNumber, "phoneNormalized", e.target.value);
@@ -428,6 +431,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
                         className="w-36 px-2 py-1 rounded border border-stone-200 dark:border-stone-700 bg-transparent font-mono"
                       />
                     </td>
+                    <td className="py-2 px-3"><input aria-label={`Email for row ${rec.rowNumber}`} value={rec.email||''} onChange={e=>handleRecordEdit(rec.rowNumber,'email',e.target.value)} className="min-w-48 w-full rounded border border-stone-200 px-2 py-1"/></td>
                     <td className="py-2 px-3 text-[11px]">{rec.campaignName || rec.campaignCode}</td>
                     <td className="py-2 px-3">
                       <select
@@ -456,13 +460,13 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
                       </select>
                     </td>
                     <td className="py-2 px-3">
-                      {!rec.isValidPhone ? (
+                      {!importCandidateSchema.safeParse(rec).success ? (
                         <Badge variant="destructive" className="text-[10px]">
-                          Invalid Phone
+                          Needs correction
                         </Badge>
-                      ) : rec.isDuplicateInDb ? (
+                      ) : rec.isDuplicateInDb||rec.isDuplicateInFile ? (
                         <Badge variant="warning" className="text-[10px]">
-                          Dup: {rec.duplicateExistingName}
+                          Duplicate: {rec.duplicateExistingName||'earlier file row'}
                         </Badge>
                       ) : rec.salesStage === SalesStage.COMPLIANCE_HOLD ? (
                         <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-700">
@@ -480,12 +484,12 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
             </table>
           </div>
 
-          <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+          <p role="status">{eligibleCount} eligible new leads. Flagged rows will be reported as failed; duplicates will be skipped. Choose a lead owner before saving.</p><ul className="space-y-1 text-rose-700">{editableRecords.flatMap(rec=>{const result=importCandidateSchema.safeParse(rec);return result.success?[]:[<li key={rec.rowNumber}>Row {rec.rowNumber}: {result.error.issues.map(issue=>`${issue.path.join('.')}: ${issue.message}`).join('; ')}</li>]})}</ul><div className="flex flex-wrap justify-end gap-2.5 pt-2">
             <Button size="sm" variant="outline" disabled={isLoading} onClick={() => handleExecuteImport(true)}>
-              Run Dry-Run Simulation
+              Check without saving
             </Button>
-            <Button size="sm" variant="primary" disabled={isLoading} onClick={() => handleExecuteImport(false)}>
-              {isLoading ? "Processing..." : `Approve & Import ${editableRecords.length} Records`}
+            <Button size="sm" variant="primary" disabled={isLoading||!ownerId} onClick={() => handleExecuteImport(false)}>
+              {isLoading ? "Processing..." : `Import ${eligibleCount} eligible leads`}
             </Button>
           </div>
         </div>
@@ -504,7 +508,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
               <span className="font-bold">{report.totalRecordsProcessed}</span>
             </div>
             <div>
-              <span className="text-[10px] text-stone-500 block">Imported Leads</span>
+              <span className="text-[10px] text-stone-500 block">Saved leads</span>
               <span className="font-bold text-emerald-700">{report.importedLeadsCount}</span>
             </div>
             <div>
@@ -512,7 +516,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
               <span className="font-bold">{report.linkedExistingCount}</span>
             </div>
             <div>
-              <span className="text-[10px] text-stone-500 block">Skipped Dups</span>
+              <span className="text-[10px] text-stone-500 block">Skipped duplicates</span>
               <span className="font-bold">{report.skippedDuplicatesCount}</span>
             </div>
             <div>
@@ -529,6 +533,7 @@ export function ImportWizard({ campaigns, owners, onImportComplete }: ImportWiza
         </div>
       )}
 
+      {report?.rows?.length>0&&<details open={report.failedCount>0} className="rounded-xl border border-stone-200 bg-white p-4"><summary className="cursor-pointer font-semibold">Import row results · {report.failedCount} failed</summary><ul className="mt-3 space-y-2">{report.rows.map((row:any)=><li key={row.rowNumber} className={row.status==='FAILED'?'text-rose-700':'text-stone-600'}>Row {row.rowNumber} · {row.status.replaceAll('_',' ')} · {row.message}</li>)}</ul></details>}
       {/* Import Batch Audit & Rollback History */}
       {batches.length > 0 && (
         <div className="rounded-2xl bg-white dark:bg-[#171412] border border-[#ede8df] dark:border-stone-800 overflow-hidden">

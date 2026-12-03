@@ -20,6 +20,7 @@ export async function GET(request: Request) {
       salesStage: (searchParams.get("salesStage") as any) || undefined,
       priority: (searchParams.get("priority") as any) || undefined,
       ownerId: searchParams.get("ownerId") || undefined,
+      followUpDue:searchParams.get("followUpDue")==="true",
       dateFrom: searchParams.get("dateFrom") || undefined,
       dateTo: searchParams.get("dateTo") || undefined,
       search: searchParams.get("search") || undefined,

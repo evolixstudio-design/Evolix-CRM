@@ -1,3 +1,4 @@
+import {lockQuotationRevision,assertCurrentQuotationRevision} from './quotation-revision';
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { requireCoFounder } from "@/lib/permissions";
@@ -27,6 +28,10 @@ function formatQuotation(q: any): QuotationItem {
   return {
     id: q.id,
     quotationNumber: q.quotationNumber,
+    revisionNumber:q.revisionNumber,
+    parentQuotationId:q.parentQuotationId||null,
+    acceptedAt:q.scopeSnapshot?.acceptedAt?.toISOString()||null,
+    publishedAt:q.scopeSnapshot?.createdAt?.toISOString()||null,
     convertedProjectId: q.convertedProjectId || null,
     recurringContractId:q.opportunity?.recurringContract?.id||null,
     isRecurring:q.opportunity?.classification==='RECURRING_SERVICE',
@@ -106,6 +111,7 @@ export async function getQuotations(
       select: {
         id: true,
         quotationNumber: true,
+      revisionNumber:true, parentQuotationId:true, scopeSnapshot:{select:{acceptedAt:true,createdAt:true}},
         convertedProjectId: true,
       opportunity:{select:{classification:true,recurringContract:{select:{id:true}}}},
         leadId: true,
@@ -159,6 +165,7 @@ export async function getQuotationById(user: AuthUser, id: string): Promise<Quot
     select: {
       id: true,
       quotationNumber: true,
+      revisionNumber:true, parentQuotationId:true, scopeSnapshot:{select:{acceptedAt:true,createdAt:true}},
       convertedProjectId: true,
       opportunity:{select:{classification:true,recurringContract:{select:{id:true}}}},
       leadId: true,
@@ -246,7 +253,11 @@ export async function createQuotation(user: AuthUser, data: any, revisionOf?: st
 
   const discount = new Prisma.Decimal(data.discountAmount);
   if (subtotal.greaterThan("9999999999.99")) throw AppError.unprocessableEntity("Quotation total exceeds the supported monetary limit.");
-  const totalAmount = Prisma.Decimal.max(0, subtotal.sub(discount));
+  if(discount.gt(subtotal))throw AppError.unprocessableEntity('Discount cannot exceed the quotation subtotal.');
+  const taxRate=new Prisma.Decimal(data.taxRate);
+  const net=subtotal.sub(discount);
+  const totalAmount=net.add(net.mul(taxRate).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP));
+  if(totalAmount.gt('9999999999.99'))throw AppError.unprocessableEntity('Quotation total exceeds the supported monetary limit.');
 
   const newQuotation = await prisma.$transaction(async (tx) => {
     await workflowActor(tx, user.id, true);
@@ -255,6 +266,8 @@ export async function createQuotation(user: AuthUser, data: any, revisionOf?: st
       z.string().uuid().parse(revisionOf);
       const source=await tx.quotation.findFirst({where:{id:revisionOf,isArchived:false}});
       if(!source)throw AppError.notFound('Original quotation unavailable.');
+      if(source.clientId&&data.clientId&&source.clientId!==data.clientId)throw AppError.conflict('A revision must retain its original business. Create a separate quotation for another client.');
+      if(source.leadId&&data.leadId&&source.leadId!==data.leadId)throw AppError.conflict('A revision must retain its originating lead.');
       data={...data,clientId:data.clientId||source.clientId,leadId:data.leadId||source.leadId};
       parentQuotationId=source.parentQuotationId||source.id;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'quotation_revision_'+parentQuotationId}))`;
@@ -279,7 +292,7 @@ export async function createQuotation(user: AuthUser, data: any, revisionOf?: st
         status: data.status || QuotationStatus.DRAFT,
         currency: data.currency || "INR",
         discountAmount: discount,
-        taxRate: new Prisma.Decimal(0),
+        taxRate,
         subtotal,
         totalAmount,
         validUntil: data.validUntil ? new Date(data.validUntil) : null,
@@ -312,6 +325,8 @@ export async function updateQuotationStatus(user: AuthUser, id: string, status: 
     await tx.$queryRaw`SELECT id FROM quotations WHERE id = ${id}::uuid FOR UPDATE`;
     const existing = await tx.quotation.findUnique({ where: { id } });
     if (!existing) throw AppError.notFound("Quotation not found.");
+    await lockQuotationRevision(tx,existing);
+    if([QuotationStatus.SENT,QuotationStatus.VIEWED,QuotationStatus.ACCEPTED].includes(status as any))await assertCurrentQuotationRevision(tx,existing);
     if (existing.status === QuotationStatus.ACCEPTED && status !== QuotationStatus.ACCEPTED) throw AppError.conflict("Accepted quotations are preserved. Create a revision for changes.");
     if (existing.status === QuotationStatus.SENT && status === QuotationStatus.DRAFT) throw AppError.conflict("Published quotations are preserved. Create a revision for changes.");
     if (existing.convertedProjectId || existing.status === QuotationStatus.CONVERTED) throw AppError.conflict("Converted quotations must retain their project history.");
@@ -332,6 +347,7 @@ export async function linkQuotationClient(user: AuthUser, id: string, clientId: 
     if (quotation.convertedProjectId || quotation.status === QuotationStatus.CONVERTED) throw AppError.conflict("Converted quotations must retain their original client and project history.");
     const client = await tx.client.findUnique({ where: { id: clientId }, select: { id: true } });
     if (!client) throw AppError.notFound("CRM client not found.");
+    if(quotation.clientId&&quotation.clientId!==clientId&&quotation.status!=='DRAFT')throw AppError.conflict('The published quotation belongs to another client. Create a revision instead of relinking it.');
     await tx.quotation.update({ where: { id }, data: { clientId } });
     await tx.activityLog.create({ data: { userId: user.id, action: ActivityAction.QUOTATION_UPDATED, entityType: EntityType.QUOTATION, entityId: id, metadata: { linkedClientId: clientId } } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));

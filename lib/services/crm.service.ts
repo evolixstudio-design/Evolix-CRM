@@ -88,6 +88,7 @@ export interface CrmLeadFilterOptions {
   salesStage?: SalesStage;
   priority?: LeadPriority;
   ownerId?: string;
+  followUpDue?:boolean;
   dateFrom?: string;
   dateTo?: string;
   search?: string;
@@ -545,7 +546,8 @@ export async function getCrmLeadsList(filters: CrmLeadFilterOptions = {}) {
   if (filters.contactType) where.contactType = filters.contactType;
   if (filters.salesStage) where.salesStage = filters.salesStage;
   if (filters.priority) where.priority = filters.priority;
-  if (filters.ownerId) where.assignedToId = filters.ownerId;
+  if(filters.ownerId)where.assignedToId=filters.ownerId==='UNASSIGNED'?null:filters.ownerId;
+  if(filters.followUpDue){const {end}=getISTTodayBounds();where.nextFollowUpAt={lte:end};where.salesStage={notIn:CLOSED_SALES_STAGES};}
 
   if (filters.dateFrom || filters.dateTo) {
     where.createdAt = {};
@@ -560,6 +562,7 @@ export async function getCrmLeadsList(filters: CrmLeadFilterOptions = {}) {
       { name: { contains: s, mode: "insensitive" } },
       { companyName: { contains: s, mode: "insensitive" } },
       { phone: { contains: s } },
+      { email: {contains:s,mode:"insensitive"} },
       { externalId: { contains: s, mode: "insensitive" } },
       { requirement: { contains: s, mode: "insensitive" } },
     ];

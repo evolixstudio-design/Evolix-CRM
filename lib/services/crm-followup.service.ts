@@ -1,3 +1,4 @@
+import { workflowActor } from './project-workflow.service';
 import { prisma } from "@/lib/db/prisma";
 import { AppError } from "@/lib/errors";
 import { formatPhoneForDisplay, getWhatsAppLink, getTelLink } from "@/lib/utils/phone";
@@ -287,18 +288,27 @@ export async function completeFollowUpWithOutcome(params: {
   notes?: string | null;
   customNextDate?: string | null;
   customNextAction?: string | null;
+  noFollowUpNeeded?: boolean;
   newSalesStage?: SalesStage;
   actorUserId: string;
 }) {
-  const followUp = await prisma.leadFollowUp.findUnique({
+  return prisma.$transaction(async (tx) => {
+  await workflowActor(tx,params.actorUserId,true);
+  const initial=await tx.leadFollowUp.findUnique({where:{id:params.followUpId},select:{leadId:true}});
+  if(!initial)throw AppError.notFound('Follow-up task not found.');
+  await tx.$queryRaw`SELECT id FROM leads WHERE id=${initial.leadId}::uuid FOR UPDATE`;
+  const followUp = await tx.leadFollowUp.findUnique({
     where: { id: params.followUpId },
     include: { lead: true },
   });
   if (!followUp) throw AppError.notFound("Follow-up task not found.");
 
+  if(followUp.isArchived||followUp.lead.isArchived)throw AppError.conflict('This follow-up is archived.');
+  if(followUp.isCompleted)return {completedTaskId:followUp.id,outcome:followUp.outcome,alreadyCompleted:true};
+  if(followUp.taskStatus!==FollowUpTaskStatus.OPEN)throw AppError.conflict('Only an active open follow-up can be completed.');
   const now = new Date();
   const recommendation = calculateNextFollowUpDate(params.outcome, now);
-  const nextDate = params.customNextDate
+  const nextDate = params.noFollowUpNeeded ? null : params.customNextDate
     ? new Date(`${params.customNextDate}T09:00:00.000+05:30`)
     : recommendation.nextDate;
 
@@ -318,7 +328,7 @@ export async function completeFollowUpWithOutcome(params: {
 
   const isClosing = RESOLVED_OUTCOMES.has(params.outcome) || CLOSED_SALES_STAGES.includes(nextStage);
 
-  return prisma.$transaction(async (tx) => {
+
     await tx.leadFollowUp.update({
       where: { id: followUp.id },
       data: {
@@ -430,19 +440,14 @@ export async function completeFollowUpWithOutcome(params: {
       }
     }
 
-    const effectiveNextDate = createdNextTask
-      ? createdNextTask.dueDate
-      : unlockedIds.length > 0
-      ? nextDate
-      : nextDate;
-
+    const nextOpen=await tx.leadFollowUp.findFirst({where:{leadId:followUp.leadId,isArchived:false,isCompleted:false,taskStatus:FollowUpTaskStatus.OPEN},orderBy:[{dueDate:'asc'},{id:'asc'}]});
     await tx.lead.update({
       where: { id: followUp.leadId },
       data: {
         salesStage: nextStage,
         status: mapSalesStageToLegacyStatus(nextStage),
-        nextFollowUpAt: isClosing ? null : effectiveNextDate || null,
-        nextAction: isClosing ? "Closed" : params.customNextAction || recommendation.recommendation,
+        nextFollowUpAt: isClosing ? null : nextOpen?.dueDate || null,
+        nextAction: isClosing ? "Closed" : nextOpen?.action || "No follow-up scheduled",
         lastContactDate: now,
         lastContactDetail: params.notes?.trim()
           ? params.notes.trim()
@@ -471,12 +476,15 @@ export async function rescheduleFollowUp(params: {
   notes?: string | null;
   actorUserId: string;
 }) {
-  const existing = await prisma.leadFollowUp.findUnique({ where: { id: params.followUpId } });
-  if (!existing) throw AppError.notFound("Follow-up task not found.");
-
-  const nextDue = new Date(`${params.dueDate}T${params.timeIST || "09:00"}:00+05:30`);
-
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async(tx)=>{
+    await workflowActor(tx,params.actorUserId,true);
+    const initial=await tx.leadFollowUp.findUnique({where:{id:params.followUpId},select:{leadId:true}});
+    if(!initial)throw AppError.notFound('Follow-up task not found.');
+    await tx.$queryRaw`SELECT id FROM leads WHERE id=${initial.leadId}::uuid FOR UPDATE`;
+    const existing=await tx.leadFollowUp.findUniqueOrThrow({where:{id:params.followUpId}});
+    if(existing.isCompleted||existing.isArchived||existing.taskStatus!==FollowUpTaskStatus.OPEN)throw AppError.conflict('Only an open follow-up can be rescheduled.');
+    const nextTime=params.timeIST!==undefined?params.timeIST||'09:00':existing.timeIST||'09:00';
+    const nextDue=new Date(`${params.dueDate}T${nextTime}:00+05:30`);
     const updated = await tx.leadFollowUp.update({
       where: { id: params.followUpId },
       data: {
@@ -487,10 +495,8 @@ export async function rescheduleFollowUp(params: {
       },
     });
 
-    await tx.lead.update({
-      where: { id: existing.leadId },
-      data: { nextFollowUpAt: nextDue },
-    });
+    const nextOpen=await tx.leadFollowUp.findFirst({where:{leadId:existing.leadId,isArchived:false,isCompleted:false,taskStatus:FollowUpTaskStatus.OPEN},orderBy:[{dueDate:'asc'},{id:'asc'}]});
+    await tx.lead.update({where:{id:existing.leadId},data:{nextFollowUpAt:nextOpen?.dueDate||null,nextAction:nextOpen?.action||'No follow-up scheduled'}});
 
     await tx.leadActivity.create({
       data: {
@@ -519,12 +525,16 @@ export async function createCrmFollowUp(params: {
   repeatDays?: number | null;
   actorUserId: string;
 }) {
-  const lead = await prisma.lead.findUnique({ where: { id: params.leadId } });
-  if (!lead) throw AppError.notFound("Lead not found.");
+  return prisma.$transaction(async (tx) => {
+  await workflowActor(tx,params.actorUserId,true);
+  await tx.$queryRaw`SELECT id FROM leads WHERE id=${params.leadId}::uuid FOR UPDATE`;
+  const lead = await tx.lead.findUnique({ where: { id: params.leadId } });
+  if (!lead||lead.isArchived) throw AppError.notFound("Lead not found.");
+  if(params.opportunityId&&!await tx.opportunity.findFirst({where:{id:params.opportunityId,leadId:params.leadId,isArchived:false},select:{id:true}}))throw AppError.badRequest('Choose an opportunity belonging to this lead.');
 
   const dayStart = new Date(`${params.dueDate}T00:00:00.000+05:30`);
   const dayEnd = new Date(`${params.dueDate}T23:59:59.999+05:30`);
-  const duplicate = await prisma.leadFollowUp.findFirst({
+  const duplicate = await tx.leadFollowUp.findFirst({
     where: {
       leadId: params.leadId,
       opportunityId: params.opportunityId ?? null,
@@ -541,7 +551,7 @@ export async function createCrmFollowUp(params: {
   const dueDateObj = new Date(`${params.dueDate}T${params.timeIST || "09:00"}:00+05:30`);
   const mode = lead.salesStage === SalesStage.COMPLIANCE_HOLD ? FollowUpMode.INTERNAL_REVIEW : params.followUpMode || FollowUpMode.CLIENT_FOLLOW_UP;
 
-  return prisma.$transaction(async (tx) => {
+
     const created = await tx.leadFollowUp.create({
       data: {
         leadId: params.leadId,
@@ -558,13 +568,8 @@ export async function createCrmFollowUp(params: {
       },
     });
 
-    await tx.lead.update({
-      where: { id: params.leadId },
-      data: {
-        nextFollowUpAt: dueDateObj,
-        nextAction: params.action,
-      },
-    });
+    const nextOpen=await tx.leadFollowUp.findFirst({where:{leadId:params.leadId,isArchived:false,isCompleted:false,taskStatus:FollowUpTaskStatus.OPEN},orderBy:[{dueDate:'asc'},{id:'asc'}]});
+    await tx.lead.update({where:{id:params.leadId},data:{nextFollowUpAt:nextOpen?.dueDate||null,nextAction:nextOpen?.action||'No follow-up scheduled'}});
 
     return created;
   });

@@ -1,0 +1,31 @@
+export interface CommercialDocument {
+  kind: 'quotation' | 'invoice';
+  testOnly: boolean;
+  id: string;
+  number: string;
+  status: string;
+  draft: boolean;
+  revision: number | null;
+  quoteReference: string | null;
+  title: string;
+  datedAt: string;
+  validUntil: string | null;
+  dueDate: string | null;
+  acceptedAt: string | null;
+  currency: string;
+  seller: {name: string; legalName: string; tagline: string | null; email: string | null; phone: string | null; website: string | null; address: string | null; location: string | null; gstin: string | null} | null;
+  recipient: {name: string; companyName: string | null; email: string | null; phone: string | null};
+  items: {description: string; quantity: number; unitRate: string; amount: string}[];
+  subtotal: string;
+  discount: string;
+  taxAmount: string;
+  taxRate: string;
+  total: string;
+  received: string;
+  balance: string;
+  receipts: {id: string; reference: string | null; datedAt: string; amount: string}[];
+  terms: string | null;
+  sections: {title: string; text: string}[];
+  paymentInstructions: string | null;
+  warnings: string[];
+}

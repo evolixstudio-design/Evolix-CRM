@@ -14,7 +14,7 @@ export const invoiceCreateSchema = z.object({
   issueDate: z.string().datetime().optional().nullable(),
   dueDate: z.string().datetime().optional().nullable(),
   status: z.enum([InvoiceStatus.DRAFT, InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.CANCELLED]).default(InvoiceStatus.DRAFT),
-  currency: z.string().default("INR"),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency code.").default("INR"),
   discountAmount: z.number().finite().min(0).max(9999999999.99).multipleOf(0.01).default(0),
   taxRate: z.number().finite().min(0).max(100).multipleOf(0.01).default(0),
   terms: z.string().optional().nullable(),

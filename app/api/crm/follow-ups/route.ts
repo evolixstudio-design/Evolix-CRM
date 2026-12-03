@@ -1,3 +1,5 @@
+import {assertSameOrigin} from '@/lib/http/same-origin';
+import {readBoundedJson} from '@/lib/http/read-bounded-json';
 import { NextResponse } from "next/server";
 import { requireCoFounder } from "@/lib/permissions/guards";
 import {
@@ -28,7 +30,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const authUser = await requireCoFounder(undefined, request);
-    const body = await request.json();
+    assertSameOrigin(request);
+    const body = await readBoundedJson(request,30000) as Record<string,unknown>;
 
     // Backward-compatible fallback when actionType omitted on completion
     const normalized = body.actionType
@@ -50,6 +53,7 @@ export async function POST(request: Request) {
         outcome: d.outcome as FollowUpOutcome,
         notes: d.notes,
         customNextDate: d.customNextDate,
+        noFollowUpNeeded:d.noFollowUpNeeded,
         customNextAction: d.customNextAction,
         newSalesStage: d.newSalesStage,
         actorUserId: authUser.id,

@@ -3,12 +3,17 @@ import { requireCoFounder } from "@/lib/permissions/guards";
 import { previewSpreadsheetImport } from "@/lib/services/crm-importer.service";
 import { handleApiError, AppError } from "@/lib/errors";
 
+import { importPreviewSchema } from '@/lib/validation/crm-import';
+import { readBoundedJson } from '@/lib/http/read-bounded-json';
+import { assertSameOrigin } from '@/lib/http/same-origin';
+
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
     await requireCoFounder(undefined, request);
-    const body = await request.json();
+    assertSameOrigin(request);
+    const body = importPreviewSchema.parse(await readBoundedJson(request,4_000_000));
 
     const fileName = String(body.fileName || "uploaded_leads.csv");
     if (!body.fileBase64 && !body.textContent && !body.jsonContent && !body.csvContent) {

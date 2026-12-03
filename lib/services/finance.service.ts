@@ -114,6 +114,7 @@ export async function getFinanceSummary(user: AuthUser): Promise<FinanceSummary>
       where: {
         isArchived: false,
         isReversed: false,
+        currency: "INR",
         status: { in: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID] },
       },
       select: {
@@ -405,6 +406,10 @@ export async function createPayment(user: AuthUser, input: unknown) {
       const saved=await tx.payment.findUnique({where:{requestKey:data.requestKey}});
       if(saved){if(saved.recordedById!==user.id||saved.requestHash!==evidenceHash(data))throw AppError.conflict('Payment retry key belongs to a different request.');return saved;}
     }
+    if(data.reference?.trim()&&['PAID','PARTIAL'].includes(data.status)){
+      const duplicate=await tx.payment.findFirst({where:{clientId:data.clientId,method:data.method,reference:{equals:data.reference.trim(),mode:'insensitive'},isArchived:false,isReversed:false,status:{in:['PAID','PARTIAL']}},select:{id:true}});
+      if(duplicate)throw AppError.conflict('This receipt reference is already recorded. Review the existing receipt instead of posting it again.');
+    }
     const links = await validatePaymentLinks(tx, data);
     if(links.projectId)await lockProjectWorkflow(tx,links.projectId);
     await assertInvoiceReconciled(tx, [links.invoiceId]);
@@ -438,6 +443,10 @@ export async function updatePayment(user: AuthUser, paymentId: string, input: un
     const existing = await tx.payment.findUnique({ where: { id: paymentId } });
     if (!existing) throw AppError.notFound("Payment record not found.");
     const data = paymentCreateSchema.parse({ ...existing, ...changes, amount: changes.amount ?? Number(existing.amount), paymentDate: changes.paymentDate ?? existing.paymentDate.toISOString() });
+    if(data.reference?.trim()&&['PAID','PARTIAL'].includes(data.status)){
+      const duplicate=await tx.payment.findFirst({where:{clientId:data.clientId,method:data.method,reference:{equals:data.reference.trim(),mode:'insensitive'},isArchived:false,isReversed:false,status:{in:['PAID','PARTIAL']}},select:{id:true}});
+      if(duplicate)throw AppError.conflict('This receipt reference is already recorded. Review the existing receipt instead of posting it again.');
+    }
     const links = await validatePaymentLinks(tx, data);
     for(const projectId of Array.from(new Set([existing.projectId,links.projectId].filter((id):id is string=>Boolean(id)))).sort())await lockProjectWorkflow(tx,projectId);
     await assertInvoiceReconciled(tx, [existing.invoiceId, links.invoiceId]);

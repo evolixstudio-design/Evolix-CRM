@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { importCandidateSchema } from '@/lib/validation/crm-import';
+import { workflowActor } from './project-workflow.service';
+import { AppError } from '@/lib/errors';
 import { prisma } from "@/lib/db/prisma";
 import { normalizePhone } from "@/lib/utils/phone";
 import { parseUploadedSpreadsheet, ParsedSheet } from "@/lib/utils/spreadsheet-parser";
@@ -26,6 +30,7 @@ export interface ColumnMappingConfig {
   name?: string;
   companyName?: string;
   phone?: string;
+  email?: string;
   alternatePhone?: string;
   campaign?: string;
   contactType?: string;
@@ -51,6 +56,8 @@ export interface ParsedLeadCandidate {
   companyName?: string | null;
   endClient?: string | null;
   phoneRaw: string;
+  email?: string | null;
+  validationErrors?: string[];
   phoneNormalized: string | null;
   phoneDisplay: string | null;
   isValidPhone: boolean;
@@ -141,6 +148,11 @@ export interface ExecuteImportOptions {
 }
 
 export interface ImportReport {
+  savedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  replayed?: boolean;
+  rows: {rowNumber:number;status:'SAVED'|'WOULD_SAVE'|'WOULD_LINK'|'SKIPPED'|'LINKED'|'FAILED';message:string;leadId?:string}[];
   dryRun: boolean;
   batchId: string | null;
   batchCode: string;
@@ -163,6 +175,7 @@ const AUTO_COLUMN_ALIASES: Record<keyof ColumnMappingConfig, string[]> = {
   externalId: ["id", "lead id", "externalid", "lead_id"],
   name: ["displayname", "name", "lead / business", "contact name", "client or business name", "client name", "contactname"],
   companyName: ["companyname", "company", "company / end client", "organization"],
+  email: ["email", "email address", "e-mail"],
   phone: ["phone", "phone / whatsapp", "phone number", "whatsapp", "whatsapp number", "contact number", "mobile"],
   alternatePhone: ["alternatephone", "alternate phone", "office contact", "alt phone"],
   campaign: ["campaignid", "campaign", "campaign name"],
@@ -276,7 +289,7 @@ export async function previewSpreadsheetImport(params: {
 
   // Existing leads lookup via normalized phones (plus fallback to raw phone normalization)
   const dbLeads = await prisma.lead.findMany({
-    select: { id: true, name: true, phone: true, phoneNormalized: true },
+    select: { id: true, name: true, companyName:true, email:true, phone: true, phoneNormalized: true },
   });
   const dbPhoneMap = new Map<string, { id: string; name: string }>();
   for (const l of dbLeads) {
@@ -287,6 +300,8 @@ export async function previewSpreadsheetImport(params: {
     }
   }
 
+  const emailKey=(email:string,name:string,company?:string|null)=>[email.toLowerCase(),name.toLowerCase(),company?.toLowerCase()||''].join('|');
+  const dbEmailMap = new Map(dbLeads.filter(l=>l.email).map(l=>[emailKey(l.email!,l.name,l.companyName),{id:l.id,name:l.name}]));
   const seenFilePhones = new Set<string>();
   const campaignMap = new Map<string, { code: string; name: string; source: string; count: number }>();
 
@@ -324,6 +339,7 @@ export async function previewSpreadsheetImport(params: {
   let invalidPhoneCount = 0;
   let complianceIsolateCount = 0;
 
+  if(targetSheet.rows.length>1000)throw AppError.badRequest('Import at most 1,000 rows at a time. Split the file and keep the same headers.');
   const records: ParsedLeadCandidate[] = [];
   const rowSource = bundleLeads.length > 0 && !params.customMapping ? bundleLeads : targetSheet.rows;
 
@@ -334,6 +350,7 @@ export async function previewSpreadsheetImport(params: {
     const getVal = (col?: string) => (col ? String(raw[col] ?? "").trim() : "");
 
     const externalId = isNativeBundleObj ? raw.id : getVal(mapping.externalId) || undefined;
+    const email=(isNativeBundleObj ? String(raw.email||'') : getVal(mapping.email)).trim().toLowerCase()||null;
     const rawPhone = isNativeBundleObj ? String(raw.phone || "") : getVal(mapping.phone);
     const name = (
       isNativeBundleObj ? raw.displayName || raw.name || raw.contactName || raw.companyName : getVal(mapping.name)
@@ -342,17 +359,16 @@ export async function previewSpreadsheetImport(params: {
       .trim() || "Unnamed Lead";
 
     const phoneNorm = normalizePhone(rawPhone);
-    const existingHit = phoneNorm.isValid && phoneNorm.e164 ? dbPhoneMap.get(phoneNorm.e164) : undefined;
-    const inFileDup = Boolean(phoneNorm.isValid && phoneNorm.e164 && seenFilePhones.has(phoneNorm.e164));
-    if (phoneNorm.isValid && phoneNorm.e164) seenFilePhones.add(phoneNorm.e164);
+    const identity = phoneNorm.e164 || (email ? emailKey(email,name,isNativeBundleObj?raw.companyName:getVal(mapping.companyName)) : '');
+    const existingHit = phoneNorm.e164 ? dbPhoneMap.get(phoneNorm.e164) : identity ? dbEmailMap.get(identity) : undefined;
+    const inFileDup = Boolean(identity && seenFilePhones.has(identity));
+    if (identity) seenFilePhones.add(identity);
 
     const salesStage = mapStageValue(isNativeBundleObj ? raw.stage : getVal(mapping.salesStage));
     const contactType = mapContactTypeValue(isNativeBundleObj ? raw.contactType : getVal(mapping.contactType));
     const priority = mapPriorityValue(isNativeBundleObj ? raw.priority : getVal(mapping.priority));
 
-    if (!phoneNorm.isValid) invalidPhoneCount++;
-    else if (existingHit || inFileDup) duplicateCount++;
-    else validCount++;
+
 
     if (salesStage === SalesStage.COMPLIANCE_HOLD) complianceIsolateCount++;
 
@@ -406,7 +422,7 @@ export async function previewSpreadsheetImport(params: {
           activationRule: f.activationRule || null,
         });
       }
-    } else if (nextDateStr && /^\d{4}-\d{2}-\d{2}$/.test(nextDateStr)) {
+    } else if (nextDateStr) {
       mappedFollowUps.push({
         id: `ROW-${i + 1}-FU-1`,
         dueDate: nextDateStr,
@@ -416,13 +432,14 @@ export async function previewSpreadsheetImport(params: {
       });
     }
 
-    records.push({
+    const candidate: ParsedLeadCandidate = {
       rowNumber: i + 1,
       externalId,
       name,
       companyName: isNativeBundleObj ? raw.companyName || null : getVal(mapping.companyName) || null,
       endClient: isNativeBundleObj ? raw.endClient || null : null,
       phoneRaw: rawPhone,
+      email,
       phoneNormalized: phoneNorm.e164,
       phoneDisplay: phoneNorm.display,
       isValidPhone: phoneNorm.isValid,
@@ -449,14 +466,20 @@ export async function previewSpreadsheetImport(params: {
       followUps: mappedFollowUps,
       blocker: isNativeBundleObj ? raw.blocker || null : getVal(mapping.blocker) || null,
       lastContactDetail: isNativeBundleObj ? raw.lastContactDetail || null : getVal(mapping.lastContactDetail) || null,
-      lastContactDate: lastDateStr && /^\d{4}-\d{2}-\d{2}$/.test(lastDateStr) ? lastDateStr : null,
+      lastContactDate: lastDateStr,
       lastContactDateNote: isNativeBundleObj ? raw.lastContactDateNote || null : null,
       preferredContactWindow: isNativeBundleObj ? raw.preferredContactWindow || null : null,
       nextAction: isNativeBundleObj ? raw.nextAction || null : getVal(mapping.nextAction) || null,
       followUpMode: isNativeBundleObj ? raw.followUpMode || null : null,
       confirmedRevenueInr: isNativeBundleObj ? Number(raw.confirmedRevenueInr || 0) : 0,
       sourceEntryCount: isNativeBundleObj ? Number(raw.sourceEntryCount || 1) : 1,
-    });
+    };
+    const validation=importCandidateSchema.safeParse(candidate);
+    candidate.validationErrors=validation.success?[]:validation.error.issues.map(issue=>`${issue.path.join('.')}: ${issue.message}`);
+    if(!validation.success)invalidPhoneCount++;
+    else if(existingHit||inFileDup)duplicateCount++;
+    else validCount++;
+    records.push(candidate);
   }
 
   return {
@@ -481,11 +504,14 @@ export async function previewSpreadsheetImport(params: {
  * Supports dryRun=true (executes full validation & rolls back PostgreSQL transaction intentionally).
  */
 export async function executeImportBatch(options: ExecuteImportOptions): Promise<ImportReport> {
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const batchCode = options.batchCode || `IMPORT-${timestamp}`;
+  if(!options.records.length||options.records.length>1000)throw AppError.badRequest('Import between 1 and 1,000 rows at a time.');
+  const requestHash=createHash('sha256').update(JSON.stringify({actor:options.actorUserId,owner:options.ownerId,file:options.fileName,campaign:options.campaignId,campaignName:options.campaignName,campaignCode:options.campaignCode,strategy:options.duplicateStrategy||'SKIP',dryRun:Boolean(options.dryRun),records:options.records})).digest('hex');
+  const batchCode=options.batchCode||`IMPORT-${requestHash.slice(0,40)}`;
+  let replay:ImportReport|null=null;
+  const rows:ImportReport['rows']=[];
 
   const ownerId = await resolveDefaultOwnerId(options.ownerId);
-  if (!ownerId) throw new Error("Target owner (Qusai) could not be resolved.");
+  if (!ownerId) throw AppError.badRequest("Select an active lead owner before importing.");
   const ownerUser = await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } });
 
   const errors: string[] = [];
@@ -502,65 +528,48 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
 
   let createdBatchId: string | null = null;
 
+  const makeReport=():ImportReport=>({dryRun:Boolean(options.dryRun),batchId:createdBatchId,batchCode,totalRecordsProcessed:options.records.length,importedLeadsCount,linkedExistingCount,skippedDuplicatesCount,importedTasksCount,openTasksCount,conditionalTasksCount,complianceReviewCount,importedOpportunitiesCount,unconfirmedPlaceholdersPreserved,campaignsCreatedOrMatched:Array.from(campaignCodesUsed),assignedOwner:ownerUser?.name||'Selected owner',errors,savedCount:options.dryRun?0:importedLeadsCount,skippedCount:skippedDuplicatesCount+linkedExistingCount,failedCount:errors.length,rows});
   class DryRunRollbackSignal extends Error { }
 
   try {
     await prisma.$transaction(async (tx) => {
-      // 1. Resolve/upsert all needed campaigns
-      const resolvedCampaignByCode = new Map<string, { id: string; code: string; name: string }>();
-
-      if (options.campaignId) {
-        const single = await tx.campaign.findUnique({ where: { id: options.campaignId } });
-        if (single) {
-          resolvedCampaignByCode.set(single.code, { id: single.id, code: single.code, name: single.name });
-          resolvedCampaignByCode.set("__DEFAULT__", { id: single.id, code: single.code, name: single.name });
+      await workflowActor(tx,options.actorUserId,true);
+      const activeOwner=await tx.user.findFirst({where:{id:ownerId,isActive:true},select:{id:true}});
+      if(!activeOwner)throw AppError.badRequest('Select an active lead owner before importing.');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('crm_lead_import'))`;
+      const prior=await tx.importBatch.findUnique({where:{batchCode}});
+      if(prior){
+        const metadata=prior.metadata as {requestHash?:string;report?:ImportReport}|null;
+        if(prior.status==='COMPLETED'&&metadata?.requestHash===requestHash&&metadata.report){replay={...metadata.report,replayed:true};return;}
+        throw AppError.conflict('This import reference already exists with different contents. Refresh the preview and retry.');
+      }
+      // An explicit campaign selection overrides file attribution; otherwise retain mapped campaigns.
+      const resolvedCampaignByCode=new Map<string,{id:string;code:string;name:string}>();
+      if(options.campaignId){
+        const selected=await tx.campaign.findFirst({where:{id:options.campaignId,isArchived:false}});
+        if(!selected)throw AppError.badRequest('The selected campaign is unavailable. Choose another campaign and retry.');
+        resolvedCampaignByCode.set('__DEFAULT__',selected);
+      }else if(options.campaignName){
+        const code=(options.campaignCode||options.campaignName.slice(0,12)).toUpperCase().replace(/[^A-Z0-9_-]/g,'');
+        if(!code)throw AppError.badRequest('Enter a campaign code with letters or numbers.');
+        const existing=await tx.campaign.findUnique({where:{code}});
+        if(existing&&(existing.isArchived||existing.name!==options.campaignName))throw AppError.conflict('That campaign code is already used. Select the existing campaign or enter a new code.');
+        const campaign=existing||await tx.campaign.create({data:{code,name:options.campaignName,platform:'Meta Ads',serviceCategory:options.campaignName,status:CampaignStatus.ACTIVE,createdById:options.actorUserId}});
+        resolvedCampaignByCode.set('__DEFAULT__',campaign);
+      }else{
+        for(const detected of options.detectedCampaigns||[]){
+          const code=detected.code.trim().toUpperCase();
+          const campaign=await tx.campaign.upsert({where:{code},update:{},create:{code,name:detected.name,platform:detected.source||'Meta Ads',serviceCategory:detected.name,status:CampaignStatus.ACTIVE,createdById:options.actorUserId}});
+          resolvedCampaignByCode.set(code,campaign);
+        }
+        const first=Array.from(resolvedCampaignByCode.values())[0];
+        if(first)resolvedCampaignByCode.set('__DEFAULT__',first);
+        else{
+          const campaign=await tx.campaign.upsert({where:{code:'GENERAL'},update:{},create:{code:'GENERAL',name:'General Campaign',platform:'Meta Ads',status:CampaignStatus.ACTIVE,createdById:options.actorUserId}});
+          resolvedCampaignByCode.set('__DEFAULT__',campaign);
         }
       }
-
-      const detectedList = options.detectedCampaigns || [];
-      for (const dc of detectedList) {
-        const code = dc.code.trim().toUpperCase();
-        const camp = await tx.campaign.upsert({
-          where: { code },
-          update: {},
-          create: {
-            code,
-            name: dc.name,
-            platform: dc.source || "Meta Ads",
-            serviceCategory: dc.name,
-            status: CampaignStatus.ACTIVE,
-            createdById: options.actorUserId,
-          },
-        });
-        resolvedCampaignByCode.set(code, { id: camp.id, code: camp.code, name: camp.name });
-      }
-
-      if (!resolvedCampaignByCode.has("__DEFAULT__")) {
-        const fallbackCode = (options.campaignCode || options.campaignName?.slice(0, 8) || "GENERAL")
-          .toUpperCase()
-          .replace(/[^A-Z0-9_-]/g, "");
-        const fallbackName = options.campaignName || "Meta Ads Import Campaign";
-        const existingFirst = Array.from(resolvedCampaignByCode.values())[0];
-        if (existingFirst) {
-          resolvedCampaignByCode.set("__DEFAULT__", existingFirst);
-        } else {
-          const fallbackCamp = await tx.campaign.upsert({
-            where: { code: fallbackCode },
-            update: {},
-            create: {
-              code: fallbackCode,
-              name: fallbackName,
-              platform: "Meta Ads",
-              serviceCategory: fallbackName,
-              status: CampaignStatus.ACTIVE,
-              createdById: options.actorUserId,
-            },
-          });
-          resolvedCampaignByCode.set("__DEFAULT__", { id: fallbackCamp.id, code: fallbackCamp.code, name: fallbackCamp.name });
-        }
-      }
-
-      const primaryCamp = Array.from(resolvedCampaignByCode.values())[0];
+      const primaryCamp=resolvedCampaignByCode.get('__DEFAULT__')!;
 
       // 2. Idempotent batch guard (prevent duplicate batch code execution if already completed)
       const existingBatch = await tx.importBatch.findUnique({ where: { batchCode } });
@@ -606,14 +615,18 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
       const activitiesToInsert: Prisma.LeadActivityCreateManyInput[] = [];
 
       for (const rec of options.records) {
-        const norm = normalizePhone(rec.phoneNormalized || rec.phoneRaw);
-        if (!norm.isValid || !norm.e164) {
-          errors.push(`Row ${rec.rowNumber} (${rec.name}): ${norm.error || "Invalid phone number"}`);
-          continue;
+        const validation=importCandidateSchema.safeParse(rec);
+        if(!validation.success){
+          const rowNumber=Number.isInteger(rec?.rowNumber)?rec.rowNumber:options.records.indexOf(rec)+1;
+          const detail=validation.error.issues.map(issue=>`${issue.path.join('.')}: ${issue.message}`).join('; ');
+          errors.push(`Row ${rowNumber}: ${detail}`);rows.push({rowNumber,status:'FAILED',message:detail});continue;
         }
+        Object.assign(rec,validation.data);
+        const norm=normalizePhone(rec.phoneRaw);
+        const stableExternalId=rec.externalId||(!norm.e164&&rec.email?'EMAIL-'+createHash('sha256').update(JSON.stringify([rec.email,rec.name.toLowerCase(),rec.companyName?.toLowerCase()||''])).digest('hex'):null);
 
         const cCode = (rec.campaignCode || "").trim().toUpperCase();
-        let targetCampaign = resolvedCampaignByCode.get(cCode);
+        let targetCampaign=(options.campaignId||options.campaignName)?resolvedCampaignByCode.get('__DEFAULT__'):resolvedCampaignByCode.get(cCode);
         if (!targetCampaign && cCode) {
           const createdCamp = await tx.campaign.upsert({
             where: { code: cCode },
@@ -635,24 +648,15 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
 
         // Duplicate detection by externalId OR normalized phone
         const existingLead =
-          (rec.externalId ? byExtId.get(rec.externalId) : undefined) || byPhone.get(norm.e164);
+          (stableExternalId ? byExtId.get(stableExternalId) : undefined) || (norm.e164 ? byPhone.get(norm.e164) : undefined);
 
-        if (existingLead) {
-          if (options.duplicateStrategy === "LINK_CAMPAIGN") {
-            const joinKey = `${targetCampaign.id}:${existingLead.id}`;
-            if (!existingJoins.has(joinKey)) {
-              existingJoins.add(joinKey);
-              campaignLeadsToInsert.push({
-                campaignId: targetCampaign.id,
-                leadId: existingLead.id,
-                campaignLeadExternalId: rec.externalId || null,
-                sourceEntry: rec.sourceEntryCount || 1,
-              });
-            }
-            linkedExistingCount++;
-          } else {
-            skippedDuplicatesCount++;
-          }
+        if(existingLead){
+          let linked=false;
+          const joinKey=`${targetCampaign.id}:${existingLead.id}`;
+          if(options.duplicateStrategy==='LINK_CAMPAIGN'&&!existingJoins.has(joinKey)){
+            existingJoins.add(joinKey);campaignLeadsToInsert.push({campaignId:targetCampaign.id,leadId:existingLead.id,campaignLeadExternalId:rec.externalId||null,sourceEntry:rec.sourceEntryCount||1});linked=true;linkedExistingCount++;
+          }else skippedDuplicatesCount++;
+          rows.push({rowNumber:rec.rowNumber,status:linked?(options.dryRun?'WOULD_LINK':'LINKED'):'SKIPPED',message:linked?(options.dryRun?'Would link the existing contact; nothing saved.':'Existing contact linked to this campaign; no duplicate lead created.'):'Existing contact preserved; no duplicate lead or campaign link created.',leadId:existingLead.id});
           continue;
         }
 
@@ -663,13 +667,14 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
         const altNorm = rec.alternatePhone ? normalizePhone(rec.alternatePhone) : null;
         const newLeadId = globalThis.crypto.randomUUID();
 
-        if (rec.externalId) byExtId.set(rec.externalId, { id: newLeadId });
-        byPhone.set(norm.e164, { id: newLeadId });
+        if (stableExternalId) byExtId.set(stableExternalId, { id: newLeadId });
+        if(norm.e164)byPhone.set(norm.e164, { id: newLeadId });
         existingJoins.add(`${targetCampaign.id}:${newLeadId}`);
 
         leadsToInsert.push({
           id: newLeadId,
-          externalId: rec.externalId || null,
+          externalId: stableExternalId,
+          email:rec.email||null,
           name: rec.name,
           companyName: rec.companyName || null,
           endClient: rec.endClient || null,
@@ -706,6 +711,7 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
         });
 
         importedLeadsCount++;
+        rows.push({rowNumber:rec.rowNumber,status:options.dryRun?'WOULD_SAVE':'SAVED',message:options.dryRun?'Validated; no data saved.':'Lead saved.',leadId:newLeadId});
 
         campaignLeadsToInsert.push({
           campaignId: targetCampaign.id,
@@ -803,6 +809,7 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
           importedCount: importedLeadsCount,
           duplicateCount: skippedDuplicatesCount + linkedExistingCount,
           errorCount: errors.length,
+          metadata:{ownerId,requestHash,report:makeReport() as unknown as Prisma.InputJsonObject},
         },
       });
 
@@ -832,24 +839,7 @@ export async function executeImportBatch(options: ExecuteImportOptions): Promise
     createdBatchId = null;
   }
 
-  return {
-    dryRun: Boolean(options.dryRun),
-    batchId: createdBatchId,
-    batchCode,
-    totalRecordsProcessed: options.records.length,
-    importedLeadsCount,
-    linkedExistingCount,
-    skippedDuplicatesCount,
-    importedTasksCount,
-    openTasksCount,
-    conditionalTasksCount,
-    complianceReviewCount,
-    importedOpportunitiesCount,
-    unconfirmedPlaceholdersPreserved,
-    campaignsCreatedOrMatched: Array.from(campaignCodesUsed),
-    assignedOwner: ownerUser?.name || "Qusai",
-    errors,
-  };
+  return replay||makeReport();
 }
 
 /**

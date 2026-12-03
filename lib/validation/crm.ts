@@ -1,3 +1,4 @@
+import {crmCalendarDateSchema} from './crm-import';
 import { z } from "zod";
 import { normalizePhone } from "@/lib/utils/phone";
 import {
@@ -193,14 +194,15 @@ export const crmFollowUpActionSchema = z.discriminatedUnion("actionType", [
       "DISQUALIFIED",
     ]),
     notes: optionalTrimmedString,
-    customNextDate: optionalTrimmedString,
+    customNextDate: crmCalendarDateSchema.nullable().optional(),
+    noFollowUpNeeded: z.boolean().optional(),
     customNextAction: optionalTrimmedString,
     newSalesStage: z.nativeEnum(SalesStage).optional(),
   }),
   z.object({
     actionType: z.literal("RESCHEDULE"),
     followUpId: z.string().uuid(),
-    dueDate: z.string().min(1),
+    dueDate: crmCalendarDateSchema,
     timeIST: optionalTrimmedString,
     notes: optionalTrimmedString,
   }),
@@ -208,7 +210,7 @@ export const crmFollowUpActionSchema = z.discriminatedUnion("actionType", [
     actionType: z.literal("CREATE"),
     leadId: z.string().uuid(),
     opportunityId: z.string().uuid().optional().nullable(),
-    dueDate: z.string().min(1),
+    dueDate: crmCalendarDateSchema,
     action: z.string().min(1),
     type: z.nativeEnum(FollowUpType).default(FollowUpType.CALL),
     followUpMode: z.nativeEnum(FollowUpMode).default(FollowUpMode.CLIENT_FOLLOW_UP),

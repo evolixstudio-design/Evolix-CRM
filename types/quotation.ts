@@ -37,6 +37,10 @@ export interface QuotationItemData {
 export interface QuotationItem {
   id: string;
   quotationNumber: string;
+  revisionNumber: number;
+  parentQuotationId?:string|null;
+  acceptedAt?:string|null;
+  publishedAt?:string|null;
   convertedProjectId?: string | null;
   recurringContractId?: string | null;
   isRecurring?: boolean;
