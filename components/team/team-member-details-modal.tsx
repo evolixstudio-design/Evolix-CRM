@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {UserAvatar} from "@/components/ui/user-avatar";
 import { Briefcase, CheckSquare, Clock, AlertTriangle, UserCheck, UserX } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -30,9 +31,7 @@ export function TeamMemberDetailsModal({
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4 gap-3">
           <div className="flex items-center space-x-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-white font-bold text-sm">
-              {member.name.charAt(0)}
-            </div>
+            <UserAvatar name={member.name} avatarUrl={member.avatarUrl} className="h-10 w-10 text-sm"/>
             <div>
               <div className="flex items-center space-x-2">
                 <h3 className="text-xl font-bold text-slate-900">{member.name}</h3>

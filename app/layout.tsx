@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Evolix — Digital Agency & Operating System",
-  description: "Digital Services & Operating System for Evolix Agency",
+  title: "Evolix OS — Agency workspace",
+  description: "The Evolix Studio team workspace",
   icons: {
     icon: "/evolix-logo.png",
     shortcut: "/evolix-logo.png",

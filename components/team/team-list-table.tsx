@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {UserAvatar} from "@/components/ui/user-avatar";
 import { Eye, Edit3 } from "lucide-react";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -38,9 +39,7 @@ export function TeamListTable({
           <TableRow key={m.id} className="hover:bg-[#faf8f5] transition-colors border-b border-[#ede8df]">
             <TableCell>
               <div className="flex items-center space-x-3">
-                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-stone-800 text-white font-bold text-xs">
-                  {m.name.charAt(0)}
-                </div>
+                <UserAvatar name={m.name} avatarUrl={m.avatarUrl} className="h-9 w-9 text-xs"/>
                 <div>
                   <button
                     onClick={() => onViewDetails(m)}

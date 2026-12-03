@@ -4190,9 +4190,9 @@
         "app/(auth)/login/page.tsx",
         "app/(public)/page.tsx"
       ],
-      "implementedBehavior": "Focused visibly labelled staff sign-in, password manager support and pending state; generic failure retains email and clears password.",
-      "testEvidence": "Built synthetic wrong-login retry; current standalone/build type/lint checks.",
-      "remainingWork": "Owner subsequently requested removal of the CRM public landing page and a right-hand login layout; that is the next isolated change, with profile photos."
+      "implementedBehavior": "CRM public landing removed; root routes to sign-in/workspace. Desktop form is right, original studio message/logo left; phone form first, light/dark and same-origin callback checks retained.",
+      "testEvidence": "Four built layout/keyboard checks, eight employee/sign-in regressions and native safe-redirect cases; screenshots inspected.",
+      "remainingWork": "Production rollout and actual device/password-manager acceptance remain untested."
     },
     {
       "id": "AU-02",
@@ -4206,9 +4206,9 @@
         "app/(auth)/login/page.tsx",
         "app/(public)/page.tsx"
       ],
-      "implementedBehavior": "Focused visibly labelled staff sign-in, password manager support and pending state; generic failure retains email and clears password.",
-      "testEvidence": "Built synthetic wrong-login retry; current standalone/build type/lint checks.",
-      "remainingWork": "Owner subsequently requested removal of the CRM public landing page and a right-hand login layout; that is the next isolated change, with profile photos."
+      "implementedBehavior": "CRM public landing removed; root routes to sign-in/workspace. Desktop form is right, original studio message/logo left; phone form first, light/dark and same-origin callback checks retained.",
+      "testEvidence": "Four built layout/keyboard checks, eight employee/sign-in regressions and native safe-redirect cases; screenshots inspected.",
+      "remainingWork": "Production rollout and actual device/password-manager acceptance remain untested."
     },
     {
       "id": "AU-03",
@@ -4222,9 +4222,36 @@
         "app/(auth)/login/page.tsx",
         "app/(public)/page.tsx"
       ],
-      "implementedBehavior": "Focused visibly labelled staff sign-in, password manager support and pending state; generic failure retains email and clears password.",
-      "testEvidence": "Built synthetic wrong-login retry; current standalone/build type/lint checks.",
-      "remainingWork": "Owner subsequently requested removal of the CRM public landing page and a right-hand login layout; that is the next isolated change, with profile photos."
+      "implementedBehavior": "CRM public landing removed; root routes to sign-in/workspace. Desktop form is right, original studio message/logo left; phone form first, light/dark and same-origin callback checks retained.",
+      "testEvidence": "Four built layout/keyboard checks, eight employee/sign-in regressions and native safe-redirect cases; screenshots inspected.",
+      "remainingWork": "Production rollout and actual device/password-manager acceptance remain untested."
+    }
+  ],
+  "ownerExtensions": [
+    {
+      "name": "Self-service profile photos",
+      "status": "LOCALLY_TESTED",
+      "reviewedPacketId": null,
+      "models": [
+        "User",
+        "NoteAttachment",
+        "ActivityLog"
+      ],
+      "routes": [
+        "app/api/profile/photo/route.ts",
+        "app/api/profile/photos/[id]/route.ts"
+      ],
+      "report": "CRM_V1_PROFILE_AND_LOGIN.md"
+    },
+    {
+      "name": "Direct CRM entry and right-hand login layout",
+      "status": "LOCALLY_TESTED",
+      "screenIds": [
+        "AU-01",
+        "AU-02",
+        "AU-03"
+      ],
+      "report": "CRM_V1_PROFILE_AND_LOGIN.md"
     }
   ]
 }

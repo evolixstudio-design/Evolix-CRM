@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import nextDynamic from "next/dynamic";
+import {UserAvatar} from "@/components/ui/user-avatar";
+const ProfilePhotoDialog=nextDynamic(()=>import("@/components/profile/profile-photo-dialog").then(module=>module.ProfilePhotoDialog));
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -52,6 +55,9 @@ export function Header({
   onOpenCommandPalette,
 }: HeaderProps) {
   const router = useRouter();
+  const [profileOpen,setProfileOpen]=React.useState(false),[avatarUrl,setAvatarUrl]=React.useState<string|null>(user?.avatarUrl||null);
+  const profileTrigger=React.useRef<HTMLButtonElement>(null);
+  React.useEffect(()=>setAvatarUrl(user?.avatarUrl||null),[user?.avatarUrl]);
   const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
   const [notificationFilter,setNotificationFilter]=React.useState('ALL');
   const [isNotificationsOpen, setIsNotificationsOpen] = React.useState(false);
@@ -431,10 +437,9 @@ export function Header({
             onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
             className="flex items-center space-x-2.5 rounded-full p-1.5 pr-2.5 hover:bg-[#f5f2eb] dark:hover:bg-stone-800 border border-transparent hover:border-[#ede8df] dark:hover:border-stone-700 transition-all"
             aria-label="User profile menu"
+            ref={profileTrigger}
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1c1917] text-white font-bold text-xs shadow-sm">
-              {user?.name ? user.name.charAt(0).toUpperCase() : <User className="h-4 w-4" />}
-            </div>
+            <UserAvatar name={user?.name||"User"} avatarUrl={avatarUrl} className="h-8 w-8 text-xs shadow-sm"/>
             <div className="hidden sm:block text-left leading-tight">
               <p className="text-xs font-bold text-stone-900 dark:text-white truncate max-w-[120px]">
                 {user?.name || "User"}
@@ -459,6 +464,7 @@ export function Header({
               </div>
 
               <div className="pt-1.5">
+                {user&&["CO_FOUNDER","EMPLOYEE"].includes(user.role)&&<button className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-stone-800" onClick={()=>{setIsUserMenuOpen(false);setProfileOpen(true)}}><User className="h-4 w-4"/>My profile photo</button>}
                 <button
                   onClick={handleLogout}
                   className="flex w-full items-center space-x-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
@@ -471,6 +477,7 @@ export function Header({
           )}
         </div>
       </div>
+      {profileOpen&&user&&<ProfilePhotoDialog user={user} avatarUrl={avatarUrl} onClose={()=>{setProfileOpen(false);requestAnimationFrame(()=>profileTrigger.current?.focus())}} onSaved={url=>{setAvatarUrl(url);router.refresh()}}/>}
     </header>
   );
 }

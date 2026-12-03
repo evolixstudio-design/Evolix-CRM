@@ -38,7 +38,7 @@ No full-CRM completion claim is made. The per-ID register distinguishes changed/
 
 Real mailbox/webhooks, WhatsApp provider/approved recipient, Ollama worker, registrar checks, physical NFC and the canonical owner's attendance-edit path remain unverified. Real seller/tax/bank details and employment/deduction policies need owner review before issuing/finalizing live records. Foreign-currency accounting, manager/mentor assignment and the unmerged original quotation WIP are not guessed.
 
-The owner has additionally requested self-service profile photos for founders/employees, removal of the CRM public landing page, and a right-hand login form with Evolix Studio messaging on the left. Those follow this core milestone and will have their own implementation/tests.
+The owner has additionally requested self-service profile photos for founders/employees, removal of the CRM public landing page, and a right-hand login form with Evolix Studio messaging on the left. Those additions are now implemented and locally tested; see [CRM_V1_PROFILE_AND_LOGIN.md](CRM_V1_PROFILE_AND_LOGIN.md).
 
 ## Current state and rollout
 
