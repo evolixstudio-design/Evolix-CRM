@@ -8,6 +8,7 @@
 .whatsapp_auth
 .whatsapp_*
 .codex
+.playwright-cli
 .claude
 .gemini
 node_modules
