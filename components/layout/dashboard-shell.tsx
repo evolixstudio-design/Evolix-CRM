@@ -22,6 +22,13 @@ export function DashboardShell({ user, children, appearancePreview = false }: Da
   const [isMobileOpen, setIsMobileOpen] = React.useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = React.useState(false);
 
+  // The approved surface is the default; the local/staging review control may override it.
+  React.useEffect(() => {
+    if (appearancePreview) return;
+    document.documentElement.dataset.workspaceAppearance = 'glass';
+    return () => { delete document.documentElement.dataset.workspaceAppearance; };
+  }, [appearancePreview]);
+
   // Global keyboard shortcut for Command Palette (⌘K / Ctrl+K)
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

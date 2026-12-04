@@ -7,3 +7,7 @@ Shared surface hooks cover shell/sidebar/header, Card/BentoCard, Modal/Drawer an
 Reduced-transparency and unsupported-backdrop browsers receive solid fallbacks. Keyboard focus has an explicit contrasting outline; reduced-motion disables surface transitions. No external dependency, API, data mutation or production setting was added.
 
 Typecheck, lint and the combined optimized build pass. Nineteen headed preview checks passed across Attendance, Dashboard, Leads, Sites, Credentials and Reports, including 1440px desktop, 768px tablet and 390px phone views, preserved navigation/module colours, solid tables, shared dialogs, keyboard focus and mobile Escape handling. Targeted integration checks also verify dark headings/native date controls and the absence of per-card blur layers. The combined task handoff contains screenshots, timings and verification limits. This is a visual experiment awaiting founder review, not an approved production appearance.
+
+## Production approval
+
+The founder approved the attendance v1 and glass designs and requested production deployment on 4 December 2026. The approved glass appearance now defaults on in DashboardShell when the staging review toolbar is absent. The toolbar remains staging-only. No environment setting or database change is required.
