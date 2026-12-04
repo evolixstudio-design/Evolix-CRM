@@ -39,4 +39,5 @@ export const attendanceQuerySchema = z.object({
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   status: z.enum(["PRESENT", "ABSENT", "HALF_DAY", "LEAVE"]).optional(),
+  exception: z.enum(["REVIEW_REQUIRED", "AUTO_CLOSED", "OPEN"]).optional(),
 });

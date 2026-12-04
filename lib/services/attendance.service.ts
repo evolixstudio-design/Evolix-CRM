@@ -886,6 +886,14 @@ export async function getAttendanceList(
     where.status = options.status as AttendanceStatus;
   }
 
+  if (options.exception === "REVIEW_REQUIRED") {
+    where.OR = [{ intervals: { some: { isFlagged: true } } }, { lunchOverageMinutes: { gt: 0 } }, { breakOverageMinutes: { gt: 0 } }, { currentState: "EXCEPTION_REQUIRES_REVIEW" }];
+  } else if (options.exception === "AUTO_CLOSED") {
+    where.isCutoffProcessed = true;
+  } else if (options.exception === "OPEN") {
+    where.currentState = { in: ["WORKING", "ON_LUNCH", "ON_BREAK", "OVERTIME_WORKING"] };
+  }
+
   if (options.startDate || options.endDate) {
     where.date = {};
     if (options.startDate) {

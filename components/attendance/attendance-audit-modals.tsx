@@ -44,11 +44,13 @@ export function EditAttendanceStatusModal({
   record,
   onClose,
   onSaved,
+  initialMode = 'status',
 }: {
   isOpen: boolean;
   record: AttendanceItem | null;
   onClose: () => void;
   onSaved: () => void;
+  initialMode?: 'status' | 'timeline';
 }) {
   const [mode,setMode]=React.useState('status');
   const [status, setStatus] = React.useState<AttendanceStatusType>("PRESENT");
@@ -59,12 +61,13 @@ export function EditAttendanceStatusModal({
 
   React.useEffect(() => {
     if (record && isOpen) {
+      setMode(initialMode);
       setStatus(record.status);
       setReason("");
       setNotes("");
       setErrorMsg(null);
     }
-  }, [record, isOpen]);
+  }, [record, isOpen, initialMode]);
 
   if (!record) return null;
 

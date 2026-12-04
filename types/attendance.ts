@@ -121,6 +121,7 @@ export interface AttendanceFilterOptions {
   startDate?: string;
   endDate?: string;
   status?: AttendanceStatusType;
+  exception?: "REVIEW_REQUIRED" | "AUTO_CLOSED" | "OPEN";
 }
 
 export interface PaginatedAttendanceResponse {

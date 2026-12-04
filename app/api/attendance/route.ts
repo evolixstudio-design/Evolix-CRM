@@ -18,6 +18,7 @@ export async function GET(req: Request) {
       startDate: searchParams.get("startDate") || undefined,
       endDate: searchParams.get("endDate") || undefined,
       status: searchParams.get("status") || undefined,
+      exception: searchParams.get("exception") || undefined,
     };
 
     const validation = attendanceQuerySchema.safeParse(queryParams);
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       data: result,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return handleApiError(error);
   }
