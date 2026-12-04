@@ -17,7 +17,7 @@ This branch starts at that exact source revision. Production metadata was inspec
 
 Existing punch, NFC, audit, correction, leave and overtime APIs are reused. Buttons open the existing NFC scanner rather than fabricating a scan. Completed lunch does not offer another start. Manual web punch remains explicitly marked manual. Automatic cutoff is labelled as a system event, never evidence of physical exit. No schema or migration is needed.
 
-History adds a Zod-validated exception filter to the existing list API and Prisma query. Filters/counts share the same authorization-scoped predicate. Response caching is private/no-store. Reference team data, audit, correction/review and overtime screens load on demand; stale requests are aborted. Previous data remains visibly marked on refresh failure.
+History adds a Zod-validated exception filter to the existing list API and Prisma query. Filters/counts share the same authorization-scoped predicate. List and personal-workday responses explicitly use private/no-store caching. Reference team data, audit, correction/review and overtime screens load on demand; stale requests are aborted. Previous data remains visibly marked on refresh failure.
 
 ## Verification evidence
 
@@ -27,7 +27,7 @@ All verification uses `evolix_attendance_ui_test` on loopback PostgreSQL port 65
 - Baseline and changed lint: exit 0; existing two kiosk image warnings.
 - Production build: exit 0.
 - Native persisted filters, employee scope rejection, idempotent 10 PM cutoff, explicit automatic timeline and 6 AM boundary: PASS.
-- Headed browser: 13 checks PASS, employee/founder/owner, desktop and 390px phone, no runtime errors. Includes scoped history, real automatic/flag filters, employee timeline, owner ten-word correction preview and no punch from scanner-opening buttons.
+- Headed browser: 13 screen checks plus 10 correction/RBAC/recovery checks PASS, employee/founder/owner, desktop and 390px phone, no runtime errors. Includes scoped history, real automatic/flag filters, employee timeline, owner ten-word correction preview and no punch from scanner-opening buttons. A fictional checkout was actually reopened and a missed lunch saved; both survived API reload with audit history. Server-side unauthorized/short-reason attempts were rejected and a simulated refresh failure recovered without replacing the workday with zero values.
 
 Artifacts: `D:/Codex Output/Audit and stabilize Evolix OS/AttendanceGlass/2026-12-04/Checks` and `Preview`. Final combined verification and refreshed screenshots are recorded in the task handoff report.
 

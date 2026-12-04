@@ -13,7 +13,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       data: todayStatus,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return handleApiError(error);
   }
