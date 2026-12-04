@@ -1,5 +1,7 @@
 "use client";
 
+import { CountUpValue } from '@/components/ui/count-up-value';
+
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -79,7 +81,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
               <div>
                 <p className="text-xs text-stone-600 dark:text-stone-300 font-semibold">Monthly Revenue</p>
                 <div className="text-3xl sm:text-4xl font-black text-stone-950 dark:text-white tracking-tight mt-1">
-                  {formatCurrency(finance.monthlyRevenue || 0)}
+                  <CountUpValue value={finance.monthlyRevenue} format={formatCurrency} />
                 </div>
                 <p className="text-[11px] text-[#c2410c] dark:text-orange-400 font-semibold mt-1">
                   Received client payments
@@ -89,7 +91,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
               <div>
                 <p className="text-xs text-stone-600 dark:text-stone-300 font-semibold">Monthly Net Profit</p>
                 <div className="text-3xl sm:text-4xl font-black text-emerald-800 dark:text-emerald-400 tracking-tight mt-1">
-                  {formatCurrency(finance.monthlyProfit || 0)}
+                  <CountUpValue value={finance.monthlyProfit} format={formatCurrency} />
                 </div>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 font-medium mt-1">
                   Rev minus monthly expenses ({formatCurrency(finance.monthlyExpenses || 0)})
@@ -99,7 +101,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-orange-200/60 dark:border-orange-950/60">
               <span className="text-xs font-medium text-stone-600 dark:text-stone-300">
-                Lead Conversion: <strong className="text-stone-900 dark:text-white">{business.leadConversionRate}%</strong>
+                Lead Conversion: <strong className="text-stone-900 dark:text-white"><CountUpValue value={business.leadConversionRate} format={value => `${value}%`} /></strong>
               </span>
               <div className="flex items-center space-x-2">
                 <Link href="/quotations" className={buttonVariants({variant:"peach",size:"sm"})}>
@@ -126,7 +128,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
 
           <div className="my-4">
             <div className="text-3xl font-extrabold text-stone-900 dark:text-stone-50 tracking-tight">
-              {formatCurrency(finance.pendingPayments)}
+              <CountUpValue value={finance.pendingPayments} format={formatCurrency} />
             </div>
             <p className="text-xs text-amber-700 dark:text-amber-400 font-semibold mt-1">
               Unpaid pending invoices
@@ -212,7 +214,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
               </div>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-stone-900 dark:text-white mt-3">
-              {formatCurrency(finance.revenue)}
+              <CountUpValue value={finance.revenue} format={formatCurrency} />
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
               All settled client receipts
@@ -229,7 +231,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
               </div>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-stone-900 dark:text-white mt-3">
-              {formatCurrency(finance.expenses)}
+              <CountUpValue value={finance.expenses} format={formatCurrency} />
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
               Documented agency costs
@@ -246,7 +248,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
               </div>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-[#c2410c] dark:text-orange-400 mt-3">
-              {formatCurrency(finance.profit)}
+              <CountUpValue value={finance.profit} format={formatCurrency} />
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
               Cumulative retained margin
@@ -269,7 +271,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
           </div>
           <div className="mt-4 flex items-baseline space-x-3">
             <span className="text-4xl font-extrabold text-stone-900 dark:text-white">
-              {business.leadConversionRate}%
+              <CountUpValue value={business.leadConversionRate} format={value => `${value}%`} />
             </span>
             <span className="text-xs text-stone-500 dark:text-stone-400 font-medium">overall closed won</span>
           </div>

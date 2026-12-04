@@ -79,7 +79,8 @@ export function ReportsContainer({ userRole }: ReportsContainerProps) {
       )}
 
       {/* CONTENT VIEWS */}
-      {usesReports && loading ? (
+      {usesReports && loading && reportsData && <p role="status" className="text-xs text-stone-500">Refreshing totals… Displayed values may be older.</p>}
+      {usesReports && loading && !reportsData ? (
         <div className="py-16 text-center text-xs text-stone-500 flex flex-col items-center gap-2">
           <RefreshCw className="w-6 h-6 text-orange-600 animate-spin" />
           <span>Loading reports...</span>

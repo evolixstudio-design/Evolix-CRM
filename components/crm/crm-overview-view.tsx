@@ -1,9 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { CountUpValue } from "@/components/ui/count-up-value";
 import { CAMPAIGN_STATUS_LABELS } from "@/lib/crm/constants";
 import { Badge } from "@/components/ui/badge";
 import { ArrowUpRight, AlertCircle, ShieldAlert } from "lucide-react";
+
+const forecastInr = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
+const receiptInr = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 
 interface CrmOverviewViewProps {
   metrics: any;
@@ -58,7 +62,7 @@ export function CrmOverviewView({ metrics, onNavigateTab }: CrmOverviewViewProps
               {item.label}
             </span>
             <span className={`text-xl font-extrabold tracking-tight mt-1 block ${item.accent || "text-stone-900 dark:text-white"}`}>
-              {item.value}
+              <CountUpValue value={item.value} />
             </span>
           </button>
         ))}
@@ -76,7 +80,7 @@ export function CrmOverviewView({ metrics, onNavigateTab }: CrmOverviewViewProps
             </Badge>
           </div>
           <div className="text-lg font-extrabold text-stone-900 dark:text-white">
-            {metrics.potentialOneTimeRevenue?.formatted || "₹0"}
+            <CountUpValue value={metrics.potentialOneTimeRevenue?.min} format={forecastInr} />{metrics.potentialOneTimeRevenue?.min !== metrics.potentialOneTimeRevenue?.max && <> – <CountUpValue value={metrics.potentialOneTimeRevenue?.max} format={forecastInr} /></>}
           </div>
           <p className="text-[11px] text-stone-500 dark:text-stone-400">
             Excludes funding holds, compliance holds, vendors, and alternative rental options.
@@ -93,7 +97,7 @@ export function CrmOverviewView({ metrics, onNavigateTab }: CrmOverviewViewProps
             </Badge>
           </div>
           <div className="text-lg font-extrabold text-stone-900 dark:text-white">
-            {metrics.potentialArr?.formatted || "₹0"}
+            <CountUpValue value={metrics.potentialArr?.min} format={forecastInr} />{metrics.potentialArr?.min !== metrics.potentialArr?.max && <> – <CountUpValue value={metrics.potentialArr?.max} format={forecastInr} /></>}
           </div>
           <p className="text-[11px] text-stone-500 dark:text-stone-400">
             Isolated ARR only; uses selected illustrative tier when multiple options exist.
@@ -110,7 +114,7 @@ export function CrmOverviewView({ metrics, onNavigateTab }: CrmOverviewViewProps
             </Badge>
           </div>
           <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
-            ₹{Number(metrics.confirmedRevenue || 0).toLocaleString("en-IN")}
+            <CountUpValue value={metrics.confirmedRevenue} format={receiptInr} />
           </div>
           <p className="text-[11px] text-stone-500 dark:text-stone-400 flex items-center gap-1">
             <ShieldAlert className="w-3 h-3 text-amber-600 shrink-0" />

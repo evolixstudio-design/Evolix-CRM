@@ -1,0 +1,11 @@
+# KPI count-ups
+
+`CountUpValue` accepts an explicit raw number plus its existing formatter. It never parses formatted strings. Null/undefined/non-finite values display an unavailable marker, genuine zero stays zero, and the final text is produced directly from the original value. Animation begins only after a real value arrives and runs once per mount; later updates display their exact value without restarting. Formatting remains unchanged for INR, decimal/negative values, percentages, prefixes and forecast ranges.
+
+The component uses a single native requestAnimationFrame loop for 650ms with direct updates to an aria-hidden visual span. The invisible final text reserves width; a separate static screen-reader span exposes only the final value with live announcements off. Reduced motion, hidden documents and zero values skip animation; switching motion preference or hiding the document completes an active animation. Cleanup cancels work on unmount.
+
+Applied to founder/employee dashboards, shared numeric BentoStatCards (Sites/Credentials), finance summary cards, lead overview KPIs/forecast bounds, email quota-used summaries, attendance history totals, and founder/employee/operational reports. Editable financial review figures, payroll/payment approval values, table rows, IDs, dates and timeline times remain static. Loading/error states in Sites/Credentials pass null instead of fabricated zero totals. Reports retain their mounted view while refreshing, with a stale-value notice, so refresh does not replay the animation. Finance keeps only its read-only summary mounted while ledger controls retain their original loading gate.
+
+Verification: `npx --no-install tsx scripts/test-count-up-value.tsx` passes nine SSR cases. A headed fixture using the real component passed 14 browser checks: missing/non-finite/zero, delayed data, intermediate frames, steady width, exact INR/negative/percent formatting, single final screen-reader update, no repeat animation, and reduced-motion changes. The combined application build/typecheck/lint pass; integration screenshots and final timings are in the task handoff.
+
+No dependencies or database changes. Revert this commit to remove the animation independently of attendance and appearance preview changes.

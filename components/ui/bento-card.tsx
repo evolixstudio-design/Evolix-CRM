@@ -1,3 +1,4 @@
+import { CountUpValue } from './count-up-value';
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { LucideIcon } from "lucide-react";
@@ -50,7 +51,7 @@ BentoCard.displayName = "BentoCard";
 
 export interface BentoStatCardProps extends React.HTMLAttributes<HTMLDivElement> {
   title: string;
-  value: string | number;
+  value: string | number | null | undefined;
   subtitle?: string;
   icon?: LucideIcon;
   iconColor?: string;
@@ -98,7 +99,7 @@ export const BentoStatCard = React.forwardRef<HTMLDivElement, BentoStatCardProps
 
         <div>
           <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-stone-900 dark:text-stone-50">
-            {value}
+            {typeof value === "number" || value == null ? <CountUpValue value={value} /> : value}
           </div>
           {(subtitle || delta) && (
             <div className="mt-2 flex items-center space-x-2 text-xs">

@@ -1,5 +1,7 @@
 "use client";
 
+import { CountUpValue } from '@/components/ui/count-up-value';
+
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -104,7 +106,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
           </span>
           <div className="my-4">
             <div className="text-4xl font-black text-stone-950 dark:text-white tracking-tight">
-              {operational.taskProgressPercentage}%
+              <CountUpValue value={operational.taskProgressPercentage} format={value => `${value}%`} />
             </div>
             <p className="text-xs text-[#c2410c] dark:text-orange-400 font-semibold mt-1">
               Overall completion rate
@@ -129,7 +131,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
           </div>
           <div className="my-4">
             <div className="text-3xl font-extrabold text-stone-900 dark:text-white">
-              {operational.myProjectsCount}
+              <CountUpValue value={operational.myProjectsCount} />
             </div>
             <p className="text-xs text-stone-500 dark:text-stone-400 font-medium mt-1">
               Active projects participated in
@@ -151,7 +153,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
           </div>
           <div className="my-4">
             <div className="text-3xl font-extrabold text-stone-900 dark:text-white">
-              {operational.myClientsCount}
+              <CountUpValue value={operational.myClientsCount} />
             </div>
             <p className="text-xs text-stone-500 dark:text-stone-400 font-medium mt-1">
               Client accounts for assigned tasks

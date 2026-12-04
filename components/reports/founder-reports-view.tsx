@@ -1,5 +1,7 @@
 "use client";
 
+import { CountUpValue } from '@/components/ui/count-up-value';
+
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CoFounderReportsData } from "@/lib/services/report.service";
@@ -51,7 +53,7 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
           <Card className="bg-gradient-to-br from-emerald-50 to-white border-emerald-100 shadow-sm">
             <CardContent className="p-5">
               <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">Total Revenue</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-2">{formatCurrency(data.financials.revenue)}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.financials.revenue} format={formatCurrency} /></h3>
               <p className="text-[11px] text-slate-500 mt-1">Paid payments sum</p>
             </CardContent>
           </Card>
@@ -59,7 +61,7 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
           <Card className="bg-gradient-to-br from-amber-50 to-white border-amber-100 shadow-sm">
             <CardContent className="p-5">
               <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Pending Revenue</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-2">{formatCurrency(data.financials.pendingPayments)}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.financials.pendingPayments} format={formatCurrency} /></h3>
               <p className="text-[11px] text-slate-500 mt-1">Pending client payments</p>
             </CardContent>
           </Card>
@@ -67,7 +69,7 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
           <Card className="bg-gradient-to-br from-rose-50 to-white border-rose-100 shadow-sm">
             <CardContent className="p-5">
               <p className="text-xs font-semibold text-rose-700 uppercase tracking-wider">Total Expenses</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-2">{formatCurrency(data.financials.expenses)}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.financials.expenses} format={formatCurrency} /></h3>
               <p className="text-[11px] text-slate-500 mt-1">All recorded operational expenses</p>
             </CardContent>
           </Card>
@@ -75,7 +77,7 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
           <Card className="bg-gradient-to-br from-indigo-50 to-white border-indigo-100 shadow-sm">
             <CardContent className="p-5">
               <p className="text-xs font-semibold text-indigo-700 uppercase tracking-wider">Net Profit</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-2">{formatCurrency(data.financials.profit)}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.financials.profit} format={formatCurrency} /></h3>
               <p className="text-[11px] text-slate-500 mt-1">Revenue minus expenses</p>
             </CardContent>
           </Card>
@@ -83,7 +85,7 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
           <Card className="bg-gradient-to-br from-blue-50 to-white border-blue-100 shadow-sm">
             <CardContent className="p-5">
               <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Profit Margin</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.financials.profitMargin}%</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.financials.profitMargin} format={value => `${value}%`} /></h3>
               <p className="text-[11px] text-slate-500 mt-1">Net profit ratio</p>
             </CardContent>
           </Card>
@@ -111,23 +113,23 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
                 <span className="text-xs font-medium text-slate-600">Total Leads</span>
-                <span className="text-sm font-bold text-slate-900">{data.sales.totalLeads}</span>
+                <span className="text-sm font-bold text-slate-900"><CountUpValue value={data.sales.totalLeads} /></span>
               </div>
               <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg">
                 <span className="text-xs font-medium text-emerald-800">Won Deals</span>
-                <span className="text-sm font-bold text-emerald-900">{data.sales.wonLeads}</span>
+                <span className="text-sm font-bold text-emerald-900"><CountUpValue value={data.sales.wonLeads} /></span>
               </div>
               <div className="flex items-center justify-between p-3 bg-rose-50 rounded-lg">
                 <span className="text-xs font-medium text-rose-800">Lost Deals</span>
-                <span className="text-sm font-bold text-rose-900">{data.sales.lostLeads}</span>
+                <span className="text-sm font-bold text-rose-900"><CountUpValue value={data.sales.lostLeads} /></span>
               </div>
               <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-lg">
                 <span className="text-xs font-medium text-indigo-800">Conversion Rate</span>
-                <span className="text-sm font-bold text-indigo-900">{data.sales.conversionRate}%</span>
+                <span className="text-sm font-bold text-indigo-900"><CountUpValue value={data.sales.conversionRate} format={value => `${value}%`} /></span>
               </div>
               <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
                 <span className="text-xs font-medium text-amber-800">Est. Pipeline Value</span>
-                <span className="text-sm font-bold text-amber-900">{formatCurrency(data.sales.estimatedPipelineValue)}</span>
+                <span className="text-sm font-bold text-amber-900"><CountUpValue value={data.sales.estimatedPipelineValue} format={formatCurrency} /></span>
               </div>
             </CardContent>
           </Card>
@@ -203,19 +205,19 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <p className="text-[11px] text-slate-500 font-medium">Total Clients</p>
-                <p className="text-xl font-bold text-slate-900 mt-1">{data.clients.totalClients}</p>
+                <p className="text-xl font-bold text-slate-900 mt-1"><CountUpValue value={data.clients.totalClients} /></p>
               </div>
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100">
                 <p className="text-[11px] text-emerald-700 font-medium">Active</p>
-                <p className="text-xl font-bold text-emerald-900 mt-1">{data.clients.activeClients}</p>
+                <p className="text-xl font-bold text-emerald-900 mt-1"><CountUpValue value={data.clients.activeClients} /></p>
               </div>
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-100">
                 <p className="text-[11px] text-amber-700 font-medium">Onboarding</p>
-                <p className="text-xl font-bold text-amber-900 mt-1">{data.clients.onboardingClients}</p>
+                <p className="text-xl font-bold text-amber-900 mt-1"><CountUpValue value={data.clients.onboardingClients} /></p>
               </div>
               <div className="p-3 bg-blue-50 rounded-xl border border-blue-100">
                 <p className="text-[11px] text-blue-700 font-medium">New This Month</p>
-                <p className="text-xl font-bold text-blue-900 mt-1">+{data.clients.newClientsThisMonth}</p>
+                <p className="text-xl font-bold text-blue-900 mt-1"><CountUpValue value={data.clients.newClientsThisMonth} format={value => `+${value}`} /></p>
               </div>
             </div>
 
@@ -252,26 +254,26 @@ export function FounderReportsView({ data }: FounderReportsViewProps) {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <p className="text-[11px] text-slate-500 font-medium">Total Projects</p>
-                <p className="text-xl font-bold text-slate-900 mt-1">{data.projects.totalProjects}</p>
+                <p className="text-xl font-bold text-slate-900 mt-1"><CountUpValue value={data.projects.totalProjects} /></p>
               </div>
               <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100">
                 <p className="text-[11px] text-indigo-700 font-medium">Active</p>
-                <p className="text-xl font-bold text-indigo-900 mt-1">{data.projects.activeProjects}</p>
+                <p className="text-xl font-bold text-indigo-900 mt-1"><CountUpValue value={data.projects.activeProjects} /></p>
               </div>
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100">
                 <p className="text-[11px] text-emerald-700 font-medium">Completed</p>
-                <p className="text-xl font-bold text-emerald-900 mt-1">{data.projects.completedProjects}</p>
+                <p className="text-xl font-bold text-emerald-900 mt-1"><CountUpValue value={data.projects.completedProjects} /></p>
               </div>
               <div className="p-3 bg-rose-50 rounded-xl border border-rose-100">
                 <p className="text-[11px] text-rose-700 font-medium">Overdue</p>
-                <p className="text-xl font-bold text-rose-900 mt-1">{data.projects.overdueProjects}</p>
+                <p className="text-xl font-bold text-rose-900 mt-1"><CountUpValue value={data.projects.overdueProjects} /></p>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-700">Project Completion Rate</span>
-                <span className="font-bold text-indigo-600">{data.projects.completionRate}%</span>
+                <span className="font-bold text-indigo-600"><CountUpValue value={data.projects.completionRate} format={value => `${value}%`} /></span>
               </div>
               <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                 <div className="bg-indigo-600 h-2 rounded-full" style={{ width: `${data.projects.completionRate}%` }} />

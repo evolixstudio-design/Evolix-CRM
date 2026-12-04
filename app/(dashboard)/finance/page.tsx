@@ -305,6 +305,8 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {!errorMsg && summary && <FinanceStatCards summary={summary} />}
+      {!errorMsg && isLoading && summary && <p role="status" className="text-xs text-stone-500">Refreshing financial totals… Displayed values may be older.</p>}
       {errorMsg ? (
         <ErrorState title="Access Restricted" message={errorMsg} onRetry={fetchFinanceData} />
       ) : isLoading ? (
@@ -312,7 +314,7 @@ export default function FinancePage() {
       ) : (
         <>
           {/* Stat Cards */}
-          {summary && <FinanceStatCards summary={summary} />}
+
 
           {/* Navigation Tabs */}
           <div className="inline-flex items-center bg-[#faf8f5] p-1 rounded-2xl border border-[#ede8df] space-x-1">

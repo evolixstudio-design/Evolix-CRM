@@ -1,5 +1,7 @@
 "use client";
 
+import { CountUpValue } from '@/components/ui/count-up-value';
+
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CoFounderReportsData } from "@/lib/services/report.service";
@@ -35,7 +37,7 @@ export function OperationalReportsView({ data }: OperationalReportsViewProps) {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">Tasks Completed</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.tasks.completedTasks}</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.tasks.completedTasks} /></h3>
                 <p className="text-[11px] text-slate-500 mt-1">Total finished tasks</p>
               </div>
               <CheckCircle2 className="w-8 h-8 text-emerald-500 opacity-80" />
@@ -46,7 +48,7 @@ export function OperationalReportsView({ data }: OperationalReportsViewProps) {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Tasks Pending</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.tasks.pendingTasks}</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.tasks.pendingTasks} /></h3>
                 <p className="text-[11px] text-slate-500 mt-1">In progress & review</p>
               </div>
               <Clock className="w-8 h-8 text-amber-500 opacity-80" />
@@ -57,7 +59,7 @@ export function OperationalReportsView({ data }: OperationalReportsViewProps) {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-rose-700 uppercase tracking-wider">Overdue Tasks</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.tasks.overdueTasks}</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.tasks.overdueTasks} /></h3>
                 <p className="text-[11px] text-slate-500 mt-1">Past target due date</p>
               </div>
               <AlertTriangle className="w-8 h-8 text-rose-500 opacity-80" />
@@ -68,7 +70,7 @@ export function OperationalReportsView({ data }: OperationalReportsViewProps) {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-indigo-700 uppercase tracking-wider">Completion Rate</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.tasks.completionRate}%</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.tasks.completionRate} format={value => `${value}%`} /></h3>
                 <p className="text-[11px] text-slate-500 mt-1">Task fulfillment ratio</p>
               </div>
               <BarChart3 className="w-8 h-8 text-indigo-500 opacity-80" />
@@ -79,7 +81,7 @@ export function OperationalReportsView({ data }: OperationalReportsViewProps) {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Project Progress</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-2">{data.projects.completionRate}%</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-2"><CountUpValue value={data.projects.completionRate} format={value => `${value}%`} /></h3>
                 <p className="text-[11px] text-slate-500 mt-1">Overall project completion</p>
               </div>
               <Briefcase className="w-8 h-8 text-blue-500 opacity-80" />

@@ -308,7 +308,7 @@ export default function SitesPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <BentoStatCard
           title="Total Sites & Assets"
-          value={metrics.total}
+          value={isLoadingSites || listError ? null : metrics.total}
           subtitle="Internal & client platforms"
           icon={Globe}
           iconColor="text-[#c2410c] dark:text-orange-400"
@@ -316,7 +316,7 @@ export default function SitesPage() {
         />
         <BentoStatCard
           title="Internal Agency Products"
-          value={metrics.internal}
+          value={isLoadingSites || listError ? null : metrics.internal}
           subtitle="e.g. ClientRidge, Evolix CRM"
           icon={Server}
           iconColor="text-indigo-600 dark:text-indigo-400"
@@ -324,7 +324,7 @@ export default function SitesPage() {
         />
         <BentoStatCard
           title="Active Environments"
-          value={metrics.totalEnvs}
+          value={isLoadingSites || listError ? null : metrics.totalEnvs}
           subtitle="Production, staging & preview"
           icon={Layers}
           iconColor="text-blue-600 dark:text-blue-400"
@@ -332,7 +332,7 @@ export default function SitesPage() {
         />
         <BentoStatCard
           title="Monitored Healthy"
-          value={metrics.healthy}
+          value={isLoadingSites || listError ? null : metrics.healthy}
           subtitle="Passing public HTTPS probe"
           icon={Activity}
           iconColor="text-emerald-600 dark:text-emerald-400"

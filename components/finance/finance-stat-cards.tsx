@@ -1,5 +1,7 @@
 "use client";
 
+import { CountUpValue } from '@/components/ui/count-up-value';
+
 import * as React from "react";
 import { IndianRupee, CreditCard, TrendingUp, Clock } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
@@ -24,7 +26,7 @@ export function FinanceStatCards({ summary }: FinanceStatCardsProps) {
         </div>
         <div className="mt-3">
           <h3 className="text-2xl font-black text-stone-900">
-            {formatCurrency(summary.totalPaidRevenue)}
+            <CountUpValue value={summary.totalPaidRevenue} format={formatCurrency} />
           </h3>
           <p className="text-[11px] text-stone-400 mt-1">Confirmed client payments</p>
         </div>
@@ -42,7 +44,7 @@ export function FinanceStatCards({ summary }: FinanceStatCardsProps) {
         </div>
         <div className="mt-3">
           <h3 className="text-2xl font-black text-stone-900">
-            {formatCurrency(summary.totalExpenses)}
+            <CountUpValue value={summary.totalExpenses} format={formatCurrency} />
           </h3>
           <p className="text-[11px] text-stone-400 mt-1">Software, team & utilities</p>
         </div>
@@ -60,7 +62,7 @@ export function FinanceStatCards({ summary }: FinanceStatCardsProps) {
         </div>
         <div className="mt-3">
           <h3 className={`text-2xl font-black ${summary.netProfit >= 0 ? "text-[#c2410c]" : "text-rose-600"}`}>
-            {formatCurrency(summary.netProfit)}
+            <CountUpValue value={summary.netProfit} format={formatCurrency} />
           </h3>
           <p className="text-[11px] text-[#c2410c] mt-1 font-medium">
             Margin: {summary.totalPaidRevenue > 0 ? Math.round((summary.netProfit / summary.totalPaidRevenue) * 100) : 0}%
@@ -80,7 +82,7 @@ export function FinanceStatCards({ summary }: FinanceStatCardsProps) {
         </div>
         <div className="mt-3">
           <h3 className="text-2xl font-black text-stone-900">
-            {formatCurrency(summary.totalPendingPayments)}
+            <CountUpValue value={summary.totalPendingPayments} format={formatCurrency} />
           </h3>
           <p className="text-[11px] text-stone-500 mt-1">Awaiting client clearance</p>
         </div>

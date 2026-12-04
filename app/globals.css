@@ -196,3 +196,8 @@ body {
 }
 
 @media print { #agency-document-portal footer { display:block !important; } #agency-document-portal .agency-document-sheet { box-shadow:none!important;padding:0!important; } #agency-document-portal thead {display:table-header-group;} #agency-document-portal tr {break-inside:avoid;} }
+/* The final KPI value is visible before hydration for reduced motion and printing. */
+@media print, (prefers-reduced-motion: reduce) {
+  [data-kpi-value] > .invisible { visibility: visible; }
+  [data-kpi-value] > .absolute { visibility: hidden; }
+}

@@ -209,7 +209,7 @@ export default function CredentialsPage() {
       <details className="rounded-xl border border-stone-200 p-3"><summary className="cursor-pointer text-sm text-stone-500">Summary of loaded records</summary>      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <BentoStatCard
           title="Total Registered Accounts"
-          value={stats.total}
+          value={isLoading || listError ? null : stats.total}
           subtitle="Vault-referenced identities"
           icon={KeyRound}
           iconColor="text-[#c2410c] dark:text-orange-400"
@@ -217,7 +217,7 @@ export default function CredentialsPage() {
         />
         <BentoStatCard
           title="Shared Agency Accounts"
-          value={stats.shared}
+          value={isLoading || listError ? null : stats.shared}
           subtitle="Cross-product infrastructure"
           icon={Share2}
           iconColor="text-blue-600 dark:text-blue-400"
@@ -225,15 +225,15 @@ export default function CredentialsPage() {
         />
         <BentoStatCard
           title="MFA Protected"
-          value={stats.mfaCount}
-          subtitle={`${Math.round((stats.mfaCount / (stats.total || 1)) * 100)}% coverage`}
+          value={isLoading || listError ? null : stats.mfaCount}
+          subtitle={isLoading || listError ? "Coverage unavailable" : `${Math.round((stats.mfaCount / (stats.total || 1)) * 100)}% coverage`}
           icon={ShieldCheck}
           iconColor="text-emerald-600 dark:text-emerald-400"
           iconBg="bg-emerald-50 dark:bg-emerald-950/50"
         />
         <BentoStatCard
           title="Unverified / Expired"
-          value={stats.unverifiedOrExpired}
+          value={isLoading || listError ? null : stats.unverifiedOrExpired}
           subtitle="Requires attention or audit"
           icon={AlertTriangle}
           iconColor="text-amber-600 dark:text-amber-400"
