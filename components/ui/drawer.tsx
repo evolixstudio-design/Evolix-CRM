@@ -34,6 +34,7 @@ export function Drawer({
     <div className="fixed inset-0 z-50 overflow-hidden bg-stone-950/40 backdrop-blur-sm">
       <div
         onChangeCapture={exit.track}
+        data-surface="dialog"
         ref={dialog} role="dialog" aria-modal="true" aria-labelledby={title?titleId:undefined} aria-label={title?undefined:"Details"} aria-describedby={description?descriptionId:undefined} tabIndex={-1}
         className={cn(
           "fixed inset-y-0 flex max-w-full bg-white dark:bg-[#171412] shadow-2xl border-[#ede8df] dark:border-stone-800 transition-transform duration-300 ease-in-out",

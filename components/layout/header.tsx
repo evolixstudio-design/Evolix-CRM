@@ -268,7 +268,7 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#ede8df] dark:border-stone-800 bg-[#faf9f5]/85 dark:bg-[#0c0a09]/85 px-4 sm:px-8 backdrop-blur-md transition-colors select-none">
+    <header data-surface="header" className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#ede8df] dark:border-stone-800 bg-[#faf9f5]/85 dark:bg-[#0c0a09]/85 px-4 sm:px-8 backdrop-blur-md transition-colors select-none">
       <div className="flex items-center space-x-3">
         {/* Mobile Hamburger Button */}
         {onOpenMobileMenu && (

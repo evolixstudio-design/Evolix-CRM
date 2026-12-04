@@ -1,0 +1,83 @@
+/* Opt-in review experiment. No selector applies to the default CRM appearance. */
+@media screen {
+  html[data-workspace-appearance="glass"] {
+    --glass-panel: rgba(255, 254, 251, .88);
+    --glass-solid: #fffefa;
+    --glass-edge: rgba(175, 154, 126, .30);
+    --glass-shell: #f5f0e8;
+    --glass-nav: rgba(250, 247, 240, .88);
+    --glass-shadow: 0 6px 24px rgba(75, 53, 29, .045), inset 0 1px 0 rgba(255,255,255,.85);
+  }
+  html.dark[data-workspace-appearance="glass"] {
+    color-scheme: dark;
+    --glass-panel: rgba(30, 27, 24, .94);
+    --glass-solid: #211d19;
+    --glass-edge: rgba(186, 165, 137, .23);
+    --glass-shell: #100e0c;
+    --glass-nav: rgba(23, 20, 17, .94);
+    --glass-shadow: 0 6px 24px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  html[data-workspace-appearance="glass"] [data-surface="shell"] {
+    background: radial-gradient(ellipse at 12% 0%, rgba(232, 186, 133, .16), transparent 60%),
+      radial-gradient(ellipse at 100% 45%, rgba(178, 189, 164, .13), transparent 65%), var(--glass-shell);
+  }
+  html[data-workspace-appearance="glass"] :is([data-surface="sidebar"], [data-surface="header"]) {
+    background: var(--glass-nav);
+    border-color: var(--glass-edge);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  /* Cards use translucent fills without per-card blur, including older module panels. */
+  html[data-workspace-appearance="glass"] :is([data-surface="card"], .crm-panel),
+  html[data-workspace-appearance="glass"] main :is(div, section, article)[class~="bg-white"][class*="rounded-"]:not([data-surface="brand-card"]) {
+    background-color: var(--glass-panel);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-shadow);
+  }
+  html[data-workspace-appearance="glass"] [data-surface="dialog"] {
+    background-color: var(--glass-solid);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-shadow), 0 24px 80px rgba(0,0,0,.18);
+  }
+  /* Dense data and editable controls stay opaque and readable. */
+  html[data-workspace-appearance="glass"] :is(table, input, select, textarea) {
+    background-color: var(--glass-solid);
+  }
+  html[data-workspace-appearance="glass"] :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #9a3412;
+    outline-offset: 3px;
+  }
+  html.dark[data-workspace-appearance="glass"] :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline-color: #fdba74;
+  }
+  @supports not (backdrop-filter: blur(1px)) {
+    html[data-workspace-appearance="glass"] :is([data-surface="sidebar"], [data-surface="header"]) { background: var(--glass-solid); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    html[data-workspace-appearance="glass"] { --glass-panel: var(--glass-solid); --glass-nav: var(--glass-solid); }
+    html[data-workspace-appearance="glass"] :is([data-surface="sidebar"], [data-surface="header"]) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-workspace-appearance="glass"] :is([data-surface], .crm-panel) { transition: none; }
+  }
+}
+/* Older screens also contain neutral fills and text without dark-mode variants. */
+@media screen {
+  html.dark[data-workspace-appearance="glass"] :is(main, [data-surface="dialog"]) :is([class~="bg-white"], [class~="bg-white/40"], [class~="bg-white/50"], [class~="bg-[#faf8f5]"], [class~="bg-[#faf9f5]"], [class~="bg-[#f5f2eb]"]) {
+    background-color: var(--glass-panel);
+  }
+  html.dark[data-workspace-appearance="glass"] :is(main, [data-surface="dialog"]) :is([class~="text-stone-950"], [class~="text-stone-900"], [class~="text-stone-800"], [class~="text-stone-700"], [class~="text-slate-900"], [class~="text-slate-800"], [class~="text-slate-700"]) {
+    color: #f5f5f4;
+  }
+  html.dark[data-workspace-appearance="glass"] :is(main, [data-surface="dialog"]) :is([class~="text-stone-500"], [class~="text-stone-600"], [class~="text-slate-500"], [class~="text-slate-600"]) {
+    color: #bcb5ac;
+  }
+  /* Keep dark ink on deliberately pale status/brand surfaces and report gradients. */
+  html.dark[data-workspace-appearance="glass"] :is(main, [data-surface="dialog"]) :is([class*="bg-gradient-"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-emerald-50"], [class*="bg-rose-50"], [class*="bg-amber-50"], [class*="bg-indigo-50"], [class*="bg-blue-50"], [class*="bg-orange-50"]) :is([class~="text-stone-900"], [class~="text-stone-800"], [class~="text-stone-700"], [class~="text-slate-900"], [class~="text-slate-800"], [class~="text-slate-700"]) { color: #292524; }
+  html.dark[data-workspace-appearance="glass"] :is(main, [data-surface="dialog"]) :is([class*="bg-gradient-"], [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-emerald-50"], [class*="bg-rose-50"], [class*="bg-amber-50"], [class*="bg-indigo-50"], [class*="bg-blue-50"], [class*="bg-orange-50"]) :is([class~="text-stone-500"], [class~="text-stone-600"], [class~="text-slate-500"], [class~="text-slate-600"]) { color: #57534e; }
+  /* Shared brand cards already provide their own dark palette. */
+  html.dark[data-workspace-appearance="glass"] [data-surface="brand-card"] :is([class~="dark:text-white"], [class~="dark:text-stone-100"], [class~="dark:text-stone-50"]) { color: #fafaf9; }
+}
+@media screen {
+  html.dark[data-workspace-appearance="glass"] [data-surface="brand-card"] :is([class~="dark:text-stone-300"], [class~="dark:text-stone-400"]) { color: #bcb5ac; }
+}

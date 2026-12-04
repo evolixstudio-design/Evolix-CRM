@@ -9,12 +9,15 @@ import { Drawer } from "@/components/ui/drawer";
 import { AuthUser } from "@/types";
 import {WorkspaceUserContext} from './workspace-user';
 
+const AppearancePreview=nextDynamic(()=>import('./appearance-preview').then(m=>m.AppearancePreview));
+
 export interface DashboardShellProps {
   user: AuthUser | null;
+  appearancePreview?: boolean;
   children: React.ReactNode;
 }
 
-export function DashboardShell({ user, children }: DashboardShellProps) {
+export function DashboardShell({ user, children, appearancePreview = false }: DashboardShellProps) {
   const [isCollapsed, setIsCollapsed] = React.useState(false);
   const [isMobileOpen, setIsMobileOpen] = React.useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = React.useState(false);
@@ -32,7 +35,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   }, []);
 
   return (<WorkspaceUserContext.Provider value={user}>
-    <div className="min-h-screen bg-[#faf9f5] dark:bg-[#0c0a09] text-stone-900 dark:text-stone-100 relative overflow-x-hidden selection:bg-[#ffedd5] selection:text-[#c2410c]">
+    <div data-surface="shell" className="min-h-screen bg-[#faf9f5] dark:bg-[#0c0a09] text-stone-900 dark:text-stone-100 relative overflow-x-hidden selection:bg-[#ffedd5] selection:text-[#c2410c]">
       {/* Ambient Peach Glows */}
       <div className="fixed -top-40 -left-40 w-96 h-96 rounded-full bg-orange-200/25 dark:bg-orange-950/15 blur-3xl pointer-events-none -z-10" />
       <div className="fixed top-1/3 -right-40 w-96 h-96 rounded-full bg-amber-100/25 dark:bg-amber-950/15 blur-3xl pointer-events-none -z-10" />
@@ -78,6 +81,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           onOpenMobileMenu={() => setIsMobileOpen(true)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />
+        {appearancePreview && <AppearancePreview />}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
     </div></WorkspaceUserContext.Provider>

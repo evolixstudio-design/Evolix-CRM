@@ -13,5 +13,5 @@ export default async function DashboardLayout({
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  return <DashboardShell user={user}><React.Suspense fallback={<p role="status">Loading workspace...</p>}>{children}</React.Suspense></DashboardShell>;
+  return <DashboardShell user={user} appearancePreview={process.env.APP_ENV === "staging" && process.env.VERCEL_ENV !== "production" && process.env.EVOLIX_GLASS_PREVIEW === "true"}><React.Suspense fallback={<p role="status">Loading workspace...</p>}>{children}</React.Suspense></DashboardShell>;
 }

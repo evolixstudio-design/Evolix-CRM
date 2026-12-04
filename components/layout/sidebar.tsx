@@ -78,7 +78,7 @@ export function Sidebar({
   const filteredNav = navigationGroups.flatMap(group=>group.routes.map(route=>navItems.find(item=>item.href===route)).filter((item):item is NavItem=>Boolean(item)&&(!item!.roles||item!.roles.includes(userRole))).map(item=>({...item,group:group.name})));
 
   return (
-    <aside
+    <aside data-surface="sidebar"
       className={cn(
         "h-full flex flex-col border-r border-[#ede8df] dark:border-stone-800 bg-[#faf9f5] dark:bg-[#0c0a09] text-stone-700 dark:text-stone-300 transition-all duration-300 select-none",
         isCollapsed ? "w-20" : "w-64"

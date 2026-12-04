@@ -39,6 +39,7 @@ export function Modal({
       <div
         onChangeCapture={exit.track}
         ref={dialog}
+        data-surface="dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}

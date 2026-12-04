@@ -32,6 +32,7 @@ export const BentoCard = React.forwardRef<HTMLDivElement, BentoCardProps>(
     return (
       <div
         ref={ref}
+        data-surface={variant === "default" || variant === "interactive" ? "card" : "brand-card"}
         className={cn(
           "rounded-3xl border p-6 transition-all duration-300 relative overflow-hidden flex flex-col justify-between",
           variantStyles,
