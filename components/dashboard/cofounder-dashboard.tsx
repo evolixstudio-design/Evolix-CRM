@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardCharts } from "./dashboard-charts";
 import { CountUpValue } from '@/components/ui/count-up-value';
 
 import * as React from "react";
@@ -34,7 +35,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
   const { business, finance, teamWorkload } = data;
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-8 dashboard-enter">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#ede8df] dark:border-stone-800 pb-5">
         <div>
@@ -69,7 +70,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-bold uppercase tracking-wider text-[#9a3412] dark:text-orange-300">
-                  Monthly Performance Pace
+                  Month to date
                 </span>
               </div>
               <Badge variant="peach" className="text-[11px] font-bold">
@@ -94,7 +95,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
                   <CountUpValue value={finance.monthlyProfit} format={formatCurrency} />
                 </div>
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 font-medium mt-1">
-                  Rev minus monthly expenses ({formatCurrency(finance.monthlyExpenses || 0)})
+                  Rev minus monthly expenses (<CountUpValue value={finance.monthlyExpenses} format={formatCurrency} />)
                 </p>
               </div>
             </div>
@@ -192,6 +193,8 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
         </div>
       </section>
 
+      <DashboardCharts pipeline={data.leadPipeline} tasks={data.taskDistribution} finance={finance} />
+
       {/* 2. All-Time Financial Metrics */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
@@ -199,7 +202,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
             Cumulative Financial Health
           </h2>
           <Badge variant="outline" className="text-[10px]">
-            Authoritative PostgreSQL Ledger
+            Recorded INR totals
           </Badge>
         </div>
 
@@ -277,7 +280,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
           </div>
           <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[#f5f2eb] dark:bg-stone-800">
             <div
-              className="h-full bg-gradient-to-r from-[#c2410c] to-[#ea580c] rounded-full transition-all duration-500"
+              className="h-full bg-gradient-to-r from-[#c2410c] to-[#ea580c] rounded-full metric-grow"
               style={{ width: `${Math.min(business.leadConversionRate, 100)}%` }}
             />
           </div>
@@ -296,18 +299,18 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
           <div className="mt-3 space-y-2">
             <div className="flex items-center justify-between rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 p-3 border border-rose-100 dark:border-rose-900/40">
               <span className="text-xs font-semibold text-rose-900 dark:text-rose-200">Overdue Deliverables</span>
-              <Badge variant="destructive">{business.overdueTasks} Tasks</Badge>
+              <Badge variant="destructive"><CountUpValue value={business.overdueTasks} /> Tasks</Badge>
             </div>
             <div className="flex items-center justify-between rounded-2xl bg-[#fff7ed]/80 dark:bg-orange-950/30 p-3 border border-orange-100 dark:border-orange-900/40">
               <span className="text-xs font-semibold text-stone-900 dark:text-stone-200">New Inquiries</span>
-              <Badge variant="peach">{business.newLeads} Leads</Badge>
+              <Badge variant="peach"><CountUpValue value={business.newLeads} /> Leads</Badge>
             </div>
           </div>
         </BentoCard>
       </div>
 
       {/* 4. Team Workload Summary */}
-      <section className="space-y-4">
+      <details className="rounded-2xl border border-stone-200 p-4 dark:border-stone-800"><summary className="cursor-pointer text-sm font-semibold">Team workload</summary><section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
             Team Workload & Capacity
@@ -354,7 +357,7 @@ export function CoFounderDashboard({ data }: CoFounderDashboardProps) {
             ))}
           </TableBody>
         </Table>
-      </section>
+      </section></details>
     </div>
   );
 }

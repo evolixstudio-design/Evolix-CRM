@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardCharts } from "./dashboard-charts";
 import { CountUpValue } from '@/components/ui/count-up-value';
 
 import * as React from "react";
@@ -29,7 +30,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
   const { operational, notifications } = data;
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-8 dashboard-enter">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#ede8df] dark:border-stone-800 pb-5">
         <div>
@@ -98,6 +99,8 @@ export function InternDashboard({ data }: InternDashboardProps) {
         </div>
       </section>
 
+      <DashboardCharts pipeline={data.taskDistribution} tasks={data.taskDistribution} />
+
       {/* 2. Progress & Assigned Deliverables */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <BentoCard variant="hero" span={1} className="p-6">
@@ -114,7 +117,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/60 dark:bg-stone-800">
             <div
-              className="h-full bg-gradient-to-r from-[#c2410c] to-[#ea580c] rounded-full transition-all duration-500"
+              className="h-full bg-gradient-to-r from-[#c2410c] to-[#ea580c] rounded-full metric-grow"
               style={{ width: `${operational.taskProgressPercentage}%` }}
             />
           </div>
@@ -166,7 +169,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
       </div>
 
       {/* 3. Recent Personal Notifications Feed */}
-      <section className="space-y-4">
+      <details className="rounded-2xl border border-stone-200 p-4 dark:border-stone-800"><summary className="cursor-pointer text-sm font-semibold">Notifications</summary><section className="space-y-4">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-stone-400">
           Personal Notifications
         </h2>
@@ -209,7 +212,7 @@ export function InternDashboard({ data }: InternDashboardProps) {
             )}
           </div>
         </BentoCard>
-      </section>
+      </section></details>
     </div>
   );
 }

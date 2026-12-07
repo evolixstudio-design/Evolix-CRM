@@ -94,6 +94,7 @@ export function Sidebar({
         <div className="flex items-center space-x-3 overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            data-brand-target
             src="/logo.jpg"
             alt="EVOLIX OS"
             className="h-9 w-9 flex-shrink-0 object-contain rounded-xl shadow-sm border border-[#ede8df]/60"

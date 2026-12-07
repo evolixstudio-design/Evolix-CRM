@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import nextDynamic from "next/dynamic";
 import {UserAvatar} from "@/components/ui/user-avatar";
 const ProfilePhotoDialog=nextDynamic(()=>import("@/components/profile/profile-photo-dialog").then(module=>module.ProfilePhotoDialog));
@@ -281,7 +282,7 @@ export function Header({
             <Menu className="h-5 w-5" />
           </button>
         )}
-        <h2 className="text-base font-extrabold tracking-tight text-stone-900 dark:text-white">{title}</h2>
+        <Image data-brand-target src="/logo.jpg" alt="Evolix Studio" width={36} height={36} unoptimized className="h-9 w-9 rounded-xl lg:hidden"/><h2 className="hidden text-base font-extrabold tracking-tight text-stone-900 dark:text-white sm:block">{title}</h2>
       </div>
 
       <div className="flex items-center space-x-2 sm:space-x-4">

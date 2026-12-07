@@ -28,6 +28,8 @@ async function founderDashboard():Promise<CoFounderDashboardData>{
    (date_trunc('month',NOW() AT TIME ZONE 'Asia/Kolkata')+INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata' AS finish)
  SELECT jsonb_build_object(
  'role','CO_FOUNDER',
+ 'leadPipeline',(SELECT COALESCE(jsonb_agg(row_to_json(stage) ORDER BY stage.label),'[]'::jsonb) FROM (SELECT status::text label,COUNT(*) value FROM l GROUP BY status) stage),
+ 'taskDistribution',(SELECT COALESCE(jsonb_agg(row_to_json(stage) ORDER BY stage.label),'[]'::jsonb) FROM (SELECT status::text label,COUNT(*) value FROM t GROUP BY status) stage),
  'business',jsonb_build_object(
    'totalLeads',(SELECT COUNT(*) FROM l),'newLeads',(SELECT COUNT(*) FROM l WHERE status='NEW'),
    'leadConversionRate',(SELECT CASE WHEN COUNT(*)=0 THEN 0 ELSE ROUND(COUNT(*) FILTER(WHERE status='WON')*100.0/COUNT(*),1) END FROM l),
@@ -60,7 +62,9 @@ async function staffDashboard(userId:string,role:'INTERN'|'EMPLOYEE'):Promise<In
  my_projects AS (SELECT id FROM projects p WHERE NOT p."isArchived" AND (p."ownerId"=${userId}::uuid OR EXISTS(SELECT 1 FROM project_members pm WHERE pm."projectId"=p.id AND pm."userId"=${userId}::uuid))),
  day_bounds AS (SELECT date_trunc('day',NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' AS start,
    (date_trunc('day',NOW() AT TIME ZONE 'Asia/Kolkata')+INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata' AS finish)
- SELECT jsonb_build_object('operational',jsonb_build_object(
+ SELECT jsonb_build_object(
+ 'taskDistribution',(SELECT COALESCE(jsonb_agg(row_to_json(stage) ORDER BY stage.label),'[]'::jsonb) FROM (SELECT status::text label,COUNT(*) value FROM my_tasks GROUP BY status) stage),
+ 'operational',jsonb_build_object(
    'myTasksCount',(SELECT COUNT(*) FROM my_tasks),
    'pendingTasksCount',(SELECT COUNT(*) FROM my_tasks WHERE status IN ('ASSIGNED','ACCEPTED','IN_PROGRESS','SUBMITTED')),
    'todaysTasksCount',(SELECT COUNT(*) FROM my_tasks,day_bounds WHERE "dueDate">=start AND "dueDate"<finish),

@@ -30,7 +30,11 @@ export interface CoFounderFinancialMetrics {
   monthlyProfit: number;
 }
 
+export interface DashboardSlice { label: string; value: number; }
+
 export interface CoFounderDashboardData {
+  leadPipeline: DashboardSlice[];
+  taskDistribution: DashboardSlice[];
   role: "CO_FOUNDER";
   business: CoFounderBusinessMetrics;
   finance: CoFounderFinancialMetrics;
@@ -58,6 +62,7 @@ export interface InternNotificationItem {
 }
 
 export interface InternDashboardData {
+  taskDistribution: DashboardSlice[];
   role: "INTERN" | "EMPLOYEE";
   operational: InternOperationalMetrics;
   notifications: InternNotificationItem[];

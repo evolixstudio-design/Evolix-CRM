@@ -1,0 +1,15 @@
+@keyframes metric-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes metric-donut { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes metric-enter { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+.metric-grow { transform-origin: left center; animation: metric-grow 650ms cubic-bezier(.22,.75,.2,1) both; }
+.metric-donut { animation: metric-donut 650ms cubic-bezier(.22,.75,.2,1) both; }
+.dashboard-enter [data-surface="card"], .dashboard-enter [data-surface="brand-card"] { animation: metric-enter 400ms ease-out both; }
+html[data-login-reveal="pending"]::after { content: ''; position: fixed; inset: 0; z-index: 90; background: #faf9f5 url('/logo.jpg') center / 160px 160px no-repeat; }
+html.dark[data-login-reveal="pending"]::after { background-color: #0c0a09; }
+@media (prefers-reduced-motion: reduce) {
+  .metric-grow, .metric-donut, .dashboard-enter [data-surface] { animation: none; }
+  html[data-login-reveal="pending"]::after, [data-login-animation] { display: none; }
+}
+@media print { .metric-grow, .metric-donut, .dashboard-enter [data-surface] { animation: none; } [data-login-animation] { display: none; } }
+
+html[data-login-reveal] :is(.metric-grow, .metric-donut, .dashboard-enter [data-surface="card"], .dashboard-enter [data-surface="brand-card"]) { animation-play-state: paused; }

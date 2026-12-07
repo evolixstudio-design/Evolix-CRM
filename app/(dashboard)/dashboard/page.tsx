@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await requireAuth();
   return <div className="space-y-5">
-    <Suspense fallback={<p role="status">Loading next actions…</p>}><AgencyNextActions userId={user.id}/></Suspense>
     <Suspense fallback={<p role="status">Loading dashboard totals…</p>}><DashboardMetrics user={user}/></Suspense>
+    <Suspense fallback={<p role="status">Loading next actions…</p>}><AgencyNextActions userId={user.id}/></Suspense>
   </div>;
 }
 
