@@ -30,9 +30,9 @@ export function CountUpValue({ value, format = plainNumber, missing = '—' }: {
       animated.current = true;
       const began = performance.now();
       const tick = (now: number) => {
-        const progress = Math.min(1, (now - began) / 650);
+        const progress = Math.min(1, (now - began) / 2000);
         if (progress === 1) { finish(); return; }
-        const current = value * (1 - (1 - progress) ** 3);
+        const current = value * ((1 - Math.cos(Math.PI * progress)) / 2);
         element.textContent = format(Number.isInteger(value) ? Math.round(current) : Number(current.toFixed(2)));
         frame = requestAnimationFrame(tick);
       };

@@ -39,10 +39,12 @@ export function LoginReveal() {
     const dx = rect.left + rect.width / 2 - innerWidth / 2;
     const dy = rect.top + rect.height / 2 - innerHeight / 2;
     const move = image.animate([
-      { transform: 'translate(-50%, -50%) scale(1.1)' },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${rect.width / 160})` },
-    ], { duration: 750, easing: 'cubic-bezier(.22,.75,.2,1)', fill: 'forwards' });
-    const fade = background.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 450, duration: 300, fill: 'forwards' });
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0 },
+      { transform: 'translate(-50%, -50%) scale(1.1)', opacity: 1, offset: .16 },
+      { transform: 'translate(-50%, -50%) scale(1.1)', opacity: 1, offset: .28 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${rect.width / 160})`, opacity: 1 },
+    ], { duration: 1500, easing: 'ease-in-out', fill: 'forwards' });
+    const fade = background.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 900, duration: 600, fill: 'forwards' });
     let ended = false;
     const restore = () => { target.style.visibility = priorVisibility; delete document.documentElement.dataset.loginReveal; window.dispatchEvent(new Event('evolix:login-reveal-finished')); };
     const finish = () => { if (ended) return; ended = true; restore(); setActive(false); };

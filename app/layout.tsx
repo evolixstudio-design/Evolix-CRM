@@ -29,7 +29,7 @@ export default function RootLayout({
                 try {
                   if (sessionStorage.getItem('evolix-login-reveal') === '1' && location.pathname !== '/login' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
                     document.documentElement.dataset.loginReveal = 'pending';
-                    setTimeout(function() { delete document.documentElement.dataset.loginReveal; sessionStorage.removeItem('evolix-login-reveal'); window.dispatchEvent(new Event('evolix:login-reveal-finished')); }, 1800);
+                    setTimeout(function() { if (document.documentElement.dataset.loginReveal !== 'pending') return; delete document.documentElement.dataset.loginReveal; sessionStorage.removeItem('evolix-login-reveal'); window.dispatchEvent(new Event('evolix:login-reveal-finished')); }, 1800);
                   }
                   var saved = localStorage.getItem('theme');
                   if (saved === 'dark') {

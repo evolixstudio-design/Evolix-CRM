@@ -4,7 +4,7 @@
 
 This revision follows deployed source 172007d. It removes secondary marketing/client-access copy from sign-in, retains the brand quote and useful recovery guidance, and preserves the existing full-page safe callback navigation after successful authentication.
 
-`prepareLoginReveal` writes a one-use decorative sessionStorage flag only after a successful login response. RootLayout provides a short, fail-safe cover while the new document loads. LoginReveal consumes the flag, measures the visible desktop/sidebar or mobile/header brand anchor, and shrinks the logo from the centre into that position using the native Web Animations API. The background reveals the workspace as the logo lands. Missing anchors, unavailable storage/animation support, resizing and reduced motion do not block navigation. An 1800 ms cover failsafe prevents a stuck page if hydration fails.
+`prepareLoginReveal` writes a one-use decorative sessionStorage flag only after a successful login response. RootLayout provides a short, fail-safe cover while the new document loads. LoginReveal consumes the flag, measures the visible desktop/sidebar or mobile/header brand anchor, and reveals the logo, briefly holds it in the centre, then shrinks it into that position over 1.5 seconds using the native Web Animations API. The background reveals the workspace as the logo lands. Missing anchors, unavailable storage/animation support, resizing and reduced motion do not block navigation. An 1800 ms pending-cover failsafe prevents a stuck page if hydration fails; it does not interrupt a running reveal.
 
 The flag is not an authentication signal. Login/session/cookie/role enforcement and safe callback validation are unchanged. Errors retain the email, clear the password and show the existing actionable error state. No password/token is stored by the reveal feature.
 
@@ -14,7 +14,7 @@ AgencyNextActions appears after the analytical dashboard. My tasks and My projec
 
 DashboardCharts renders a real lead/task status pipeline, monthly receipt/cost bars for founders, and a task-status donut. Employee/intern charts use only the existing actor-scoped task CTE; no financial or agency lead fields are returned in their branch. Founder chart totals come from the same snapshot as the existing metrics. New JSON arrays are additive API fields; no database columns or migration are needed.
 
-Counts use CountUpValue. Bars grow from zero with transform animation; the donut uses an SVG sweep mask and exact final segments. Cards enter with a short opacity/scale transition. On sign-in, card/chart/count animations wait for the logo to finish so the user can see them. Normal visits animate on entry. Refreshes retain the existing once-per-mount counter behaviour. Screen readers receive static final values/legends, and reduced motion shows final values immediately. Empty data is labelled; real zero bars have zero width.
+Counts use CountUpValue with a two-second gentle easing curve. Bars and the donut also animate over two seconds; the donut uses an SVG sweep mask and exact final segments. Cards enter with a short opacity/scale transition. On sign-in, card/chart/count animations wait for the logo to finish so the user can see them. Normal visits animate on entry. Refreshes retain the existing once-per-mount counter behaviour. Screen readers receive static final values/legends, and reduced motion shows final values immediately. Empty data is labelled; real zero bars have zero width.
 
 ## Files and symbols
 
